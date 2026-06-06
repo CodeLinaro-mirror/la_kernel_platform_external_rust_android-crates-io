@@ -3,7 +3,7 @@ use super::{
     VirtIOSocketDevice, VirtIOSocketManager, VsockEvent, VsockEventType, DEFAULT_RX_BUFFER_SIZE,
 };
 use crate::{
-    transport::{DeviceTransport, Transport},
+    transport::{DeviceTransport, InterruptStatus, Transport},
     DeviceHal, Hal, Result,
 };
 use alloc::{boxed::Box, vec::Vec};
@@ -85,6 +85,10 @@ pub trait VsockManager {
     /// Polls the vsock device to receive data or other updates.
     fn poll(&mut self) -> Result<Option<VsockEvent>>;
 
+    /// Returns the local CID, i.e. the CID of the guest on the driver side and the CID of the host
+    /// on the device side.
+    fn local_cid(&self) -> u64;
+
     /// Requests to shut down the connection cleanly, telling the peer that we won't send or receive
     /// any more data.
     ///
@@ -95,6 +99,17 @@ pub trait VsockManager {
 
     /// Reads data received from the given connection.
     fn recv(&mut self, peer: VsockAddr, src_port: u32, buffer: &mut [u8]) -> Result<usize>;
+
+    /// Acknowledges an interrupt using a pointer to the VsockManager impl
+    ///
+    /// This is useful when you cannot soundly get a mutable reference to the VsockManager impl. It
+    /// may only be called on the driver side as it will panic if called on the device side.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` must point to an initialized VsockManager impl which is ready to acknowledge
+    /// interrupts.
+    unsafe fn ack_interrupt(ptr: *mut Self) -> InterruptStatus;
 }
 
 struct VsockConnectionManagerCommon<M: VirtIOSocketManager> {
@@ -149,7 +164,7 @@ impl<H: Hal, T: Transport, const RX_BUFFER_SIZE: usize>
 
     /// Returns the CID which has been assigned to this guest.
     pub fn guest_cid(&self) -> u64 {
-        self.0.driver.guest_cid()
+        self.0.local_cid()
     }
 
     /// Sends a request to connect to the given destination.
@@ -331,11 +346,21 @@ impl<H: Hal, T: Transport, const RX_BUFFER_SIZE: usize> VsockManager
     fn poll(&mut self) -> Result<Option<VsockEvent>> {
         Self::poll(self)
     }
+    fn local_cid(&self) -> u64 {
+        self.0.local_cid()
+    }
     fn shutdown(&mut self, dest: VsockAddr, src_port: u32) -> Result {
         Self::shutdown(self, dest, src_port)
     }
     fn recv(&mut self, peer: VsockAddr, src_port: u32, buffer: &mut [u8]) -> Result<usize> {
         Self::recv(self, peer, src_port, buffer)
+    }
+    unsafe fn ack_interrupt(ptr: *mut Self) -> InterruptStatus {
+        // SAFETY: This function's safety requirements ensure that `ptr` points to a valid
+        // VsockConnectionManager so this gives a valid pointer to the field.
+        let vsock_driver_ptr = unsafe { &raw mut (*ptr).0.driver };
+        // SAFETY: delegated to the caller
+        unsafe { VirtIOSocket::<H, T, RX_BUFFER_SIZE>::ack_interrupt(vsock_driver_ptr) }
     }
 }
 
@@ -358,11 +383,17 @@ impl<H: DeviceHal, T: DeviceTransport> VsockManager for VsockDeviceConnectionMan
     fn poll(&mut self) -> Result<Option<VsockEvent>> {
         Self::poll(self)
     }
+    fn local_cid(&self) -> u64 {
+        self.0.local_cid()
+    }
     fn shutdown(&mut self, dest: VsockAddr, src_port: u32) -> Result {
         Self::shutdown(self, dest, src_port)
     }
     fn recv(&mut self, peer: VsockAddr, src_port: u32, buffer: &mut [u8]) -> Result<usize> {
         Self::recv(self, peer, src_port, buffer)
+    }
+    unsafe fn ack_interrupt(_ptr: *mut Self) -> InterruptStatus {
+        panic!("vsock devices cannot acknowledge interrupts")
     }
 }
 
@@ -475,6 +506,11 @@ impl<M: VirtIOSocketManager> VsockConnectionManagerCommon<M> {
         }
 
         Ok(Some(event))
+    }
+
+    /// Returns the local CID of the vsock device.
+    pub fn local_cid(&self) -> u64 {
+        self.driver.local_cid()
     }
 
     /// Reads data received from the given connection.

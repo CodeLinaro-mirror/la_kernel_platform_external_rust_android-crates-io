@@ -14,14 +14,14 @@
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
-use syn::{spanned::Spanned, Data, DeriveInput, FieldsUnnamed, Generics, Variant};
+use syn::{Data, DeriveInput, FieldsUnnamed, Generics, Variant, spanned::Spanned};
 
 use crate::derives::args;
 use crate::derives::args::collect_args_fields;
 use crate::item::{Item, Kind, Name};
 use crate::utils::{is_simple_ty, subty_if_name};
 
-pub fn derive_subcommand(input: &DeriveInput) -> Result<TokenStream, syn::Error> {
+pub(crate) fn derive_subcommand(input: &DeriveInput) -> Result<TokenStream, syn::Error> {
     let ident = &input.ident;
 
     match input.data {
@@ -43,7 +43,7 @@ pub fn derive_subcommand(input: &DeriveInput) -> Result<TokenStream, syn::Error>
     }
 }
 
-pub fn gen_for_enum(
+pub(crate) fn gen_for_enum(
     item: &Item,
     item_name: &Ident,
     generics: &Generics,
@@ -51,7 +51,7 @@ pub fn gen_for_enum(
 ) -> Result<TokenStream, syn::Error> {
     if !matches!(&*item.kind(), Kind::Command(_)) {
         abort! { item.kind().span(),
-            "`{}` cannot be used with `command`",
+            "`{}` cannot be used with `#[command]`",
             item.kind().name(),
         }
     }
@@ -140,7 +140,7 @@ fn gen_augment(
     parent_item: &Item,
     override_required: bool,
 ) -> Result<TokenStream, syn::Error> {
-    use syn::Fields::*;
+    use syn::Fields::{Named, Unit, Unnamed};
 
     let app_var = Ident::new("__clap_app", Span::call_site());
 
@@ -157,9 +157,7 @@ fn gen_augment(
 
                     _ => abort!(
                         variant,
-                        "The enum variant marked with `external_subcommand` must be \
-                             a single-typed tuple, and the type must be either `Vec<String>` \
-                             or `Vec<OsString>`."
+                        "invalid type for `#[command(external_subcommand)]`, expected a newtype variant with either a `Vec<String>` or `Vec<OsString>`"
                     ),
                 };
                 let deprecations = if !override_required {
@@ -170,8 +168,7 @@ fn gen_augment(
                 let subty = subty_if_name(ty, "Vec").ok_or_else(|| {
                     format_err!(
                         ty.span(),
-                        "The type must be `Vec<_>` \
-                             to be used with `external_subcommand`."
+                        "invalid type for `#[command(external_subcommand)]`, expected a `Vec<_>`"
                     )
                 })?;
                 let subcommand = quote_spanned! { kind.span()=>
@@ -213,7 +210,7 @@ fn gen_augment(
                 }
                 _ => abort!(
                     variant,
-                    "`flatten` is usable only with single-typed tuple variants"
+                    "invalid variant for `#[command(flatten)]`, expected a newtype variant"
                 ),
             },
 
@@ -221,7 +218,10 @@ fn gen_augment(
                 let subcommand_var = Ident::new("__clap_subcommand", Span::call_site());
                 let arg_block = match variant.fields {
                     Named(_) => {
-                        abort!(variant, "non single-typed tuple enums are not supported")
+                        abort!(
+                            variant,
+                            "invalid variant for `#[command(subcommand)]`, expected a newtype variant"
+                        )
                     }
                     Unit => quote!( #subcommand_var ),
                     Unnamed(FieldsUnnamed { ref unnamed, .. }) if unnamed.len() == 1 => {
@@ -241,7 +241,10 @@ fn gen_augment(
                         }
                     }
                     Unnamed(..) => {
-                        abort!(variant, "non single-typed tuple enums are not supported")
+                        abort!(
+                            variant,
+                            "invalid variant for `#[command(subcommand)]`, expected a newtype variant"
+                        )
                     }
                 };
 
@@ -318,7 +321,10 @@ fn gen_augment(
                         }
                     }
                     Unnamed(..) => {
-                        abort!(variant, "non single-typed tuple enums are not supported")
+                        abort!(
+                            variant,
+                            "invalid variant for `#[command(subcommand)]`, expected a newtype variant"
+                        )
                     }
                 };
 
@@ -357,7 +363,7 @@ fn gen_augment(
 }
 
 fn gen_has_subcommand(variants: &[(&Variant, Item)]) -> Result<TokenStream, syn::Error> {
-    use syn::Fields::*;
+    use syn::Fields::Unnamed;
 
     let mut ext_subcmd = false;
 
@@ -401,7 +407,7 @@ fn gen_has_subcommand(variants: &[(&Variant, Item)]) -> Result<TokenStream, syn:
             }
             _ => abort!(
                 variant,
-                "`flatten` is usable only with single-typed tuple variants"
+                "invalid variant for `#[command(flatten)]`, expected newtype variant"
             ),
         })
         .collect::<Result<Vec<_>, syn::Error>>()?;
@@ -421,7 +427,7 @@ fn gen_has_subcommand(variants: &[(&Variant, Item)]) -> Result<TokenStream, syn:
 }
 
 fn gen_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStream, syn::Error> {
-    use syn::Fields::*;
+    use syn::Fields::{Named, Unit, Unnamed};
 
     let subcommand_name_var = format_ident!("__clap_name");
     let sub_arg_matches_var = format_ident!("__clap_arg_matches");
@@ -438,8 +444,7 @@ fn gen_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStream, sy
                 if ext_subcmd.is_some() {
                     abort!(
                         item.kind().span(),
-                        "Only one variant can be marked with `external_subcommand`, \
-                         this is the second"
+                        "`#[command(external_subcommand)] can only be specified once and has already been specified"
                     );
                 }
 
@@ -448,9 +453,7 @@ fn gen_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStream, sy
 
                     _ => abort!(
                         variant,
-                        "The enum variant marked with `external_subcommand` must be \
-                         a single-typed tuple, and the type must be either `Vec<String>` \
-                         or `Vec<OsString>`."
+                        "invalid type for `#[command(external_subcommand)]`, expected a newtype variant with either a `Vec<String>` or `Vec<OsString>`"
                     ),
                 };
 
@@ -463,16 +466,14 @@ fn gen_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStream, sy
                         } else {
                             abort!(
                                 ty.span(),
-                                "The type must be either `Vec<String>` or `Vec<OsString>` \
-                                 to be used with `external_subcommand`."
+                                "invalid type for `#[command(external_subcommand)]`, expected a `Vec<String>` or `Vec<OsString>`"
                             );
                         }
                     }
 
                     None => abort!(
                         ty.span(),
-                        "The type must be either `Vec<String>` or `Vec<OsString>` \
-                         to be used with `external_subcommand`."
+                        "invalid type for `#[command(external_subcommand)]`, expected a `Vec<String>` or `Vec<OsString>`"
                     ),
                 };
 
@@ -528,7 +529,7 @@ fn gen_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStream, sy
             }
             _ => abort!(
                 variant,
-                "`flatten` is usable only with single-typed tuple variants"
+                "invalid variant for `#[command(flatten)]`, expected newtype variant"
             ),
         }
     }).collect::<Result<Vec<_>, syn::Error>>()?;
@@ -548,7 +549,7 @@ fn gen_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStream, sy
         },
 
         None => quote! {
-            ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::InvalidSubcommand, format!("The subcommand '{}' wasn't recognized", #subcommand_name_var)))
+            ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::InvalidSubcommand, format!("the subcommand '{}' wasn't recognized", #subcommand_name_var)))
         },
     };
 
@@ -565,14 +566,14 @@ fn gen_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStream, sy
 
                 #wildcard
             } else {
-                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::MissingSubcommand, "A subcommand is required but one was not provided."))
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::MissingSubcommand, "a subcommand is required but one was not provided"))
             }
         }
     })
 }
 
 fn gen_update_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStream, syn::Error> {
-    use syn::Fields::*;
+    use syn::Fields::{Named, Unit, Unnamed};
 
     let (flatten, variants): (Vec<_>, Vec<_>) = variants
         .iter()
@@ -609,7 +610,7 @@ fn gen_update_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStr
             Unnamed(ref fields) => {
                 if fields.unnamed.len() == 1 {
                     (
-                        quote!((ref mut __clap_arg)),
+                        quote!((__clap_arg)),
                         quote!(clap::FromArgMatches::update_from_arg_matches_mut(
                             __clap_arg,
                             __clap_arg_matches
@@ -646,7 +647,7 @@ fn gen_update_from_arg_matches(variants: &[(&Variant, Item)]) -> Result<TokenStr
             }
             _ => abort!(
                 variant,
-                "`flatten` is usable only with single-typed tuple variants"
+                "invalid variant for `#[command(flatten)]`, expected newtype variant"
             ),
         }
     }).collect::<Result<Vec<_>, _>>()?;

@@ -6,7 +6,7 @@
   "min_sdk_version": "29",
   "package": {
     "bytemuck": {
-      "add_module_block": "cargo_embargo_target_windows_enabled.bp.fragment"
+      "target_windows": true
     }
   },
   "variants": [
@@ -18,7 +18,7 @@
         "min_const_generics"
       ],
       "tests": true,
-      "min_sdk_version": "34"
+      "min_sdk_version": "31"
     },
     {
       "module_name_overrides": {
@@ -33,5 +33,6 @@
         }
       }
     }
-  ]
+  ],
+  "recovery_available": true
 }

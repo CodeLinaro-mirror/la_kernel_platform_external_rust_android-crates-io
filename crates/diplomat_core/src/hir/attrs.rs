@@ -1,5 +1,7 @@
 //! #[diplomat::attr] and other attributes
 
+use std::collections::{HashMap, HashSet};
+
 use crate::ast;
 use crate::ast::attrs::{AttrInheritContext, DiplomatBackendAttrCfg, StandardAttribute};
 use crate::hir::lowering::ErrorStore;
@@ -7,6 +9,8 @@ use crate::hir::{
     EnumVariant, LoweringError, Method, Mutability, OpaqueId, ReturnType, SelfType, SuccessType,
     TraitDef, Type, TypeDef, TypeId,
 };
+use quote::ToTokens;
+use syn::spanned::Spanned;
 use syn::Meta;
 
 pub use crate::ast::attrs::RenameAttr;
@@ -23,6 +27,8 @@ pub struct Attrs {
     ///
     /// This attribute is always inherited except to variants
     pub disable: bool,
+    /// Mark this item deprecated in FFI.
+    pub deprecated: Option<String>,
     /// An optional namespace. None is equivalent to the root namespace.
     ///
     /// This attribute is inherited to types (and is not allowed elsewhere)
@@ -44,10 +50,146 @@ pub struct Attrs {
     /// This user-defined type can be used as the error type in a Result.
     pub custom_errors: bool,
 
+    /// This user-defined type has a "default" state that can be computed purely foreign-language-side
+    ///
+    /// Can be applied to enum variants to signal the default
+    pub default: bool,
+
     /// From #[diplomat::demo()]. Created from [`crate::ast::attrs::Attrs::demo_attrs`].
     /// List of attributes specific to automatic demo generation.
     /// Currently just for demo_gen in diplomat-tool (which generates sample webpages), but could be used for broader purposes (i.e., demo Android apps)
     pub demo_attrs: DemoInfo,
+    /// From #[diplomat::attr()]. If true, generates a mocking interface for this type.
+    pub generate_mocking_interface: bool,
+    /// From #[diplomat::attr()]. If true, Diplomat will check that this struct has the same memory layout in backends which support it. Allows this struct to be used in slices ([`super::Slice::Struct`]) and to be borrowed in function parameters.
+    pub abi_compatible: bool,
+
+    /// Information on if a type declaration/impl block has custom bindings, and if so, what kind.
+    pub custom_extra_code: HashMap<IncludeLocation, IncludeSource>,
+
+    /// Default value for a given [`super::methods::Param`].
+    pub default_value: Option<DefaultArgValue>,
+}
+
+/// Whether the custom binding is included as a whole file or a block of code. These are mutually exclusive.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum IncludeSource {
+    /// Include as code written in the string.
+    Source(String),
+    /// A path to a file that contains the full code.
+    File(String),
+}
+
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum IncludeLocation {
+    /// An extension to the definition of the class (i.e., in C++, the .d.hpp file)
+    DefBlock,
+    /// An extension to the definition of the class BEFORE the class is defined.
+    PreDefBlock,
+    /// An extension to the definition of the class AFTER the class is defined.
+    PostDefBlock,
+    /// An extension to the implementation of the class (i.e., in C++, the .hpp file)
+    ImplBlock,
+    /// Before the impl block. Used for free functions and classes
+    /// (i.e., if you want to type alias and include no function definitions)
+    PreImplBlock,
+    /// A block for adding to an initialization function. Intended for backends that build off of C/C++.
+    /// Used by the Nanobind backend to override functionality for Nanobind bindings.
+    InitializationBlock,
+    /// The block at the start of an initialization function.
+    /// There is no post initialization block since the InitializationBlock is already after all initializations before.
+    PreInitializationBlock,
+}
+impl IncludeLocation {
+    fn pair_from_meta(
+        meta: &Meta,
+        errors: &mut ErrorStore,
+    ) -> (Option<IncludeLocation>, Option<IncludeSource>) {
+        let mut source: Option<IncludeSource> = None;
+        let mut location: Option<IncludeLocation> = None;
+        let list = meta.require_list()
+        .and_then(|l| {
+            let parser = syn::punctuated::Punctuated::<syn::ExprAssign, syn::Token![,]>::parse_separated_nonempty;
+            l.parse_args_with(parser).map_err(|e| {
+                syn::Error::new(l.span(), format!("Could not parse comma separated list: {e}"))
+            })
+        });
+        let res = list.and_then(|punc| {
+            for expr in punc {
+                let assigned: String = match expr.right.as_ref() {
+                    syn::Expr::Lit(syn::ExprLit { lit, .. })
+                        if matches!(lit, syn::Lit::Str(..)) =>
+                    {
+                        if let syn::Lit::Str(s) = lit {
+                            s.value()
+                        } else {
+                            unreachable!()
+                        }
+                    }
+                    _ => {
+                        return Err(syn::Error::new(
+                            expr.right.span(),
+                            "Expected equivalence to a file path string.",
+                        ))
+                    }
+                };
+
+                let ident = match expr.left.as_ref() {
+                    syn::Expr::Path(p) => {
+                        let ident = p.path.get_ident();
+                        if let Some(i) = ident {
+                            i
+                        } else {
+                            return Err(syn::Error::new(p.path.span(), "Expected ident."));
+                        }
+                    }
+                    _ => return Err(syn::Error::new(expr.left.span(), "Expected a path.")),
+                };
+
+                let ident_str = ident.to_string();
+
+                match ident_str.as_str() {
+                    "location" => location = IncludeLocation::from_assign(&assigned, errors),
+                    "source" => source = Some(IncludeSource::Source(assigned)),
+                    "file" => source = Some(IncludeSource::File(assigned)),
+                    _ => {
+                        return Err(syn::Error::new(
+                            ident.span(),
+                            format!("Unrecognized include ident `{ident_str}`"),
+                        ))
+                    }
+                }
+            }
+            Ok(())
+        });
+        if let Err(e) = res {
+            errors.push(LoweringError::Other(format!(
+                "Error parsing `{}`: {e}",
+                meta.to_token_stream()
+            )));
+        }
+        (location, source)
+    }
+
+    fn from_assign(assigned: &str, errors: &mut ErrorStore) -> Option<Self> {
+        match assigned {
+            "pre_def_block" => Some(IncludeLocation::PreDefBlock),
+            "def_block" => Some(IncludeLocation::DefBlock),
+            "post_def_block" => Some(IncludeLocation::PostDefBlock),
+            "impl_block" => Some(IncludeLocation::ImplBlock),
+            "pre_impl_block" => Some(IncludeLocation::PreImplBlock),
+            "pre_init_block" => Some(IncludeLocation::PreInitializationBlock),
+            "init_block" => Some(IncludeLocation::InitializationBlock),
+            _ => {
+                errors.push(LoweringError::Other(format!(
+                    "Include location `{assigned}` unsupported."
+                )));
+                None
+            }
+        }
+    }
 }
 
 // #region: Demo specific attributes.
@@ -87,7 +229,7 @@ pub struct DemoInfo {
     ///
     /// We call these functions "custom functions", as they are JS functions that are not automagically generated by demo_gen, but rather included as part of its JS output in the `RenderInfo` object.
     ///
-    /// For more information on custom functions (and their use), see the relevant chapter in [the book](https://rust-diplomat.github.io/book/demo_gen/custom_functions.html).
+    /// For more information on custom functions (and their use), see the relevant chapter in [the book](https://rust-diplomat.github.io/diplomat/demo_gen/custom_functions.html).
     ///
     /// Files are located relative to lib.rs.
     ///
@@ -125,7 +267,7 @@ pub enum SpecialMethod {
     Setter(Option<String>),
     /// A stringifier. Must have no parameters and return a string (DiplomatWrite)
     Stringifier,
-    /// A comparison operator. Currently unsupported
+    /// A comparison operator. Currently not universally supported
     Comparison,
     /// An iterator (a type that is mutated to produce new values)
     Iterator,
@@ -133,6 +275,66 @@ pub enum SpecialMethod {
     Iterable,
     /// Indexes into the type using an integer
     Indexer,
+
+    /// Arithmetic operators. May not return references
+    Add,
+    Sub,
+    Mul,
+    Div,
+
+    /// In-place arithmetic operators. Must not return a value
+    AddAssign,
+    SubAssign,
+    MulAssign,
+    DivAssign,
+}
+
+impl SpecialMethod {
+    pub fn from_path_and_meta(path: &str, meta: &Meta) -> Result<Option<Self>, LoweringError> {
+        let parse_meta = |meta| match StandardAttribute::from_meta(meta) {
+            Ok(StandardAttribute::String(s)) => Ok(Some(s)),
+            Ok(StandardAttribute::Empty) => Ok(None),
+            Ok(_) | Err(_) => Err(LoweringError::Other(format!(
+                "`{path}` must have a single string parameter or no parameter"
+            ))),
+        };
+
+        match path {
+            "constructor" => Ok(Some(Self::Constructor)),
+            "named_constructor" => Ok(Some(Self::NamedConstructor(parse_meta(meta)?))),
+            "getter" => Ok(Some(Self::Getter(parse_meta(meta)?))),
+            "setter" => Ok(Some(Self::Setter(parse_meta(meta)?))),
+            "stringifier" => Ok(Some(Self::Stringifier)),
+            "comparison" => Ok(Some(Self::Comparison)),
+            "iterator" => Ok(Some(Self::Iterator)),
+            "iterable" => Ok(Some(Self::Iterable)),
+            "indexer" => Ok(Some(Self::Indexer)),
+            "add" => Ok(Some(Self::Add)),
+            "sub" => Ok(Some(Self::Sub)),
+            "mul" => Ok(Some(Self::Mul)),
+            "div" => Ok(Some(Self::Div)),
+            "add_assign" => Ok(Some(Self::AddAssign)),
+            "sub_assign" => Ok(Some(Self::SubAssign)),
+            "mul_assign" => Ok(Some(Self::MulAssign)),
+            "div_assign" => Ok(Some(Self::DivAssign)),
+            _ => Ok(None),
+        }
+    }
+    // Returns the standard operator string (if any) associated with this special method
+    pub fn operator_str(&self) -> Option<&str> {
+        match self {
+            SpecialMethod::Add => Some("+"),
+            SpecialMethod::Sub => Some("-"),
+            SpecialMethod::Mul => Some("*"),
+            SpecialMethod::Div => Some("/"),
+            SpecialMethod::AddAssign => Some("+="),
+            SpecialMethod::SubAssign => Some("-="),
+            SpecialMethod::MulAssign => Some("*="),
+            SpecialMethod::DivAssign => Some("/="),
+            SpecialMethod::Indexer => Some("[]"),
+            _ => None,
+        }
+    }
 }
 
 /// For special methods that affect type semantics, whether this type has this method.
@@ -149,6 +351,57 @@ pub struct SpecialMethodPresence {
     pub iterable: Option<OpaqueId>,
 }
 
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum DefaultArgValue {
+    Bool(bool),
+    Char(char),
+    Integer(i128),
+    Float(f64),
+}
+
+impl DefaultArgValue {
+    fn from_value(m: &syn::MetaNameValue) -> Result<Self, LoweringError> {
+        let value_repr = match &m.value {
+            syn::Expr::Lit(l) => match &l.lit {
+                syn::Lit::Bool(b) => DefaultArgValue::Bool(b.value),
+                syn::Lit::Byte(b) => DefaultArgValue::Char(b.value() as char),
+                syn::Lit::Char(c) => DefaultArgValue::Char(c.value()),
+                syn::Lit::Float(f) => {
+                    let float_64 = f.base10_parse::<f64>();
+                    if let Ok(f) = float_64 {
+                        DefaultArgValue::Float(f)
+                    } else {
+                        return Err(LoweringError::Other(
+                            format!(
+                                "Could not convert float to f64: {}",
+                                float_64.unwrap_err()
+                            ),
+                        ));
+                    }
+                }
+                syn::Lit::Int(i) => {
+                    let int_128 = i.base10_parse::<i128>();
+                    if let Ok(i) = int_128 {
+                        DefaultArgValue::Integer(i)
+                    } else {
+                        return Err(LoweringError::Other(
+                            format!(
+                                "Could not convert int to i128: {}",
+                                int_128.unwrap_err()
+                            ),
+                        ));
+                    }
+                }
+                _ => return Err(LoweringError::Other(format!("Default arguments does not support value {}. Try a bool, char, integer, or float.", l.lit.to_token_stream()))),
+            },
+            _ => return Err(LoweringError::Other("Expected literal.".into())),
+        };
+
+        Ok(value_repr)
+    }
+}
+
 /// Where the attribute was found. Some attributes are only allowed in some contexts
 /// (e.g. namespaces cannot be specified on methods)
 #[non_exhaustive] // might add module attrs in the future
@@ -157,7 +410,8 @@ pub enum AttributeContext<'a, 'b> {
     Type(TypeDef<'a>),
     Trait(&'a TraitDef),
     EnumVariant(&'a EnumVariant),
-    Method(&'a Method, TypeId, &'b mut SpecialMethodPresence),
+    Method(&'a Method, Option<TypeId>, &'b mut SpecialMethodPresence),
+    Function(&'a Method),
     Module,
     Param,
     SelfParam,
@@ -188,54 +442,98 @@ impl Attrs {
         // No special inheritance, was already appropriately inherited in AST
         this.abi_rename = ast.abi_rename.clone();
 
+        this.deprecated = ast.deprecated.clone();
+
         let support = validator.attrs_supported();
         let backend = validator.primary_name();
         for attr in &ast.attrs {
             let mut auto_found = false;
-            let mut auto_used = false;
-            let satisfies = match validator.satisfies_cfg(&attr.cfg, Some(&mut auto_found)) {
-                Ok(satisfies) => satisfies,
+            match validator.satisfies_cfg(&attr.cfg, Some(&mut auto_found)) {
+                Ok(satisfies) if !satisfies => continue,
                 Err(e) => {
                     errors.push(e);
                     continue;
                 }
+                Ok(_) => {}
             };
-            if satisfies {
-                let path = attr.meta.path();
-                if let Some(path) = path.get_ident() {
-                    if path == "disable" {
-                        if let Meta::Path(_) = attr.meta {
-                            if this.disable {
-                                errors.push(LoweringError::Other(
-                                    "Duplicate `disable` attribute".into(),
-                                ));
-                            } else {
-                                this.disable = true;
-                            }
+
+            let path = attr.meta.path();
+            if let Some(path) = path.get_ident() {
+                let path = path.to_string();
+
+                let warn_auto = |errors: &mut ErrorStore| {
+                    if auto_found {
+                        errors.push(LoweringError::Other(format!(
+                            "Diplomat attribute {path:?} gated on 'auto' but is not one that works with 'auto'"
+                        )));
+                    }
+                };
+
+                // Check against the set of attributes that can have platform support
+                if support.check_string(&path) == Some(false) {
+                    maybe_error_unsupported(auto_found, &path, backend, errors);
+                    continue;
+                }
+
+                match SpecialMethod::from_path_and_meta(&path, &attr.meta) {
+                    Ok(Some(kind)) => {
+                        if let Some(ref existing) = this.special_method {
+                            errors.push(LoweringError::Other(format!(
+                                    "Multiple special method markers found on the same method, found {path} and {existing:?}"
+                                )));
                         } else {
-                            errors.push(LoweringError::Other(
-                                "`disable` must be a simple path".into(),
-                            ))
+                            this.special_method = Some(kind);
                         }
-                    } else if path == "rename" {
-                        match RenameAttr::from_meta(&attr.meta) {
-                            Ok(rename) => {
-                                // We use the override extend mode: a single ast::Attrs
-                                // will have had these attributes inherited into the list by appending
-                                // to the end; so a later attribute in the list is more pertinent.
-                                this.rename.extend(&rename);
+                    }
+                    Err(error) => errors.push(error),
+                    Ok(None) => match path.as_str() {
+                        // No match found in the special methods, check the other keywords
+                        "disable" => {
+                            if let Meta::Path(_) = attr.meta {
+                                if this.disable {
+                                    errors.push(LoweringError::Other(
+                                        "Duplicate `disable` attribute".into(),
+                                    ));
+                                } else {
+                                    this.disable = true;
+                                }
+                            } else {
+                                errors.push(LoweringError::Other(
+                                    "`disable` must be a simple path".into(),
+                                ))
                             }
-                            Err(e) => errors.push(LoweringError::Other(format!(
-                                "`rename` attr failed to parse: {e:?}"
-                            ))),
+                            warn_auto(errors);
                         }
-                    } else if path == "namespace" {
-                        if !support.namespacing {
-                            maybe_error_unsupported(auto_found, "constructor", backend, errors);
-                            continue;
+                        "default" => {
+                            if let Meta::Path(_) = attr.meta {
+                                if this.default {
+                                    errors.push(LoweringError::Other(
+                                        "Duplicate `default` attribute".into(),
+                                    ));
+                                } else {
+                                    this.default = true;
+                                }
+                            } else {
+                                errors.push(LoweringError::Other(
+                                    "`default` must be a simple path".into(),
+                                ))
+                            }
                         }
-                        auto_used = true;
-                        match StandardAttribute::from_meta(&attr.meta) {
+                        "rename" => {
+                            match RenameAttr::from_meta(&attr.meta) {
+                                Ok(rename) => {
+                                    // We use the override extend mode: a single ast::Attrs
+                                    // will have had these attributes inherited into the list by appending
+                                    // to the end; so a later attribute in the list is more pertinent.
+                                    this.rename.extend(&rename);
+                                }
+                                Err(e) => errors.push(LoweringError::Other(format!(
+                                    "`rename` attr failed to parse: {e:?}"
+                                ))),
+                            }
+                            warn_auto(errors);
+                        }
+                        "namespace" => match StandardAttribute::from_meta(&attr.meta) {
                             Ok(StandardAttribute::String(s)) if s.is_empty() => {
                                 this.namespace = None
                             }
@@ -244,134 +542,85 @@ impl Attrs {
                                 errors.push(LoweringError::Other(
                                     "`namespace` must have a single string parameter".to_string(),
                                 ));
-                                continue;
                             }
+                        },
+                        "error" => {
+                            this.custom_errors = true;
                         }
-                    } else if path == "constructor"
-                        || path == "stringifier"
-                        || path == "comparison"
-                        || path == "iterable"
-                        || path == "iterator"
-                        || path == "indexer"
-                    {
-                        if let Some(ref existing) = this.special_method {
-                            errors.push(LoweringError::Other(format!(
-                            "Multiple special method markers found on the same method, found {path} and {existing:?}"
-                        )));
-                            continue;
-                        }
-                        let kind = if path == "constructor" {
-                            if !support.constructors {
-                                maybe_error_unsupported(auto_found, "constructor", backend, errors);
-                                continue;
-                            }
-                            auto_used = true;
-                            SpecialMethod::Constructor
-                        } else if path == "stringifier" {
-                            if !support.stringifiers {
-                                maybe_error_unsupported(auto_found, "stringifier", backend, errors);
-                                continue;
-                            }
-                            auto_used = true;
-                            SpecialMethod::Stringifier
-                        } else if path == "iterable" {
-                            if !support.iterables {
-                                maybe_error_unsupported(auto_found, "iterable", backend, errors);
-                                continue;
-                            }
-                            auto_used = true;
-                            SpecialMethod::Iterable
-                        } else if path == "iterator" {
-                            if !support.iterators {
-                                maybe_error_unsupported(auto_found, "iterator", backend, errors);
-                                continue;
-                            }
-                            auto_used = true;
-                            SpecialMethod::Iterator
-                        } else if path == "indexer" {
-                            if !support.indexing {
-                                maybe_error_unsupported(auto_found, "indexer", backend, errors);
-                                continue;
-                            }
-                            auto_used = true;
-                            SpecialMethod::Indexer
-                        } else {
-                            if !support.comparators {
-                                maybe_error_unsupported(auto_found, "comparator", backend, errors);
-                                continue;
-                            }
-                            auto_used = true;
-                            SpecialMethod::Comparison
-                        };
-
-                        this.special_method = Some(kind);
-                    } else if path == "named_constructor" || path == "getter" || path == "setter" {
-                        if let Some(ref existing) = this.special_method {
-                            errors.push(LoweringError::Other(format!(
-                            "Multiple special method markers found on the same method, found {path} and {existing:?}"
-                        )));
-                            continue;
-                        }
-                        let kind = if path == "named_constructor" {
-                            if !support.named_constructors {
+                        "generate_mocking_interface" => {
+                            if !support.generate_mocking_interface {
                                 maybe_error_unsupported(
                                     auto_found,
-                                    "named_constructors",
+                                    "generate_mocking_interface",
                                     backend,
                                     errors,
                                 );
                                 continue;
                             }
-                            auto_used = true;
-                            SpecialMethod::NamedConstructor
-                        } else if path == "getter" {
-                            if !support.accessors {
-                                maybe_error_unsupported(auto_found, "accessors", backend, errors);
+                            this.generate_mocking_interface = true;
+                        }
+                        "abi_compatible" => {
+                            if !support.abi_compatibles {
+                                maybe_error_unsupported(
+                                    auto_found,
+                                    "abi_compatible",
+                                    backend,
+                                    errors,
+                                );
                                 continue;
                             }
-                            auto_used = true;
-                            SpecialMethod::Getter
-                        } else {
-                            if !support.accessors {
-                                maybe_error_unsupported(auto_found, "accessors", backend, errors);
-                                continue;
-                            }
-                            auto_used = true;
-                            SpecialMethod::Setter
-                        };
-                        match StandardAttribute::from_meta(&attr.meta) {
-                            Ok(StandardAttribute::String(s)) => {
-                                this.special_method = Some(kind(Some(s)))
-                            }
-                            Ok(StandardAttribute::Empty) => this.special_method = Some(kind(None)),
-                            Ok(_) | Err(_) => {
-                                errors.push(LoweringError::Other(format!(
-                                    "`{path}` must have a single string parameter or no parameter",
-                                )));
-                                continue;
+                            this.abi_compatible = true;
+                        }
+                        "custom_extra_code" => {
+                            let (location, source) =
+                                IncludeLocation::pair_from_meta(&attr.meta, errors);
+
+                            match (&location, &source) {
+                                (Some(l), Some(s)) => {
+                                    if let Some(s) = this.custom_extra_code.get(l) {
+                                        errors.push(LoweringError::Other(format!("Found existing location-source pair: {l:?} = {s:?}. Duplicates not allowed.")));
+                                    } else {
+                                        this.custom_extra_code.insert(l.clone(), s.clone());
+                                    }
+                                }
+                                _ => {
+                                    errors.push(LoweringError::Other(format!("Expected `source=`, `file=`, `location=`. Got: Source: {source:?} Location: {location:?}")));
+                                }
                             }
                         }
-                    } else if path == "error" {
-                        if !support.custom_errors {
-                            maybe_error_unsupported(auto_found, "error", backend, errors);
-                            continue;
+                        "default_value" => {
+                            if !support.default_args {
+                                maybe_error_unsupported(
+                                    auto_found,
+                                    "default_value",
+                                    backend,
+                                    errors,
+                                );
+                                continue;
+                            }
+                            // Note that we do not validate that the args match here.
+
+                            let val = attr.meta.require_name_value();
+                            let res = val
+                                .map_err(|e| {
+                                    LoweringError::Other(format!(
+                                        "default_value must be name value: {e}"
+                                    ))
+                                })
+                                .and_then(DefaultArgValue::from_value);
+
+                            if let Ok(l) = res {
+                                this.default_value = Some(l);
+                            } else {
+                                errors.push(res.unwrap_err());
+                            }
                         }
-                        auto_used = true;
-                        this.custom_errors = true;
-                    } else {
-                        errors.push(LoweringError::Other(format!(
-                            "Unknown diplomat attribute {path}: expected one of: `disable, rename, namespace, constructor, stringifier, comparison, named_constructor, getter, setter, indexer, error`"
-                        )));
-                    }
-                    if auto_found && !auto_used {
-                        errors.push(LoweringError::Other(format!(
-                            "Diplomat attribute {path} gated on 'auto' but is not one that works with 'auto'"
-                        )));
-                    }
-                } else {
-                    errors.push(LoweringError::Other(format!(
-                        "Unknown diplomat attribute {path:?}: expected one of: `disable, rename, namespace, constructor, stringifier, comparison, named_constructor, getter, setter, indexer, error`"
-                    )));
+                        _ => {
+                            errors.push(LoweringError::Other(format!(
+                                "Unknown diplomat attribute {path}: expected one of: `disable, rename, namespace, constructor, stringifier, comparison, named_constructor, getter, setter, custom_extra_code, indexer, error, default_value`"
+                            )));
+                        }
+                    },
                 }
             }
         }
@@ -463,12 +712,18 @@ impl Attrs {
         // use an exhaustive destructure so new attributes are handled
         let Attrs {
             disable,
+            deprecated: _deprecated,
             namespace,
             rename,
             abi_rename,
             special_method,
             custom_errors,
+            default,
             demo_attrs: _,
+            generate_mocking_interface,
+            abi_compatible,
+            custom_extra_code,
+            default_value,
         } = &self;
 
         if *disable && matches!(context, AttributeContext::EnumVariant(..)) {
@@ -481,18 +736,33 @@ impl Attrs {
             if let AttributeContext::Method(method, self_id, ref mut special_method_presence) =
                 context
             {
+                let check_param_count = |name: &str, count: usize, errors: &mut ErrorStore| {
+                    if method.params.len() != count {
+                        errors.push(LoweringError::Other(format!(
+                            "{name} must have exactly {count} parameter{}",
+                            if count == 1 { "" } else { "s" }
+                        )))
+                    }
+                };
+                let check_self_param = |name: &str, need_self: bool, errors: &mut ErrorStore| {
+                    if method.param_self.is_some() != need_self {
+                        errors.push(LoweringError::Other(format!(
+                            "{name} must{} accept a self parameter",
+                            if need_self { "" } else { " not" }
+                        )));
+                    }
+                };
                 match special {
                     SpecialMethod::Constructor | SpecialMethod::NamedConstructor(..) => {
-                        if method.param_self.is_some() {
-                            errors.push(LoweringError::Other(
-                                "Constructors must not accept a self parameter".to_string(),
-                            ))
-                        }
+                        check_self_param("Constructors", false, errors);
                         let output = method.output.success_type();
                         match method.output {
                             ReturnType::Infallible(_) => (),
                             ReturnType::Fallible(..) => {
-                                if !validator.attrs_supported().fallible_constructors {
+                                // Only report an error if constructors *are* supported but failable constructors *arent*
+                                if validator.attrs_supported().constructors
+                                    && !validator.attrs_supported().fallible_constructors
+                                {
                                     errors.push(LoweringError::Other(
                                         "This backend doesn't support fallible constructors"
                                             .to_string(),
@@ -505,7 +775,7 @@ impl Attrs {
                         }
 
                         if let SuccessType::OutType(t) = &output {
-                            if t.id() != Some(self_id) {
+                            if t.id() != self_id || self_id.is_none() {
                                 errors.push(LoweringError::Other(
                                     "Constructors must return Self!".to_string(),
                                 ));
@@ -521,6 +791,11 @@ impl Attrs {
                             errors
                                 .push(LoweringError::Other("Getter cannot have parameters".into()));
                         }
+                        if method.param_self.is_none()
+                            && !validator.attrs_supported().static_accessors
+                        {
+                            errors.push(LoweringError::Other(format!("No self parameter on Getter {} but static_acessors are not supported",method.name.as_str())));
+                        }
 
                         // Currently does not forbid nullable getters, could if desired
                     }
@@ -529,12 +804,12 @@ impl Attrs {
                         if !matches!(method.output.success_type(), SuccessType::Unit) {
                             errors.push(LoweringError::Other("Setters must return unit".into()));
                         }
-                        if method.params.len() != 1 {
-                            errors.push(LoweringError::Other(
-                                "Setter must have exactly one parameter".into(),
-                            ))
+                        if method.param_self.is_none()
+                            && !validator.attrs_supported().static_accessors
+                        {
+                            errors.push(LoweringError::Other(format!("No self parameter on Setter {} but static_acessors are not supported",method.name.as_str())));
                         }
-
+                        check_param_count("Setter", 1, errors);
                         // Currently does not forbid fallible setters, could if desired
                     }
                     SpecialMethod::Stringifier => {
@@ -549,11 +824,7 @@ impl Attrs {
                         }
                     }
                     SpecialMethod::Comparison => {
-                        if method.params.len() != 1 {
-                            errors.push(LoweringError::Other(
-                                "Comparator must have single parameter".into(),
-                            ));
-                        }
+                        check_param_count("Comparator", 1, errors);
                         if special_method_presence.comparator {
                             errors.push(LoweringError::Other(
                                 "Cannot define two comparators on the same type".into(),
@@ -563,6 +834,8 @@ impl Attrs {
                         // In the long run we can actually support heterogeneous comparators. Not a priority right now.
                         const COMPARATOR_ERROR: &str =
                             "Comparator's parameter must be identical to self";
+                        check_self_param("Comparators", true, errors);
+
                         if let Some(ref selfty) = method.param_self {
                             if let Some(param) = method.params.first() {
                                 match (&selfty.ty, &param.ty) {
@@ -595,6 +868,22 @@ impl Attrs {
                                                 COMPARATOR_ERROR.into(),
                                             ));
                                         }
+
+                                        if p.owner
+                                            .as_borrowed()
+                                            .map(|o| !o.mutability.is_immutable())
+                                            .unwrap_or(false)
+                                            || p2
+                                                .owner
+                                                .as_borrowed()
+                                                .map(|o| !o.mutability.is_immutable())
+                                                .unwrap_or(false)
+                                        {
+                                            errors.push(LoweringError::Other(
+                                                "comparators must accept immutable parameters"
+                                                    .into(),
+                                            ));
+                                        }
                                     }
                                     (SelfType::Enum(p), Type::Enum(p2)) => {
                                         if p.tcx_id != p2.tcx_id {
@@ -608,9 +897,6 @@ impl Attrs {
                                     }
                                 }
                             }
-                        } else {
-                            errors
-                                .push(LoweringError::Other("Comparator must be non-static".into()));
                         }
                     }
                     SpecialMethod::Iterator => {
@@ -619,11 +905,7 @@ impl Attrs {
                                 "Cannot mark type as iterator twice".into(),
                             ));
                         }
-                        if !method.params.is_empty() {
-                            errors.push(LoweringError::Other(
-                                "Iterators cannot take parameters".into(),
-                            ))
-                        }
+                        check_param_count("Iterator", 0, errors);
                         // In theory we could support struct and enum iterators. The benefit is slight:
                         // it generates probably inefficient code whilst being rather weird when it comes to the
                         // "structs and enums convert across the boundary" norm for backends.
@@ -632,14 +914,13 @@ impl Attrs {
                         //
                         // Furthermore, in some backends (like Dart) defining an iterator may requiring adding fields,
                         // which may not be possible for enums, and would still be an odd-one-out field for structs.g s
+                        check_self_param("Iterator", true, errors);
                         if let Some(this) = &method.param_self {
                             if !matches!(this.ty, SelfType::Opaque(..)) {
                                 errors.push(LoweringError::Other(
                                     "Iterators only allowed on opaques".into(),
                                 ))
                             }
-                        } else {
-                            errors.push(LoweringError::Other("Iterators must take self".into()))
                         }
 
                         if let ReturnType::Nullable(ref o) = method.output {
@@ -675,14 +956,8 @@ impl Attrs {
                                 "Cannot mark type as iterable twice".into(),
                             ));
                         }
-                        if !method.params.is_empty() {
-                            errors.push(LoweringError::Other(
-                                "Iterables cannot take parameters".into(),
-                            ))
-                        }
-                        if method.param_self.is_none() {
-                            errors.push(LoweringError::Other("Iterables must take self".into()))
-                        }
+                        check_param_count("Iterator", 0, errors);
+                        check_self_param("Iterables", true, errors);
 
                         match method.output.success_type() {
                             SuccessType::OutType(ty) => {
@@ -700,14 +975,60 @@ impl Attrs {
                         }
                     }
                     SpecialMethod::Indexer => {
-                        if method.params.len() != 1 {
-                            errors.push(LoweringError::Other(
-                                "Indexer must have exactly one parameter".into(),
-                            ));
-                        }
+                        check_param_count("Indexer", 1, errors);
+                        check_self_param("Indexer", true, errors);
 
                         if method.output.success_type().is_unit() {
                             errors.push(LoweringError::Other("Indexer must return a value".into()));
+                        }
+                    }
+                    e @ (SpecialMethod::Add
+                    | SpecialMethod::Sub
+                    | SpecialMethod::Mul
+                    | SpecialMethod::Div) => {
+                        let name = match e {
+                            SpecialMethod::Add => "Add",
+                            SpecialMethod::Sub => "Sub",
+                            SpecialMethod::Mul => "Mul",
+                            SpecialMethod::Div => "Div",
+                            _ => unreachable!(),
+                        };
+
+                        check_param_count(name, 1, errors);
+                        check_self_param(name, true, errors);
+
+                        if method.output.success_type().is_unit() {
+                            errors
+                                .push(LoweringError::Other(format!("{name} must return a value")));
+                        }
+                    }
+                    e @ (SpecialMethod::AddAssign
+                    | SpecialMethod::SubAssign
+                    | SpecialMethod::MulAssign
+                    | SpecialMethod::DivAssign) => {
+                        let name = match e {
+                            SpecialMethod::AddAssign => "AddAssign",
+                            SpecialMethod::SubAssign => "SubAssign",
+                            SpecialMethod::MulAssign => "MulAssign",
+                            SpecialMethod::DivAssign => "DivAssign",
+                            _ => unreachable!(),
+                        };
+                        check_param_count(name, 1, errors);
+                        check_self_param(name, true, errors);
+                        if let Some(self_param) = &method.param_self {
+                            if matches!(self_param.ty, SelfType::Struct(_) | SelfType::Enum(_)) {
+                                errors.push(LoweringError::Other("*Assign arithmetic operations not allowed on non-opaque types. \
+                                     Use the non-mutating arithmetic operators instead".to_string()));
+                            } else if self_param.ty.is_immutably_borrowed() {
+                                errors.push(LoweringError::Other(format!(
+                                    "{name} must take self by mutable reference"
+                                )));
+                            }
+                        }
+                        if !method.output.success_type().is_unit() {
+                            errors.push(LoweringError::Other(format!(
+                                "{name} must not return a value"
+                            )));
                         }
                     }
                 }
@@ -726,7 +1047,11 @@ impl Attrs {
                 "`namespace` can only be used on types".to_string(),
             ));
         }
-
+        if *default && !matches!(context, AttributeContext::EnumVariant(..)) {
+            errors.push(LoweringError::Other(
+                "`default` can only be used on types and enum variants".to_string(),
+            ));
+        }
         if matches!(
             context,
             AttributeContext::Param | AttributeContext::SelfParam | AttributeContext::Field
@@ -759,12 +1084,68 @@ impl Attrs {
         if *custom_errors
             && !matches!(
                 context,
-                AttributeContext::Type(..) | AttributeContext::Trait(..)
+                AttributeContext::Type(..)
+                    | AttributeContext::Trait(..)
+                    | AttributeContext::Function(..)
             )
         {
             errors.push(LoweringError::Other(
                 "`error` can only be used on types".to_string(),
             ));
+        }
+        if *generate_mocking_interface
+            && !matches!(context, AttributeContext::Type(TypeDef::Opaque(..)))
+        {
+            errors.push(LoweringError::Other(
+                "`generate_mocking_interface` can only be used on opaque types".to_string(),
+            ));
+        }
+
+        if *abi_compatible && !matches!(context, AttributeContext::Type(TypeDef::Struct(..))) {
+            errors.push(LoweringError::Other(
+                "`abi_compatible` can only be used on non-output-only struct types.".into(),
+            ));
+        }
+
+        if !custom_extra_code.is_empty() {
+            if !validator.attrs_supported().custom_bindings {
+                // We only validate that the language supports the bindings. We don't validate
+                // anything else, since this is an advanced feature (you have to know what you are doing).
+                errors.push(LoweringError::Other(
+                    "Custom bindings not supported by this language.".into(),
+                ));
+            }
+
+            // Cannot verify that a given function is free or not, so we just leave it up to the backend to only add
+            // extra code to free functions specifically.
+            if !(matches!(context, AttributeContext::Type(..))
+                || matches!(context, AttributeContext::Function(..)))
+            {
+                errors.push(LoweringError::Other(
+                    "`custom_extra_code` only supported on type declarations or free functions."
+                        .into(),
+                ));
+            }
+        }
+
+        if default_value.is_some() && !matches!(context, AttributeContext::Param) {
+            errors.push(LoweringError::Other(
+                "default_value can only be placed above parameters.".into(),
+            ));
+        }
+
+        if let AttributeContext::Method(m, ..) = context {
+            let mut in_defaults = false;
+            for p in &m.params {
+                if p.attrs.default_value.is_some() {
+                    in_defaults = true;
+                } else if in_defaults {
+                    errors.push(LoweringError::Other(format!(
+                        "Found required arg {} after default arguments.",
+                        p.name
+                    )))
+                }
+            }
         }
     }
 
@@ -788,8 +1169,11 @@ impl Attrs {
 
         Attrs {
             disable,
+            deprecated: None,
             rename,
             namespace,
+            // Should not inherit from enums to their variants
+            default: false,
             // Was already inherited on the AST side
             abi_rename: Default::default(),
             // Never inherited
@@ -797,6 +1181,13 @@ impl Attrs {
             // Not inherited
             custom_errors: false,
             demo_attrs: Default::default(),
+            // Not inherited
+            generate_mocking_interface: false,
+            abi_compatible: false,
+            // Not inherited
+            custom_extra_code: Default::default(),
+            // Not inherited
+            default_value: None,
         }
     }
 }
@@ -844,6 +1235,9 @@ pub struct BackendAttrSupport {
     /// Whether the language supports using slices with 'static lifetimes.
     pub static_slices: bool,
 
+    /// Whether the language supports marking types as having a default value
+    pub defaults: bool,
+
     // Special methods
     /// Marking a method as a constructor to generate special constructor methods.
     pub constructors: bool,
@@ -855,6 +1249,8 @@ pub struct BackendAttrSupport {
     pub fallible_constructors: bool,
     /// Marking methods as field getters and setters, see [`SpecialMethod::Getter`] and [`SpecialMethod::Setter`]
     pub accessors: bool,
+    /// Marking *static* methods as field getters and setters, see [`SpecialMethod::Getter`] and [`SpecialMethod::Setter`]
+    pub static_accessors: bool,
     /// Marking a method as the `to_string` method, which is special in this language.
     pub stringifiers: bool,
     /// Marking a method as the `compare_to` method, which is special in this language.
@@ -865,7 +1261,8 @@ pub struct BackendAttrSupport {
     pub iterables: bool,
     /// Marking a method as the `[]` operator, which is special in this language.
     pub indexing: bool,
-
+    /// Marking a method as an arithmetic operator (+-*/[=])
+    pub arithmetic: bool,
     /// Support for Option<Struct> and Option<Primitive>
     pub option: bool,
     /// Allowing callback arguments
@@ -878,6 +1275,21 @@ pub struct BackendAttrSupport {
     pub traits_are_send: bool,
     /// Traits are safe to Sync between threads (safe to mark as std::marker::Sync)
     pub traits_are_sync: bool,
+    /// Whether to generate mocking interface.
+    pub generate_mocking_interface: bool,
+    /// Passing of structs that only hold (non-slice) primitive types
+    /// (for use in slices and languages that support taking direct pointers to structs):
+    pub abi_compatibles: bool,
+    /// Whether or not the language supports &Struct or &mut Struct
+    pub struct_refs: bool,
+    /// Whether the language supports generating functions not associated with any type.
+    pub free_functions: bool,
+    /// Whether the language supports being able to include custom bindings.
+    pub custom_bindings: bool,
+    /// Whether the language supports taking in Rust-allocated slices from the given backend.
+    pub owned_slices: bool,
+    /// Whether the language supports default arguments.
+    pub default_args: bool,
 }
 
 impl BackendAttrSupport {
@@ -891,22 +1303,67 @@ impl BackendAttrSupport {
             utf8_strings: true,
             utf16_strings: true,
             static_slices: true,
+            defaults: true,
 
             constructors: true,
             named_constructors: true,
             fallible_constructors: true,
+            static_accessors: true,
             accessors: true,
             stringifiers: true,
             comparators: true,
             iterators: true,
             iterables: true,
             indexing: true,
+            arithmetic: true,
             option: true,
             callbacks: true,
             traits: true,
             custom_errors: true,
             traits_are_send: true,
             traits_are_sync: true,
+            generate_mocking_interface: true,
+            abi_compatibles: true,
+            struct_refs: true,
+            free_functions: true,
+            custom_bindings: true,
+            owned_slices: true,
+            default_args: true,
+        }
+    }
+
+    pub fn check_string(&self, v: &str) -> Option<bool> {
+        match v {
+            "namespacing" => Some(self.namespacing),
+            "memory_sharing" => Some(self.memory_sharing),
+            "non_exhaustive_structs" => Some(self.non_exhaustive_structs),
+            "method_overloading" => Some(self.method_overloading),
+            "utf8_strings" => Some(self.utf8_strings),
+            "utf16_strings" => Some(self.utf16_strings),
+            "static_slices" => Some(self.static_slices),
+            "default" => Some(self.defaults),
+            "constructors" => Some(self.constructors),
+            "named_constructors" => Some(self.named_constructors),
+            "fallible_constructors" => Some(self.fallible_constructors),
+            "accessors" => Some(self.accessors),
+            "stringifiers" => Some(self.stringifiers),
+            "comparators" => Some(self.comparators),
+            "iterators" => Some(self.iterators),
+            "iterables" => Some(self.iterables),
+            "indexing" => Some(self.indexing),
+            "arithmetic" => Some(self.arithmetic),
+            "option" => Some(self.option),
+            "callbacks" => Some(self.callbacks),
+            "traits" => Some(self.traits),
+            "custom_errors" => Some(self.custom_errors),
+            "traits_are_send" => Some(self.traits_are_send),
+            "traits_are_sync" => Some(self.traits_are_sync),
+            "abi_compatibles" => Some(self.abi_compatibles),
+            "struct_refs" => Some(self.struct_refs),
+            "free_functions" => Some(self.free_functions),
+            "custom_bindings" => Some(self.custom_bindings),
+            "owned_slices" => Some(self.owned_slices),
+            _ => None,
         }
     }
 }
@@ -996,6 +1453,8 @@ pub struct BasicAttributeValidator {
     /// override is_name_value()
     #[allow(clippy::type_complexity)] // dyn fn is not that complex
     pub is_name_value: Option<Box<dyn Fn(&str, &str) -> bool>>,
+    /// The features enabled.
+    pub features_enabled: HashSet<String>,
 }
 
 impl BasicAttributeValidator {
@@ -1026,22 +1485,32 @@ impl AttributeValidator for BasicAttributeValidator {
                 utf8_strings,
                 utf16_strings,
                 static_slices,
+                defaults,
 
                 constructors,
                 named_constructors,
                 fallible_constructors,
                 accessors,
+                static_accessors,
                 stringifiers,
                 comparators,
                 iterators,
                 iterables,
                 indexing,
+                arithmetic,
                 option,
                 callbacks,
                 traits,
                 custom_errors,
                 traits_are_send,
                 traits_are_sync,
+                generate_mocking_interface,
+                abi_compatibles,
+                struct_refs,
+                free_functions,
+                custom_bindings,
+                owned_slices,
+                default_args,
             } = self.support;
             match value {
                 "namespacing" => namespacing,
@@ -1051,28 +1520,40 @@ impl AttributeValidator for BasicAttributeValidator {
                 "utf8_strings" => utf8_strings,
                 "utf16_strings" => utf16_strings,
                 "static_slices" => static_slices,
+                "defaults" => defaults,
 
                 "constructors" => constructors,
                 "named_constructors" => named_constructors,
                 "fallible_constructors" => fallible_constructors,
                 "accessors" => accessors,
+                "static_accessors" => static_accessors,
                 "stringifiers" => stringifiers,
                 "comparators" => comparators,
                 "iterators" => iterators,
                 "iterables" => iterables,
                 "indexing" => indexing,
+                "arithmetic" => arithmetic,
                 "option" => option,
                 "callbacks" => callbacks,
                 "traits" => traits,
                 "custom_errors" => custom_errors,
                 "traits_are_send" => traits_are_send,
                 "traits_are_sync" => traits_are_sync,
+                "generate_mocking_interface" => generate_mocking_interface,
+                "abi_compatibles" => abi_compatibles,
+                "struct_refs" => struct_refs,
+                "free_functions" => free_functions,
+                "custom_bindings" => custom_bindings,
+                "owned_slices" => owned_slices,
+                "default_args" => default_args,
                 _ => {
                     return Err(LoweringError::Other(format!(
                         "Unknown supports = value found: {value}"
                     )))
                 }
             }
+        } else if name == "feature" {
+            self.features_enabled.contains(value)
         } else if let Some(ref nv) = self.is_name_value {
             nv(name, value)
         } else {
@@ -1097,7 +1578,7 @@ mod tests {
 
             let mut attr_validator = hir::BasicAttributeValidator::new("tests");
             attr_validator.support = $attrs;
-            match hir::TypeContext::from_syn(&parsed, attr_validator) {
+            match hir::TypeContext::from_syn(&parsed, Default::default(), attr_validator) {
                 Ok(_context) => (),
                 Err(e) => {
                     for (ctx, err) in e {
@@ -1118,7 +1599,7 @@ mod tests {
             mod ffi {
                 use std::cmp;
 
-                #[diplomat::opaque]
+                #[diplomat::opaque_mut]
                 #[diplomat::attr(auto, namespace = "should_not_show_up")]
                 struct Opaque;
 
@@ -1151,7 +1632,7 @@ mod tests {
             mod ffi {
                 use std::cmp;
 
-                #[diplomat::opaque]
+                #[diplomat::opaque_mut]
                 struct Opaque;
 
                 struct Struct {
@@ -1205,6 +1686,16 @@ mod tests {
                     pub fn comparison_correct(self, other: Self) -> cmp::Ordering {
                         todo!()
                     }
+
+                    #[diplomat::attr(auto, comparison)]
+                    pub fn comparison_ref(&self, other: &Self) -> cmp::Ordering {
+                        todo!()
+                    }
+
+                    #[diplomat::attr(auto, comparison)]
+                    pub fn comparison_mut(&mut self, other: &Self) -> cmp::Ordering {
+                        todo!()
+                    }
                 }
             }
         }
@@ -1218,7 +1709,7 @@ mod tests {
 
                 #[diplomat::opaque]
                 struct Opaque(Vec<u8>);
-                #[diplomat::opaque]
+                #[diplomat::opaque_mut]
                 struct OpaqueIterator<'a>(std::slice::Iter<'a>);
 
 
@@ -1302,6 +1793,247 @@ mod tests {
                     }
                 }
 
+            }
+        }
+    }
+
+    #[test]
+    fn test_mocking_interface_for_opaque_type() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::all_true(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::opaque]
+                #[diplomat::attr(tests, generate_mocking_interface)]
+                pub struct Foo {
+                    pub x: u32,
+                    pub y: u32,
+                }
+
+                impl Foo {
+                    pub fn new() -> Box<Self> {
+                        Box::new(Self { x: 0, y: 0 })
+                    }
+
+                    pub fn get_x(&self) -> u32 {
+                        self.x
+                    }
+
+                    pub fn get_y(&self) -> u32 {
+                        self.y
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_mocking_interface_for_non_opaque_type() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::all_true(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::attr(tests, generate_mocking_interface)]
+                pub struct Foo {
+                    pub x: u32,
+                    pub y: u32,
+                }
+
+                impl Foo {
+                    pub fn new() -> Self {
+                        Self { x: 0, y: 0 }
+                    }
+
+                    pub fn get_x(self) -> u32 {
+                        self.x
+                    }
+
+                    pub fn get_y(self) -> u32 {
+                        self.y
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_mocking_interface_for_unsupported_backend() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::default(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::attr(tests, generate_mocking_interface)]
+                pub struct Foo {
+                    pub x: u32,
+                    pub y: u32,
+                }
+
+                impl Foo {
+                    pub fn new() -> Self {
+                        Self { x: 0, y: 0 }
+                    }
+
+                    pub fn get_x(self) -> u32 {
+                        self.x
+                    }
+
+                    pub fn get_y(self) -> u32 {
+                        self.y
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_primitive_struct_slices() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::all_true(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::attr(auto, abi_compatible)]
+                pub struct Foo {
+                    pub x: u32,
+                    pub y: u32
+                }
+
+                impl Foo {
+                    pub fn takes_slice(sl : &[Foo]) {
+                        todo!()
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_primitive_struct_slices_for_unsupported_backend() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::default(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::attr(auto, abi_compatible)]
+                pub struct Foo {
+                    pub x: u32,
+                    pub y: u32
+                }
+
+                impl Foo {
+                    pub fn takes_slice(sl : &[Foo]) {
+                        todo!()
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_struct_ref_for_unsupported_backend() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::default(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::attr(auto, abi_compatible)]
+                pub struct Foo {
+                    pub x: u32,
+                    pub y: u32
+                }
+
+                impl Foo {
+                    pub fn takes_mut(&mut self) {
+                        todo!()
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_custom_extra_code() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::all_true(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::attr(tests, custom_extra_code(source="std::string test;", location="impl_block"))]
+                #[diplomat::attr(tests, custom_extra_code(file="test_file.hpp", location="def_block"))]
+                pub struct IncludeDef {}
+
+                impl IncludeDef {}
+
+                #[diplomat::attr(tests, custom_extra_code(file="testing.d.hpp", location="def_block"))]
+                #[diplomat::attr(tests, custom_extra_code(source="void test() {}", location="impl_block"))]
+                #[diplomat::opaque]
+                pub struct IncludeBlock();
+
+                impl IncludeBlock {}
+            }
+
+        }
+    }
+
+    #[test]
+    fn test_custom_extra_code_fail() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::all_true(),
+            #[diplomat::bridge]
+            mod ffi {
+                pub struct IncludeDef {
+                    a : i32
+                }
+
+                impl IncludeDef {
+                    #[diplomat::attr(tests, custom_extra_code(a="", location="unknown"))]
+                    #[diplomat::attr(tests, custom_extra_code(location="unknown", source="test"))]
+                    pub fn test() {
+
+                    }
+                }
+            }
+
+        }
+    }
+
+    #[test]
+    fn test_custom_extra_code_fail_unsupported() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::default(),
+            #[diplomat::bridge]
+            mod ffi {
+                pub struct IncludeDef {
+                    a : i32
+                }
+
+                impl IncludeDef {
+                    #[diplomat::attr(tests, custom_extra_code(source="", location="def_block"))]
+                    pub fn test() {
+
+                    }
+                }
+            }
+
+        }
+    }
+
+    #[test]
+    fn test_default_args() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::all_true(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::opaque]
+                pub struct Test;
+
+                impl Test {
+                    pub fn test(a : i32, b : i64,
+                    #[diplomat::attr(*, default_value=100)]
+                    c : i128) {}
+                }
+            }
+        }
+    }
+    #[test]
+    fn test_default_args_unsupport() {
+        uitest_lowering_attr! { hir::BackendAttrSupport::default(),
+            #[diplomat::bridge]
+            mod ffi {
+                #[diplomat::opaque]
+                pub struct Test;
+
+                impl Test {
+                    pub fn test(a : i32, b : i64,
+                    #[diplomat::attr(*, default_value=100)]
+                    c : i128) {}
+                }
             }
         }
     }

@@ -13,31 +13,25 @@ license {
     license_text: ["LICENSE"],
 }
 
-rust_library {
-    name: "liblibc",
+rust_test {
+    name: "libc_test_src_lib",
     host_supported: true,
     crate_name: "libc",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.2.171",
+    cargo_pkg_version: "0.2.186",
     crate_root: "src/lib.rs",
+    test_suites: ["general-tests"],
+    auto_gen_config: true,
+    test_options: {
+        unit_test: true,
+    },
     edition: "2021",
     features: [
         "default",
         "extra_traits",
         "std",
     ],
-    cfgs: [
-        "freebsd11",
-        "libc_const_extern_fn",
-    ],
-    apex_available: [
-        "//apex_available:platform",
-        "//apex_available:anyapex",
-    ],
-    product_available: true,
-    recovery_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
+    cfgs: ["freebsd12"],
     target: {
         windows: {
             enabled: true,
@@ -45,37 +39,49 @@ rust_library {
     },
 }
 
-rust_library_rlib {
-    name: "liblibc_nostd",
-    defaults: ["rust_baremetal_defaults"],
+rust_library {
+    name: "liblibc",
+    defaults: ["rust_baremetal_nostd_defaults"],
+    host_supported: true,
     crate_name: "libc",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.2.171",
+    cargo_pkg_version: "0.2.186",
     crate_root: "src/lib.rs",
     edition: "2021",
-    features: ["extra_traits"],
-    cfgs: [
-        "freebsd11",
-        "libc_const_extern_fn",
+    features: [
+        "default",
+        "extra_traits",
+        "std",
     ],
+    cfgs: ["freebsd12"],
+    target: {
+        windows: {
+            enabled: true,
+        },
+        linux_musl_arm: {
+            cfgs: [
+                "musl32_time64",
+                "linux_time_bits64",
+            ],
+        },
+        linux_musl_x86: {
+            cfgs: [
+                "musl32_time64",
+                "linux_time_bits64",
+            ],
+        },
+    },
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
-    ],
-    prefer_rlib: true,
-    no_stdlibs: true,
-    stdlibs: [
-        "libcompiler_builtins.rust_sysroot",
-        "libcore.rust_sysroot",
     ],
     product_available: true,
     recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
-    target: {
-        windows: {
-            enabled: true,
-        },
+    no_std: {
+        features: ["extra_traits"],
+        enabled: true,
     },
 }
 

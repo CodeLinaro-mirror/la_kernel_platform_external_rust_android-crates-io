@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-use futures::stream::TryStreamExt;
-use rtnetlink::{new_connection, Error, Handle, LinkUnspec};
 use std::env;
+
+use futures_util::stream::TryStreamExt;
+use rtnetlink::{new_connection, Error, Handle, LinkUnspec};
 
 #[tokio::main]
 async fn main() -> Result<(), String> {

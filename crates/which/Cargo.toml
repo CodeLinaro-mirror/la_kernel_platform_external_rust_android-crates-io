@@ -10,11 +10,18 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
-edition = "2018"
+edition = "2021"
+rust-version = "1.70"
 name = "which"
-version = "4.4.0"
-authors = ["Harry Fei <tiziyuanfang@gmail.com>"]
-description = "A Rust equivalent of Unix command \"which\". Locate installed executable in cross platforms."
+version = "8.0.2"
+authors = ["Harry Fei <tiziyuanfang@gmail.com>, Jacob Kiesel <jake@bitcrafters.co>"]
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = 'A Rust equivalent of Unix command "which". Locate installed executable in cross platforms.'
 documentation = "https://docs.rs/which/"
 readme = "README.md"
 keywords = [
@@ -33,18 +40,32 @@ repository = "https://github.com/harryfei/which-rs.git"
 [package.metadata.docs.rs]
 all-features = true
 
-[dependencies.either]
-version = "1.6.1"
+[features]
+default = ["real-sys"]
+real-sys = ["dep:libc"]
+regex = ["dep:regex"]
+tracing = ["dep:tracing"]
 
-[dependencies.libc]
-version = "0.2.121"
+[lib]
+name = "which"
+path = "src/lib.rs"
+
+[[test]]
+name = "basic"
+path = "tests/basic.rs"
 
 [dependencies.regex]
-version = "1.5.5"
+version = "1.10.2"
 optional = true
 
-[dev-dependencies.tempfile]
-version = "3.3.0"
+[dependencies.tracing]
+version = "0.1.40"
+optional = true
+default-features = false
 
-[target."cfg(windows)".dependencies.once_cell]
-version = "1"
+[dev-dependencies.tempfile]
+version = "3.9.0"
+
+[target.'cfg(any(unix, target_os = "wasi", target_os = "redox"))'.dependencies.libc]
+version = "0.2"
+optional = true

@@ -18,9 +18,9 @@ rust_library {
     host_supported: true,
     crate_name: "clap",
     cargo_env_compat: true,
-    cargo_pkg_version: "4.5.0",
+    cargo_pkg_version: "4.6.1",
     crate_root: "src/lib.rs",
-    edition: "2021",
+    edition: "2024",
     features: [
         "derive",
         "error-context",
@@ -31,18 +31,19 @@ rust_library {
     ],
     rustlibs: ["libclap_builder"],
     proc_macros: ["libclap_derive"],
-    apex_available: [
-        "//apex_available:anyapex",
-        "//apex_available:platform",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
     target: {
         windows: {
             enabled: true,
         },
     },
+    apex_available: [
+        "//apex_available:anyapex",
+        "//apex_available:platform",
+    ],
+    product_available: true,
+    recovery_available: true,
+    vendor_available: true,
+    min_sdk_version: "29",
 }
 
 rust_binary {
@@ -50,9 +51,9 @@ rust_binary {
     host_supported: true,
     crate_name: "stdio_fixture",
     cargo_env_compat: true,
-    cargo_pkg_version: "4.5.0",
+    cargo_pkg_version: "4.6.1",
     crate_root: "src/bin/stdio-fixture.rs",
-    edition: "2021",
+    edition: "2024",
     features: [
         "derive",
         "error-context",
@@ -66,16 +67,17 @@ rust_binary {
         "libclap_builder",
     ],
     proc_macros: ["libclap_derive"],
-    apex_available: [
-        "//apex_available:anyapex",
-        "//apex_available:platform",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
     target: {
         windows: {
             enabled: true,
         },
     },
+    apex_available: [
+        "//apex_available:anyapex",
+        "//apex_available:platform",
+    ],
+    product_available: true,
+    recovery_available: true,
+    vendor_available: true,
+    min_sdk_version: "29",
 }

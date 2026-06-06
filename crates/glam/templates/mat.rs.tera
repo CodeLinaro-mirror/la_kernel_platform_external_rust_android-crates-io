@@ -2,7 +2,7 @@
 {% import "coresimd.rs.tera" as coresimd %}
 {% import "neon.rs.tera" as neon %}
 {% import "sse2.rs.tera" as sse2 %}
-{% import "wasm32.rs.tera" as wasm32 %}
+{% import "wasm.rs.tera" as wasm %}
 
 // Generated from {{template_path}} template. Edit the template, not the generated file.
 
@@ -44,7 +44,7 @@
         {% set is_simd = true %}
         {% if is_sse2 %}
             {% set simd_t = "__m128" %}
-        {% elif is_wasm32 %}
+        {% elif is_wasm %}
             {% set simd_t = "v128" %}
         {% elif is_coresimd %}
             {% set simd_t = "f32x4" %}
@@ -61,12 +61,11 @@
 {% set axes = ["x_axis", "y_axis", "z_axis", "w_axis"] | slice(end = dim) %}
 {% set dimension_in_full = ["zero", "one", "two", "three", "four"] | nth(n = dim) %}
 
-use crate::{
 {% if scalar_t == "f32" %}
-    DMat{{ dim }},
-{% elif scalar_t == "f64" %}
-    Mat{{ dim }},
+#[cfg(feature = "f64")]
+use crate::DMat{{ dim }};
 {% endif %}
+use crate::{
 {% if dim == 2 %}
     {{ mat3_t }}, {{ vec2_t }},
     {% if scalar_t == "f32" %}
@@ -87,11 +86,14 @@ use crate::{
         Mat3A, Vec3A,
     {% endif %}
 {% endif %}
+{% if scalar_t == "f64" %}
+    Mat{{ dim }},
+{% endif %}
 {% if self_t == "Mat4" %}
     {% if is_sse2 %}
         sse2::*,
-    {% elif is_wasm32 %}
-        wasm32::*,
+    {% elif is_wasm %}
+        wasm::*,
     {% elif is_coresimd %}
         coresimd::*,
     {% elif is_neon %}
@@ -110,12 +112,20 @@ use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAss
 use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
-{% elif is_wasm32 %}
+{% elif is_wasm %}
+#[cfg(target_arch = "wasm32")]
 use core::arch::wasm32::*;
+#[cfg(target_arch = "wasm64")]
+use core::arch::wasm64::*;
 {% elif is_coresimd %}
 use core::simd::*;
 {% elif is_neon %}
 use core::arch::aarch64::*;
+{% endif %}
+
+{% if not is_coresimd %}
+#[cfg(feature = "zerocopy")]
+use zerocopy_derive::*;
 {% endif %}
 
 {% set is_sse2_or_neon = is_sse2 or is_neon %}
@@ -201,19 +211,20 @@ pub const fn {{ self_t | lower }}(
 {%- endif %}
 #[derive(Clone, Copy)]
 {%- if self_t == "Mat3A" and is_scalar %}
-#[cfg_attr(all(feature = "bytemuck", not(target_arch = "spirv")), derive(bytemuck::AnyBitPattern))]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::AnyBitPattern))]
+{%- if not is_coresimd %}
+#[cfg_attr(feature = "zerocopy", derive(FromBytes, Immutable, KnownLayout))]
+{%- endif %}
 {%- else %}
-#[cfg_attr(all(feature = "bytemuck", not(target_arch = "spirv")), derive(bytemuck::Pod, bytemuck::Zeroable))]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
+{%- if not is_coresimd %}
+#[cfg_attr(feature = "zerocopy", derive(FromBytes, Immutable, IntoBytes, KnownLayout))]
+{%- endif %}
 {%- endif %}
 {%- if self_t == "Mat4" and is_scalar %}
-#[cfg_attr(
-    any(
-        not(any(feature = "scalar-math", target_arch = "spirv")),
-        feature = "cuda"),
-    repr(align(16))
-)]
+#[cfg_attr(any(not(feature = "scalar-math"), feature = "cuda"), repr(align(16)))]
 {%- elif self_t == "Mat2" and is_scalar %}
-#[cfg_attr(not(any(feature = "scalar-math", target_arch = "spirv")), repr(align(16)))]
+#[cfg_attr(not(feature = "scalar-math"), repr(align(16)))]
 #[cfg_attr(feature = "cuda", repr(align(8)))]
 {%- elif self_t == "DMat2" or self_t == "DMat4" %}
 #[cfg_attr(feature = "cuda", repr(align(16)))]
@@ -265,7 +276,7 @@ impl {{ self_t }} {
     ) -> Self {
         {% if self_t == "Mat2" and is_sse2 %}
             unsafe { UnionCast { a: [m00, m01, m10, m11] }.v }
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             Self(f32x4(m00, m01, m10, m11))
         {% elif self_t == "Mat2" and is_coresimd %}
             Self(f32x4::from_array([m00, m01, m10, m11]))
@@ -294,7 +305,7 @@ impl {{ self_t }} {
     ) -> Self {
         {% if self_t == "Mat2" and is_sse2 %}
             unsafe { UnionCast { a: [x_axis.x, x_axis.y, y_axis.x, y_axis.y] }.v }
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             Self(f32x4(x_axis.x, x_axis.y, y_axis.x, y_axis.y))
         {% elif self_t == "Mat2" and is_coresimd %}
             Self(f32x4::from_array([x_axis.x, x_axis.y, y_axis.x, y_axis.y]))
@@ -1011,7 +1022,7 @@ impl {{ self_t }} {
     ///
     /// Panics if `slice` is less than {{ size }} elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [{{ scalar_t }}]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [{{ scalar_t }}]) {
         {% for i in range(end = dim) %}
             {%- for j in range(end = dim) %}
                 slice[{{ i * dim + j }}] = self.{{ axes[i] }}.{{ components[j] }};
@@ -1095,7 +1106,7 @@ impl {{ self_t }} {
     pub fn transpose(&self) -> Self {
         {% if self_t == "Mat2" and is_sse2 %}
             Self(unsafe { _mm_shuffle_ps(self.0, self.0, 0b11_01_10_00) })
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             Self(i32x4_shuffle::<0, 2, 5, 7>(self.0, self.0))
         {% elif self_t == "Mat2" and is_coresimd %}
             Self(simd_swizzle!(self.0, [0, 2, 1, 3]))
@@ -1118,7 +1129,7 @@ impl {{ self_t }} {
                     z_axis: Vec3A(_mm_shuffle_ps(tmp1, self.z_axis.0, 0b10_10_10_00)),
                 }
             }
-        {% elif self_t == "Mat3A" and is_wasm32 %}
+        {% elif self_t == "Mat3A" and is_wasm %}
             let tmp0 = i32x4_shuffle::<0, 1, 4, 5>(self.x_axis.0, self.y_axis.0);
             let tmp1 = i32x4_shuffle::<2, 3, 6, 7>(self.x_axis.0, self.y_axis.0);
 
@@ -1191,7 +1202,7 @@ impl {{ self_t }} {
                     w_axis: Vec4(_mm_shuffle_ps(tmp1, tmp3, 0b11_01_11_01)),
                 }
             }
-        {% elif self_t == "Mat4" and is_wasm32 %}
+        {% elif self_t == "Mat4" and is_wasm %}
             // Based on https://github.com/microsoft/DirectXMath `XMMatrixTranspose`
             let tmp0 = i32x4_shuffle::<0, 1, 4, 5>(self.x_axis.0, self.y_axis.0);
             let tmp1 = i32x4_shuffle::<2, 3, 6, 7>(self.x_axis.0, self.y_axis.0);
@@ -1246,6 +1257,17 @@ impl {{ self_t }} {
         {% endif %}
     }
 
+    /// Returns the diagonal of `self`.
+    #[inline]
+    #[must_use]
+    pub fn diagonal(&self) -> {{ col_t }} {
+        {{ col_t }}::new(
+            {% for i in range(end = dim) %}
+                self.{{ axes[i] }}.{{ components[i] }},
+            {% endfor %}
+        )
+    }
+
     /// Returns the determinant of `self`.
     {%- if dim < 4 %}
     #[inline]
@@ -1260,7 +1282,7 @@ impl {{ self_t }} {
                 let det = _mm_sub_ps(prod, _mm_shuffle_ps(prod, prod, 0b01_01_01_01));
                 _mm_cvtss_f32(det)
             }
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             let abcd = self.0;
             let dcba = i32x4_shuffle::<3, 2, 5, 4>(abcd, abcd);
             let prod = f32x4_mul(abcd, dcba);
@@ -1317,7 +1339,7 @@ impl {{ self_t }} {
 
                 dot4(self.x_axis.0, detcof)
             }
-        {% elif self_t == "Mat4" and is_wasm32 %}
+        {% elif self_t == "Mat4" and is_wasm %}
             // Based on https://github.com/g-truc/glm `glm_mat4_determinant`
             let swp2a = i32x4_shuffle::<2, 1, 1, 0>(self.z_axis.0, self.z_axis.0);
             let swp3a = i32x4_shuffle::<3, 3, 2, 3>(self.w_axis.0, self.w_axis.0);
@@ -1478,55 +1500,79 @@ impl {{ self_t }} {
         {% endif %}
     }
 
-    /// Returns the inverse of `self`.
+    /// If `CHECKED` is true then if the determinant is zero this function will return a tuple
+    /// containing a zero matrix and false. If the determinant is non zero a tuple containing the
+    /// inverted matrix and true is returned.
     ///
-    /// If the matrix is not invertible the returned matrix will be invalid.
+    /// If `CHECKED` is false then the determinant is not checked and if it is zero the resulting
+    /// inverted matrix will be invalid. Will panic if the determinant of `self` is zero when
+    /// `glam_assert` is enabled.
     ///
-    /// # Panics
-    ///
-    /// Will panic if the determinant of `self` is zero when `glam_assert` is enabled.
-    {%- if dim < 4 %}
-    #[inline]
-    {%- endif %}
+    /// A tuple containing the inverted matrix and a bool is used instead of an option here as
+    /// regular Rust enums put the discriminant first which can result in a lot of padding if the
+    /// matrix is aligned.
+    #[inline(always)]
     #[must_use]
-    pub fn inverse(&self) -> Self {
+    fn inverse_checked<const CHECKED: bool>(&self) -> (Self, bool) {
         {% if self_t == "Mat2" and is_sse2 %}
             unsafe {
+                use crate::Vec4;
                 const SIGN: __m128 = crate::sse2::m128_from_f32x4([1.0, -1.0, -1.0, 1.0]);
                 let abcd = self.0;
                 let dcba = _mm_shuffle_ps(abcd, abcd, 0b00_01_10_11);
                 let prod = _mm_mul_ps(abcd, dcba);
                 let sub = _mm_sub_ps(prod, _mm_shuffle_ps(prod, prod, 0b01_01_01_01));
                 let det = _mm_shuffle_ps(sub, sub, 0b00_00_00_00);
+                if CHECKED {
+                    if Vec4(det) == Vec4::ZERO {
+                        return (Self::ZERO, false);
+                    }
+                } else {
+                    glam_assert!(Vec4(det).cmpne(Vec4::ZERO).all());
+                }
                 let tmp = _mm_div_ps(SIGN, det);
-                glam_assert!(Mat2(tmp).is_finite());
                 let dbca = _mm_shuffle_ps(abcd, abcd, 0b00_10_01_11);
-                Self(_mm_mul_ps(dbca, tmp))
+                (Self(_mm_mul_ps(dbca, tmp)), true)
             }
-        {% elif self_t == "Mat2" and is_wasm32 %}
-            const SIGN: v128 = crate::wasm32::v128_from_f32x4([1.0, -1.0, -1.0, 1.0]);
+        {% elif self_t == "Mat2" and is_wasm %}
+            use crate::Vec4;
+            const SIGN: v128 = crate::wasm::v128_from_f32x4([1.0, -1.0, -1.0, 1.0]);
             let abcd = self.0;
             let dcba = i32x4_shuffle::<3, 2, 5, 4>(abcd, abcd);
             let prod = f32x4_mul(abcd, dcba);
             let sub = f32x4_sub(prod, i32x4_shuffle::<1, 1, 5, 5>(prod, prod));
             let det = i32x4_shuffle::<0, 0, 4, 4>(sub, sub);
+            if CHECKED {
+                if Vec4(det) == Vec4::ZERO {
+                    return (Self::ZERO, false);
+                }
+            } else {
+                glam_assert!(Vec4(det).cmpne(Vec4::ZERO).all());
+            }
             let tmp = f32x4_div(SIGN, det);
-            glam_assert!(Mat2(tmp).is_finite());
             let dbca = i32x4_shuffle::<3, 1, 6, 4>(abcd, abcd);
-            Self(f32x4_mul(dbca, tmp))
+            (Self(f32x4_mul(dbca, tmp)), true)
         {% elif self_t == "Mat2" and is_coresimd %}
+            use crate::Vec4;
             const SIGN: f32x4 = f32x4::from_array([1.0, -1.0, -1.0, 1.0]);
             let abcd = self.0;
             let dcba = simd_swizzle!(abcd, [3, 2, 1, 0]);
             let prod = abcd * dcba;
             let sub = prod - simd_swizzle!(prod, [1, 1, 1, 1]);
             let det = simd_swizzle!(sub, [0, 0, 0, 0]);
+            if CHECKED {
+                if Vec4(det) == Vec4::ZERO {
+                    return (Self::ZERO, false);
+                }
+            } else {
+                glam_assert!(Vec4(det).cmpne(Vec4::ZERO).all());
+            }
             let tmp = SIGN / det;
-            glam_assert!(Mat2(tmp).is_finite());
             let dbca = simd_swizzle!(abcd, [3, 1, 2, 0]);
-            Self(dbca.mul(tmp))
+            (Self(dbca.mul(tmp)), true)
         {% elif self_t == "Mat2" and is_neon %}
             unsafe {
+                use crate::Vec4;
                 const SIGN: float32x4_t = crate::neon::f32x4_from_array([1.0, -1.0, -1.0, 1.0]);
                 let abcd = self.0;
                 let badc = vrev64q_f32(abcd);
@@ -1534,44 +1580,60 @@ impl {{ self_t }} {
                 let prod = vmulq_f32(abcd, dcba);
                 let sub = vsubq_f32(prod, vdupq_laneq_f32(prod, 1));
                 let det = vdupq_laneq_f32(sub, 0);
+                if CHECKED {
+                    if Vec4(det) == Vec4::ZERO {
+                        return (Self::ZERO, false);
+                    }
+                } else {
+                    glam_assert!(Vec4(det).cmpne(Vec4::ZERO).all());
+                }
                 let tmp = vdivq_f32(SIGN, det);
-                glam_assert!(Mat2(tmp).is_finite());
-                //let dbca = simd_swizzle!(abcd, [3, 1, 2, 0]);
                 let dbca = vsetq_lane_f32(
                     vgetq_lane_f32(abcd, 0), 
                     vsetq_lane_f32(vgetq_lane_f32(abcd, 3), abcd, 0),
                     3,
                 );
-                Self(vmulq_f32(dbca, tmp))
+                (Self(vmulq_f32(dbca, tmp)), true)
             }
-        {% elif self_t == "Mat4" and is_sse2 %}
-            {{ sse2::impl_mat4_inverse() }}
-        {% elif self_t == "Mat4" and is_wasm32 %}
-            {{ wasm32::impl_mat4_inverse() }}
-        {% elif self_t == "Mat4" and is_coresimd %}
-            {{ coresimd::impl_mat4_inverse() }}
-        {% elif self_t == "Mat4" and is_neon %}
-            {{ neon::impl_mat4_inverse() }}
         {% elif dim == 2 %}
-            let inv_det = {
-                let det = self.determinant();
+            let det = self.determinant();
+            if CHECKED {
+                if det == 0.0 {
+                    return (Self::ZERO, false);
+                }
+            } else {
                 glam_assert!(det != 0.0);
-                det.recip()
-            };
-            Self::new(
+            }
+            let inv_det = det.recip();
+            (Self::new(
                 self.y_axis.y * inv_det,
                 self.x_axis.y * -inv_det,
                 self.y_axis.x * -inv_det,
                 self.x_axis.x * inv_det,
-            )
+            ),
+            true)
         {% elif dim == 3 %}
             let tmp0 = self.y_axis.cross(self.z_axis);
             let tmp1 = self.z_axis.cross(self.x_axis);
             let tmp2 = self.x_axis.cross(self.y_axis);
             let det = self.z_axis.dot(tmp2);
-            glam_assert!(det != 0.0);
+            if CHECKED {
+                if det == 0.0 {
+                    return (Self::ZERO, false);
+                }
+            } else {
+                glam_assert!(det != 0.0);
+            }
             let inv_det = {{ col_t }}::splat(det.recip());
-            Self::from_cols(tmp0.mul(inv_det), tmp1.mul(inv_det), tmp2.mul(inv_det)).transpose()
+            (Self::from_cols(tmp0.mul(inv_det), tmp1.mul(inv_det), tmp2.mul(inv_det)).transpose(), true)
+        {% elif self_t == "Mat4" and is_sse2 %}
+            {{ sse2::impl_mat4_inverse() }}
+        {% elif self_t == "Mat4" and is_wasm %}
+            {{ wasm::impl_mat4_inverse() }}
+        {% elif self_t == "Mat4" and is_coresimd %}
+            {{ coresimd::impl_mat4_inverse() }}
+        {% elif self_t == "Mat4" and is_neon %}
+            {{ neon::impl_mat4_inverse() }}
         {% elif dim == 4 %}
             let (m00, m01, m02, m03) = self.x_axis.into();
             let (m10, m11, m12, m13) = self.y_axis.into();
@@ -1639,11 +1701,51 @@ impl {{ self_t }} {
             let dot0 = self.x_axis.mul(col0);
             let dot1 = dot0.x + dot0.y + dot0.z + dot0.w;
 
-            glam_assert!(dot1 != 0.0);
+            if CHECKED {
+                if dot1 == 0.0 {
+                    return (Self::ZERO, false);
+                }
+            } else {
+                glam_assert!(dot1 != 0.0);
+            }
 
             let rcp_det = dot1.recip();
-            inverse.mul(rcp_det)
+            (inverse.mul(rcp_det), true)
         {% endif %}
+    }
+
+    /// Returns the inverse of `self`.
+    ///
+    /// If the matrix is not invertible the returned matrix will be invalid.
+    ///
+    /// # Panics
+    ///
+    /// Will panic if the determinant of `self` is zero when `glam_assert` is enabled.
+    {%- if dim < 4 %}
+    #[inline]
+    {%- endif %}
+    #[must_use]
+    pub fn inverse(&self) -> Self {
+        self.inverse_checked::<false>().0
+    }
+
+    /// Returns the inverse of `self` or `None` if the matrix is not invertible.
+    {%- if dim < 4 %}
+    #[inline]
+    {%- endif %}
+    #[must_use]
+    pub fn try_inverse(&self) -> Option<Self> {
+        let (m, is_valid) = self.inverse_checked::<true>();
+        if is_valid { Some(m) } else { None }
+    }
+
+    /// Returns the inverse of `self` or `{{ self_t }}::ZERO` if the matrix is not invertible.
+    {%- if dim < 4 %}
+    #[inline]
+    {%- endif %}
+    #[must_use]
+    pub fn inverse_or_zero(&self) -> Self {
+        self.inverse_checked::<true>().0
     }
 
 {% if dim == 3 %}
@@ -1811,7 +1913,7 @@ impl {{ self_t }} {
 
     /// Creates a right-handed perspective projection matrix with [-1,1] depth range.
     ///
-    /// This is the same as the OpenGL `glFurstum` function.
+    /// This is the same as the OpenGL `glFrustum` function.
     ///
     /// See <https://registry.khronos.org/OpenGL-Refpages/gl2.1/xhtml/glFrustum.xml>
     #[inline]
@@ -2206,7 +2308,7 @@ impl {{ self_t }} {
         res.xyz()
     }
 
-    /// Transforms the give 3D vector as a direction.
+    /// Transforms the given 3D vector as a direction.
     ///
     /// This is the equivalent of multiplying the 3D vector as a 4D vector where `w` is
     /// `0.0`.
@@ -2303,7 +2405,7 @@ impl {{ self_t }} {
                 _mm_store_ps(out.as_mut_ptr().cast(), result);
                 out.assume_init().0
             }
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             use core::mem::MaybeUninit;
             let abcd = self.0;
             let xxyy = f32x4(rhs.x, rhs.x, rhs.y, rhs.y);
@@ -2383,6 +2485,34 @@ impl {{ self_t }} {
     }
 {% endif %}
 
+    /// Transforms a {{ dim }}D vector by the transpose of `self`.
+    #[inline]
+    #[must_use]
+    pub fn mul_transpose_vec{{ dim }}(&self, rhs: {{ vecn_t }}) -> {{ vecn_t }} {
+        {% if self_t == "Mat3A" %}
+            self.mul_transpose_vec3a(rhs.into()).into()
+        {% else %}
+            {{ vecn_t }}::new(
+                {% for axis in axes %}
+                    self.{{ axis }}.dot(rhs),
+                {%- endfor %}
+            )
+        {% endif %}
+    }
+
+{% if self_t == "Mat3A" %}
+    /// Transforms a [`Vec3A`] by the transpose of `self`.
+    #[inline]
+    #[must_use]
+    pub fn mul_transpose_vec3a(&self, rhs: Vec3A) -> Vec3A {
+        Vec3A::new(
+            self.x_axis.dot(rhs),
+            self.y_axis.dot(rhs),
+            self.z_axis.dot(rhs),
+        )
+    }
+{% endif %}
+
     /// Multiplies two {{ nxn }} matrices.
     #[inline]
     #[must_use]
@@ -2410,7 +2540,7 @@ impl {{ self_t }} {
     pub fn mul_scalar(&self, rhs: {{ scalar_t }}) -> Self {
         {% if self_t == "Mat2" and is_sse2 %}
             Self(unsafe { _mm_mul_ps(self.0, _mm_set_ps1(rhs)) })
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             Self(f32x4_mul(self.0, f32x4_splat(rhs)))
         {% elif self_t == "Mat2" and is_coresimd %}
             Self(self.0 * f32x4::splat(rhs))
@@ -2425,13 +2555,26 @@ impl {{ self_t }} {
         {% endif %}
     }
 
+    /// Multiply `self` by a scaling vector `scale`.
+    /// This is faster than creating a whole diagonal scaling matrix and then multiplying that.
+    /// This operation is commutative.
+    #[inline]
+    #[must_use]
+    pub fn mul_diagonal_scale(&self, scale: {{ vecn_t }}) -> Self {
+        Self::from_cols(
+            {% for i in range(end = dim) %}
+                self.{{ axes[i] }} * scale.{{ components[i] }},
+            {%- endfor %}
+        )
+    }
+
     /// Divides a {{ nxn }} matrix by a scalar.
     #[inline]
     #[must_use]
     pub fn div_scalar(&self, rhs: {{ scalar_t }}) -> Self {
         {% if self_t == "Mat2" and is_sse2 %}
             Self(unsafe { _mm_div_ps(self.0, _mm_set_ps1(rhs)) })
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             Self(f32x4_div(self.0, f32x4_splat(rhs)))
         {% elif self_t == "Mat2" and is_coresimd %}
             Self(self.0 / f32x4::splat(rhs))
@@ -2445,6 +2588,17 @@ impl {{ self_t }} {
                 {%- endfor %}
             )
         {% endif %}
+    }
+
+    /// Returns a matrix containing the reciprocal `1.0/n` of each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn recip(&self) -> Self {
+        Self::from_cols(
+            {% for axis in axes %}
+                self.{{ axis }}.recip(),
+            {%- endfor %}
+        )
     }
 
     /// Returns true if the absolute difference of all elements between `self` and `rhs`
@@ -2477,7 +2631,9 @@ impl {{ self_t }} {
     }
 
     {% if scalar_t == "f32" %}
+        #[cfg(feature = "f64")]
         #[inline]
+        #[must_use]
         pub fn as_dmat{{ dim }}(&self) -> DMat{{ dim }} {
             DMat{{ dim }}::from_cols(
                 {% for axis in axes %}
@@ -2486,7 +2642,9 @@ impl {{ self_t }} {
             )
         }
     {% elif scalar_t == "f64" %}
+        #[cfg(feature = "f64")]
         #[inline]
+        #[must_use]
         pub fn as_mat{{ dim }}(&self) -> Mat{{ dim }} {
             Mat{{ dim }}::from_cols(
                 {% for axis in axes %}
@@ -2510,7 +2668,7 @@ impl Add for {{ self_t }} {
     fn add(self, rhs: Self) -> Self {
         {% if self_t == "Mat2" and is_sse2 %}
             Self(unsafe { _mm_add_ps(self.0, rhs.0) })
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             Self(f32x4_add(self.0, rhs.0))
         {% elif self_t == "Mat2" and is_coresimd %}
             Self(self.0 + rhs.0)
@@ -2536,7 +2694,7 @@ impl Sub for {{ self_t }} {
     fn sub(self, rhs: Self) -> Self {
         {% if self_t == "Mat2" and is_sse2 %}
             Self(unsafe { _mm_sub_ps(self.0, rhs.0) })
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             Self(f32x4_sub(self.0, rhs.0))
         {% elif self_t == "Mat2" and is_coresimd %}
             Self(self.0 - rhs.0)
@@ -2562,7 +2720,7 @@ impl Neg for {{ self_t }} {
     fn neg(self) -> Self::Output {
         {% if self_t == "Mat2" and is_sse2 %}
             Self(unsafe { _mm_xor_ps(self.0, _mm_set1_ps(-0.0)) })
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             Self(f32x4_neg(self.0))
         {% elif self_t == "Mat2" and is_coresimd %}
             Self(-self.0)
@@ -2598,7 +2756,7 @@ impl Mul for {{ self_t }} {
                 let result1 = _mm_add_ps(axbxcydy1, cydyaxbx1);
                 Self(_mm_shuffle_ps(result0, result1, 0b01_00_01_00))
             }
-        {% elif self_t == "Mat2" and is_wasm32 %}
+        {% elif self_t == "Mat2" and is_wasm %}
             let abcd = self.0;
             let rhs = rhs.0;
             let xxyy0 = i32x4_shuffle::<0, 0, 5, 5>(rhs, rhs);
@@ -2690,7 +2848,21 @@ impl Div<{{ self_t }}> for {{ scalar_t }} {
     type Output = {{ self_t }};
     #[inline]
     fn div(self, rhs: {{ self_t }}) -> Self::Output {
-        rhs.div_scalar(self)
+        {% if self_t == "Mat2" and is_sse2 %}
+            {{ self_t }}(unsafe { _mm_div_ps(_mm_set_ps1(self), rhs.0) })
+        {% elif self_t == "Mat2" and is_wasm %}
+            {{ self_t }}(f32x4_div(f32x4_splat(self), rhs.0))
+        {% elif self_t == "Mat2" and is_coresimd %}
+            {{ self_t }}(f32x4::splat(self) / rhs.0)
+        {% elif self_t == "Mat2" and is_neon %}
+            {{ self_t }}(unsafe { vdivq_f32(vld1q_dup_f32(&self), rhs.0) })
+        {% else %}
+            {{ self_t }}::from_cols(
+                {% for axis in axes %}
+                    self.div(rhs.{{ axis }}),
+                {%- endfor %}
+            )
+        {% endif %}
     }
 }
 
@@ -2798,7 +2970,6 @@ impl PartialEq for {{ self_t }} {
 }
 
 {% if not is_align %}
-#[cfg(not(target_arch = "spirv"))]
 impl AsRef<[{{ scalar_t }}; {{ size }}]> for {{ self_t }} {
     #[inline]
     fn as_ref(&self) -> &[{{ scalar_t }}; {{ size }}] {
@@ -2806,7 +2977,6 @@ impl AsRef<[{{ scalar_t }}; {{ size }}]> for {{ self_t }} {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsMut<[{{ scalar_t }}; {{ size }}]> for {{ self_t }} {
     #[inline]
     fn as_mut(&mut self) -> &mut [{{ scalar_t }}; {{ size }}] {

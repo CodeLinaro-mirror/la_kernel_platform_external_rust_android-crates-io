@@ -1,11 +1,14 @@
 // Generated from mat.rs.tera template. Edit the template, not the generated file.
 
+#[cfg(feature = "f64")]
+use crate::DMat4;
+
 use crate::{
     coresimd::*,
     euler::{FromEuler, ToEuler},
     f32::math,
     swizzles::*,
-    DMat4, EulerRot, Mat3, Mat3A, Quat, Vec3, Vec3A, Vec4,
+    EulerRot, Mat3, Mat3A, Quat, Vec3, Vec3A, Vec4,
 };
 use core::fmt;
 use core::iter::{Product, Sum};
@@ -50,10 +53,7 @@ pub const fn mat4(x_axis: Vec4, y_axis: Vec4, z_axis: Vec4, w_axis: Vec4) -> Mat
 /// The resulting perspective project can be use to transform 3D vectors as points with
 /// perspective correction using the [`Self::project_point3()`] convenience method.
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::Pod, bytemuck::Zeroable)
-)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
 #[repr(C)]
 pub struct Mat4 {
     pub x_axis: Vec4,
@@ -520,7 +520,7 @@ impl Mat4 {
     ///
     /// Panics if `slice` is less than 16 elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [f32]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [f32]) {
         slice[0] = self.x_axis.x;
         slice[1] = self.x_axis.y;
         slice[2] = self.x_axis.z;
@@ -625,6 +625,13 @@ impl Mat4 {
         }
     }
 
+    /// Returns the diagonal of `self`.
+    #[inline]
+    #[must_use]
+    pub fn diagonal(&self) -> Vec4 {
+        Vec4::new(self.x_axis.x, self.y_axis.y, self.z_axis.z, self.w_axis.w)
+    }
+
     /// Returns the determinant of `self`.
     #[must_use]
     pub fn determinant(&self) -> f32 {
@@ -663,15 +670,20 @@ impl Mat4 {
         dot4(self.x_axis.0, detcof)
     }
 
-    /// Returns the inverse of `self`.
+    /// If `CHECKED` is true then if the determinant is zero this function will return a tuple
+    /// containing a zero matrix and false. If the determinant is non zero a tuple containing the
+    /// inverted matrix and true is returned.
     ///
-    /// If the matrix is not invertible the returned matrix will be invalid.
+    /// If `CHECKED` is false then the determinant is not checked and if it is zero the resulting
+    /// inverted matrix will be invalid. Will panic if the determinant of `self` is zero when
+    /// `glam_assert` is enabled.
     ///
-    /// # Panics
-    ///
-    /// Will panic if the determinant of `self` is zero when `glam_assert` is enabled.
+    /// A tuple containing the inverted matrix and a bool is used instead of an option here as
+    /// regular Rust enums put the discriminant first which can result in a lot of padding if the
+    /// matrix is aligned.
+    #[inline(always)]
     #[must_use]
-    pub fn inverse(&self) -> Self {
+    fn inverse_checked<const CHECKED: bool>(&self) -> (Self, bool) {
         // Based on https://github.com/g-truc/glm `glm_mat4_inverse`
         let fac0 = {
             let swp0a = simd_swizzle!(self.w_axis.0, self.z_axis.0, [3, 3, 7, 7]);
@@ -799,16 +811,55 @@ impl Mat4 {
         let row2 = simd_swizzle!(row0, row1, [0, 2, 4, 6]);
 
         let dot0 = dot4(self.x_axis.0, row2);
-        glam_assert!(dot0 != 0.0);
+
+        if CHECKED {
+            if dot0 == 0.0 {
+                return (Self::ZERO, false);
+            }
+        } else {
+            glam_assert!(dot0 != 0.0);
+        }
 
         let rcp0 = f32x4::splat(dot0.recip());
 
-        Self {
-            x_axis: Vec4(inv0 * rcp0),
-            y_axis: Vec4(inv1 * rcp0),
-            z_axis: Vec4(inv2 * rcp0),
-            w_axis: Vec4(inv3 * rcp0),
+        (
+            Self {
+                x_axis: Vec4(inv0 * rcp0),
+                y_axis: Vec4(inv1 * rcp0),
+                z_axis: Vec4(inv2 * rcp0),
+                w_axis: Vec4(inv3 * rcp0),
+            },
+            true,
+        )
+    }
+
+    /// Returns the inverse of `self`.
+    ///
+    /// If the matrix is not invertible the returned matrix will be invalid.
+    ///
+    /// # Panics
+    ///
+    /// Will panic if the determinant of `self` is zero when `glam_assert` is enabled.
+    #[must_use]
+    pub fn inverse(&self) -> Self {
+        self.inverse_checked::<false>().0
+    }
+
+    /// Returns the inverse of `self` or `None` if the matrix is not invertible.
+    #[must_use]
+    pub fn try_inverse(&self) -> Option<Self> {
+        let (m, is_valid) = self.inverse_checked::<true>();
+        if is_valid {
+            Some(m)
+        } else {
+            None
         }
+    }
+
+    /// Returns the inverse of `self` or `Mat4::ZERO` if the matrix is not invertible.
+    #[must_use]
+    pub fn inverse_or_zero(&self) -> Self {
+        self.inverse_checked::<true>().0
     }
 
     /// Creates a left-handed view matrix using a camera position, a facing direction and an up
@@ -879,7 +930,7 @@ impl Mat4 {
 
     /// Creates a right-handed perspective projection matrix with [-1,1] depth range.
     ///
-    /// This is the same as the OpenGL `glFurstum` function.
+    /// This is the same as the OpenGL `glFrustum` function.
     ///
     /// See <https://registry.khronos.org/OpenGL-Refpages/gl2.1/xhtml/glFrustum.xml>
     #[inline]
@@ -1274,7 +1325,7 @@ impl Mat4 {
         res.xyz()
     }
 
-    /// Transforms the give 3D vector as a direction.
+    /// Transforms the given 3D vector as a direction.
     ///
     /// This is the equivalent of multiplying the 3D vector as a 4D vector where `w` is
     /// `0.0`.
@@ -1349,6 +1400,18 @@ impl Mat4 {
         res
     }
 
+    /// Transforms a 4D vector by the transpose of `self`.
+    #[inline]
+    #[must_use]
+    pub fn mul_transpose_vec4(&self, rhs: Vec4) -> Vec4 {
+        Vec4::new(
+            self.x_axis.dot(rhs),
+            self.y_axis.dot(rhs),
+            self.z_axis.dot(rhs),
+            self.w_axis.dot(rhs),
+        )
+    }
+
     /// Multiplies two 4x4 matrices.
     #[inline]
     #[must_use]
@@ -1382,6 +1445,20 @@ impl Mat4 {
         )
     }
 
+    /// Multiply `self` by a scaling vector `scale`.
+    /// This is faster than creating a whole diagonal scaling matrix and then multiplying that.
+    /// This operation is commutative.
+    #[inline]
+    #[must_use]
+    pub fn mul_diagonal_scale(&self, scale: Vec4) -> Self {
+        Self::from_cols(
+            self.x_axis * scale.x,
+            self.y_axis * scale.y,
+            self.z_axis * scale.z,
+            self.w_axis * scale.w,
+        )
+    }
+
     /// Divides a 4x4 matrix by a scalar.
     #[inline]
     #[must_use]
@@ -1392,6 +1469,18 @@ impl Mat4 {
             self.y_axis.div(rhs),
             self.z_axis.div(rhs),
             self.w_axis.div(rhs),
+        )
+    }
+
+    /// Returns a matrix containing the reciprocal `1.0/n` of each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn recip(&self) -> Self {
+        Self::from_cols(
+            self.x_axis.recip(),
+            self.y_axis.recip(),
+            self.z_axis.recip(),
+            self.w_axis.recip(),
         )
     }
 
@@ -1425,7 +1514,9 @@ impl Mat4 {
         )
     }
 
+    #[cfg(feature = "f64")]
     #[inline]
+    #[must_use]
     pub fn as_dmat4(&self) -> DMat4 {
         DMat4::from_cols(
             self.x_axis.as_dvec4(),
@@ -1731,7 +1822,12 @@ impl Div<Mat4> for f32 {
     type Output = Mat4;
     #[inline]
     fn div(self, rhs: Mat4) -> Self::Output {
-        rhs.div_scalar(self)
+        Mat4::from_cols(
+            self.div(rhs.x_axis),
+            self.div(rhs.y_axis),
+            self.div(rhs.z_axis),
+            self.div(rhs.w_axis),
+        )
     }
 }
 
@@ -1851,7 +1947,6 @@ impl PartialEq for Mat4 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsRef<[f32; 16]> for Mat4 {
     #[inline]
     fn as_ref(&self) -> &[f32; 16] {
@@ -1859,7 +1954,6 @@ impl AsRef<[f32; 16]> for Mat4 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsMut<[f32; 16]> for Mat4 {
     #[inline]
     fn as_mut(&mut self) -> &mut [f32; 16] {

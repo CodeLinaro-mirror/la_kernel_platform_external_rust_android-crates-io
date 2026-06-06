@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.4
+
+- Added `into_inner` methods for `ExceptionLock` and `PerCore`.
+
+## 0.2.3
+
+### Bugfixes
+
+- Fixed broken build on aarch32.
+
+## 0.2.2
+
+### New features
+
+- Added `PerCore::get_mut`.
+- Added support for AArch32.
+
 ## 0.2.1
 
 ### New features

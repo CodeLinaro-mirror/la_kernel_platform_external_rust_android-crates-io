@@ -1,17 +1,17 @@
 name: "regex-automata"
 description: "Automata construction and matching using regular expressions."
 third_party {
-  version: "0.4.9"
+  version: "0.4.14"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
-    month: 8
-    day: 5
+    year: 2026
+    month: 2
+    day: 9
   }
   homepage: "https://crates.io/crates/regex-automata"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/regex-automata/regex-automata-0.4.9.crate"
-    version: "0.4.9"
+    type: "crates.io"
+    value: "regex-automata"
+    version: "0.4.14"
   }
 }

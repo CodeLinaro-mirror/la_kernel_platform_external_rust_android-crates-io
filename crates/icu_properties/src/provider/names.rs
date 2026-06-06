@@ -13,231 +13,305 @@
 //! Read more about data providers: [`icu_provider`]
 
 use icu_locale_core::subtags::Script;
-use icu_provider::prelude::*;
+use icu_provider::prelude::{yoke, zerofrom};
 
 use zerotrie::ZeroTrieSimpleAscii;
 use zerovec::ule::NichedOption;
-use zerovec::{VarZeroVec, ZeroMap, ZeroVec};
+use zerovec::{VarZeroVec, ZeroVec};
 
 icu_provider::data_marker!(
-    /// `BidiClassNameToValueV2`
-    BidiClassNameToValueV2,
+    /// `PropertyNameParseBidiClassV1`
+    PropertyNameParseBidiClassV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `CanonicalCombiningClassNameToValueV2`
-    CanonicalCombiningClassNameToValueV2,
+    /// `PropertyNameParseCanonicalCombiningClassV1`
+    PropertyNameParseCanonicalCombiningClassV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `EastAsianWidthNameToValueV2`
-    EastAsianWidthNameToValueV2,
+    /// `PropertyNameParseEastAsianWidthV1`
+    PropertyNameParseEastAsianWidthV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `GeneralCategoryMaskNameToValueV2`
-    GeneralCategoryMaskNameToValueV2,
+    /// `PropertyNameParseGeneralCategoryMaskV1`
+    PropertyNameParseGeneralCategoryMaskV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `GeneralCategoryNameToValueV2`
-    GeneralCategoryNameToValueV2,
+    /// `PropertyNameParseGeneralCategoryV1`
+    PropertyNameParseGeneralCategoryV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `GraphemeClusterBreakNameToValueV2`
-    GraphemeClusterBreakNameToValueV2,
+    /// `PropertyNameParseGraphemeClusterBreakV1`
+    PropertyNameParseGraphemeClusterBreakV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `HangulSyllableTypeNameToValueV2`
-    HangulSyllableTypeNameToValueV2,
+    /// `PropertyNameParseHangulSyllableTypeV1`
+    PropertyNameParseHangulSyllableTypeV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `IndicSyllabicCategoryNameToValueV2`
-    IndicSyllabicCategoryNameToValueV2,
+    /// `PropertyNameParseIndicSyllabicCategoryV1`
+    PropertyNameParseIndicSyllabicCategoryV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `JoiningTypeNameToValueV2`
-    JoiningTypeNameToValueV2,
+    /// `PropertyNameParseIndicConjunctBreakV1`
+    PropertyNameParseIndicConjunctBreakV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `LineBreakNameToValueV2`
-    LineBreakNameToValueV2,
+    /// `PropertyNameParseJoiningGroupV1`
+    PropertyNameParseJoiningGroupV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `ScriptNameToValueV2`
-    ScriptNameToValueV2,
+    /// `PropertyNameParseJoiningTypeV1`
+    PropertyNameParseJoiningTypeV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `SentenceBreakNameToValueV2`
-    SentenceBreakNameToValueV2,
+    /// `PropertyNameParseLineBreakV1`
+    PropertyNameParseLineBreakV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `WordBreakNameToValueV2`
-    WordBreakNameToValueV2,
+    /// `PropertyNameParseNumericTypeV1`
+    PropertyNameParseNumericTypeV1,
     PropertyValueNameToEnumMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `BidiClassValueToLongNameV1`
-    BidiClassValueToLongNameV1,
+    /// `PropertyNameParseScriptV1`
+    PropertyNameParseScriptV1,
+    PropertyValueNameToEnumMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameParseSentenceBreakV1`
+    PropertyNameParseSentenceBreakV1,
+    PropertyValueNameToEnumMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameParseVerticalOrientationV1`
+    PropertyNameParseVerticalOrientationV1,
+    PropertyValueNameToEnumMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameParseWordBreakV1`
+    PropertyNameParseWordBreakV1,
+    PropertyValueNameToEnumMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameLongBidiClassV1`
+    PropertyNameLongBidiClassV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `BidiClassValueToShortNameV1`
-    BidiClassValueToShortNameV1,
+    /// `PropertyNameShortBidiClassV1`
+    PropertyNameShortBidiClassV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `EastAsianWidthValueToLongNameV1`
-    EastAsianWidthValueToLongNameV1,
+    /// `PropertyNameLongEastAsianWidthV1`
+    PropertyNameLongEastAsianWidthV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `EastAsianWidthValueToShortNameV1`
-    EastAsianWidthValueToShortNameV1,
+    /// `PropertyNameShortEastAsianWidthV1`
+    PropertyNameShortEastAsianWidthV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `GeneralCategoryValueToLongNameV1`
-    GeneralCategoryValueToLongNameV1,
+    /// `PropertyNameLongGeneralCategoryV1`
+    PropertyNameLongGeneralCategoryV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `GeneralCategoryValueToShortNameV1`
-    GeneralCategoryValueToShortNameV1,
+    /// `PropertyNameShortGeneralCategoryV1`
+    PropertyNameShortGeneralCategoryV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `GraphemeClusterBreakValueToLongNameV1`
-    GraphemeClusterBreakValueToLongNameV1,
+    /// `PropertyNameLongGraphemeClusterBreakV1`
+    PropertyNameLongGraphemeClusterBreakV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `GraphemeClusterBreakValueToShortNameV1`
-    GraphemeClusterBreakValueToShortNameV1,
+    /// `PropertyNameShortGraphemeClusterBreakV1`
+    PropertyNameShortGraphemeClusterBreakV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `HangulSyllableTypeValueToLongNameV1`
-    HangulSyllableTypeValueToLongNameV1,
+    /// `PropertyNameLongHangulSyllableTypeV1`
+    PropertyNameLongHangulSyllableTypeV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `HangulSyllableTypeValueToShortNameV1`
-    HangulSyllableTypeValueToShortNameV1,
+    /// `PropertyNameShortHangulSyllableTypeV1`
+    PropertyNameShortHangulSyllableTypeV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `IndicSyllabicCategoryValueToLongNameV1`
-    IndicSyllabicCategoryValueToLongNameV1,
+    /// `PropertyNameLongIndicSyllabicCategoryV1`
+    PropertyNameLongIndicSyllabicCategoryV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `IndicSyllabicCategoryValueToShortNameV1`
-    IndicSyllabicCategoryValueToShortNameV1,
+    /// `PropertyNameShortIndicSyllabicCategoryV1`
+    PropertyNameShortIndicSyllabicCategoryV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `JoiningTypeValueToLongNameV1`
-    JoiningTypeValueToLongNameV1,
+    /// `PropertyNameLongIndicConjunctBreakV1`
+    PropertyNameLongIndicConjunctBreakV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `JoiningTypeValueToShortNameV1`
-    JoiningTypeValueToShortNameV1,
+    /// `PropertyNameShortIndicConjunctBreakV1`
+    PropertyNameShortIndicConjunctBreakV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `LineBreakValueToLongNameV1`
-    LineBreakValueToLongNameV1,
+    /// `PropertyNameLongJoiningGroupV1`
+    PropertyNameLongJoiningGroupV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `LineBreakValueToShortNameV1`
-    LineBreakValueToShortNameV1,
+    /// `PropertyNameShortJoiningGroupV1`
+    PropertyNameShortJoiningGroupV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `ScriptValueToLongNameV1`
-    ScriptValueToLongNameV1,
+    /// `PropertyNameLongJoiningTypeV1`
+    PropertyNameLongJoiningTypeV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `SentenceBreakValueToLongNameV1`
-    SentenceBreakValueToLongNameV1,
+    /// `PropertyNameShortJoiningTypeV1`
+    PropertyNameShortJoiningTypeV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `SentenceBreakValueToShortNameV1`
-    SentenceBreakValueToShortNameV1,
+    /// `PropertyNameLongLineBreakV1`
+    PropertyNameLongLineBreakV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `WordBreakValueToLongNameV1`
-    WordBreakValueToLongNameV1,
+    /// `PropertyNameLongNumericTypeV1`
+    PropertyNameLongNumericTypeV1,
+    PropertyEnumToValueNameLinearMap<'static>,
+    is_singleton = true,
+);
+icu_provider::data_marker!(
+    /// `PropertyNameShortNumericTypeV1`
+    PropertyNameShortNumericTypeV1,
+    PropertyEnumToValueNameLinearMap<'static>,
+    is_singleton = true,
+);
+icu_provider::data_marker!(
+    /// `PropertyNameShortLineBreakV1`
+    PropertyNameShortLineBreakV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `WordBreakValueToShortNameV1`
-    WordBreakValueToShortNameV1,
+    /// `PropertyNameLongScriptV1`
+    PropertyNameLongScriptV1,
     PropertyEnumToValueNameLinearMap<'static>,
     is_singleton = true
 );
 icu_provider::data_marker!(
-    /// `CanonicalCombiningClassValueToLongNameV1`
-    CanonicalCombiningClassValueToLongNameV1,
+    /// `PropertyNameLongSentenceBreakV1`
+    PropertyNameLongSentenceBreakV1,
+    PropertyEnumToValueNameLinearMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameShortSentenceBreakV1`
+    PropertyNameShortSentenceBreakV1,
+    PropertyEnumToValueNameLinearMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameLongVerticalOrientationV1`
+    PropertyNameLongVerticalOrientationV1,
+    PropertyEnumToValueNameLinearMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameShortVerticalOrientationV1`
+    PropertyNameShortVerticalOrientationV1,
+    PropertyEnumToValueNameLinearMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameLongWordBreakV1`
+    PropertyNameLongWordBreakV1,
+    PropertyEnumToValueNameLinearMap<'static>,
+    is_singleton = true
+);
+icu_provider::data_marker!(
+    /// `PropertyNameShortWordBreakV1`
+    PropertyNameShortWordBreakV1,
+    PropertyEnumToValueNameLinearMap<'static>,
+    is_singleton = true
+);
+#[cfg(feature = "alloc")]
+icu_provider::data_marker!(
+    /// `PropertyNameLongCanonicalCombiningClassV1`
+    PropertyNameLongCanonicalCombiningClassV1,
+    PropertyEnumToValueNameSparseMap<'static>,
+    is_singleton = true,
+);
+#[cfg(feature = "alloc")]
+icu_provider::data_marker!(
+    /// `PropertyNameShortCanonicalCombiningClassV1`
+    PropertyNameShortCanonicalCombiningClassV1,
     PropertyEnumToValueNameSparseMap<'static>,
     is_singleton = true,
 );
 icu_provider::data_marker!(
-    /// `CanonicalCombiningClassValueToShortNameV1`
-    CanonicalCombiningClassValueToShortNameV1,
-    PropertyEnumToValueNameSparseMap<'static>,
-    is_singleton = true,
-);
-icu_provider::data_marker!(
-    /// `ScriptValueToShortNameV1`
-    ScriptValueToShortNameV1,
+    /// `PropertyNameShortScriptV1`
+    PropertyNameShortScriptV1,
     PropertyScriptToIcuScriptMap<'static>,
     is_singleton = true,
 );
@@ -277,12 +351,14 @@ icu_provider::data_struct!(
 #[cfg_attr(feature = "datagen", databake(path = icu_properties::provider::names))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[yoke(prove_covariance_manually)]
+#[cfg(feature = "alloc")]
 pub struct PropertyEnumToValueNameSparseMap<'data> {
     /// A map from the value discriminant to the names
     #[cfg_attr(feature = "serde", serde(borrow))]
-    pub map: ZeroMap<'data, u16, str>,
+    pub map: zerovec::ZeroMap<'data, u16, str>,
 }
 
+#[cfg(feature = "alloc")]
 icu_provider::data_struct!(
     PropertyEnumToValueNameSparseMap<'_>,
     #[cfg(feature = "datagen")]

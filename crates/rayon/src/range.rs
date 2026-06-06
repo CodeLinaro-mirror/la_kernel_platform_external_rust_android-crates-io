@@ -1,4 +1,4 @@
-//! Parallel iterator types for [ranges][std::range],
+//! Parallel iterator types for [ranges],
 //! the type for values created by `a..b` expressions
 //!
 //! You will rarely need to interact with this module directly unless you have
@@ -14,7 +14,7 @@
 //! assert_eq!((0..100).sum::<u64>(), r);
 //! ```
 //!
-//! [std::range]: https://doc.rust-lang.org/core/ops/struct.Range.html
+//! [ranges]: std::ops::Range
 
 use crate::iter::plumbing::*;
 use crate::iter::*;
@@ -210,13 +210,13 @@ macro_rules! indexed_range_impl {
 }
 
 trait UnindexedRangeLen<L> {
-    fn len(&self) -> L;
+    fn unindexed_len(&self) -> L;
 }
 
 macro_rules! unindexed_range_impl {
     ( $t:ty, $len_t:ty ) => {
         impl UnindexedRangeLen<$len_t> for Range<$t> {
-            fn len(&self) -> $len_t {
+            fn unindexed_len(&self) -> $len_t {
                 let &Range { start, end } = self;
                 if end > start {
                     end.wrapping_sub(start) as $len_t
@@ -250,7 +250,7 @@ macro_rules! unindexed_range_impl {
             }
 
             fn opt_len(iter: &Iter<$t>) -> Option<usize> {
-                usize::try_from(iter.range.len()).ok()
+                usize::try_from(iter.range.unindexed_len()).ok()
             }
         }
 
@@ -258,7 +258,7 @@ macro_rules! unindexed_range_impl {
             type Item = $t;
 
             fn split(mut self) -> (Self, Option<Self>) {
-                let index = self.range.len() / 2;
+                let index = self.range.unindexed_len() / 2;
                 if index > 0 {
                     let mid = self.range.start.wrapping_add(index as $t);
                     let right = mid..self.range.end;
@@ -300,7 +300,7 @@ macro_rules! convert_char {
     ( $self:ident . $method:ident ( $( $arg:expr ),* ) ) => {{
         let start = $self.range.start as u32;
         let end = $self.range.end as u32;
-        if start < 0xD800 && 0xE000 < end {
+        if start < 0xD800 && 0xE000 <= end {
             // chain the before and after surrogate range fragments
             (start..0xD800)
                 .into_par_iter()
@@ -365,6 +365,23 @@ impl IndexedParallelIterator for Iter<char> {
 }
 
 #[test]
+fn test_char_range_at_surrogate_boundary() {
+    use crate::prelude::*;
+
+    // Ranges ending exactly at '\u{E000}' must not produce surrogate codepoints.
+    let chars: Vec<char> = ('\u{D7FE}'..'\u{E000}').into_par_iter().collect();
+    assert_eq!(chars, vec!['\u{D7FE}', '\u{D7FF}']);
+
+    // Ranges starting at '\u{E000}' are entirely above surrogates.
+    let chars: Vec<char> = ('\u{E000}'..'\u{E002}').into_par_iter().collect();
+    assert_eq!(chars, vec!['\u{E000}', '\u{E001}']);
+
+    // A range that spans the surrogate gap should skip it.
+    let chars: Vec<char> = ('\u{D7FE}'..'\u{E002}').into_par_iter().collect();
+    assert_eq!(chars, vec!['\u{D7FE}', '\u{D7FF}', '\u{E000}', '\u{E001}']);
+}
+
+#[test]
 fn check_range_split_at_overflow() {
     // Note, this split index overflows i8!
     let producer = IterProducer { range: -100i8..100 };
@@ -382,11 +399,14 @@ fn test_i128_len_doesnt_overflow() {
         range: 0..octillion,
     };
 
-    assert_eq!(octillion as u128, producer.range.len());
-    assert_eq!(octillion as u128, (0..octillion).len());
-    assert_eq!(2 * octillion as u128, (-octillion..octillion).len());
+    assert_eq!(octillion as u128, producer.range.unindexed_len());
+    assert_eq!(octillion as u128, (0..octillion).unindexed_len());
+    assert_eq!(
+        2 * octillion as u128,
+        (-octillion..octillion).unindexed_len()
+    );
 
-    assert_eq!(u128::MAX, (i128::MIN..i128::MAX).len());
+    assert_eq!(u128::MAX, (i128::MIN..i128::MAX).unindexed_len());
 }
 
 #[test]

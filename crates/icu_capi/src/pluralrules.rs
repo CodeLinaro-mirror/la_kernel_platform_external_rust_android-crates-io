@@ -4,26 +4,28 @@
 
 #[diplomat::bridge]
 #[diplomat::abi_rename = "icu4x_{0}_mv1"]
-#[diplomat::attr(auto, namespace = "icu4x")]
 pub mod ffi {
     use alloc::boxed::Box;
 
     #[cfg(any(feature = "compiled_data", feature = "buffer_provider"))]
-    use crate::errors::ffi::DataError;
-    use crate::errors::ffi::FixedDecimalParseError;
+    use crate::unstable::errors::ffi::DataError;
+    use crate::unstable::errors::ffi::DecimalParseError;
     #[cfg(any(feature = "compiled_data", feature = "buffer_provider"))]
-    use crate::locale_core::ffi::Locale;
+    use crate::unstable::locale_core::ffi::Locale;
     #[cfg(feature = "buffer_provider")]
-    use crate::provider::ffi::DataProvider;
+    use crate::unstable::provider::ffi::DataProvider;
 
     #[diplomat::rust_link(icu::plurals::PluralCategory, Enum)]
     #[diplomat::enum_convert(icu_plurals::PluralCategory)]
+    #[non_exhaustive]
     pub enum PluralCategory {
         Zero,
         One,
         Two,
         Few,
         Many,
+        // This is an output type, so the default mostly impacts deferred initialization.
+        #[diplomat::attr(auto, default)]
         Other,
     }
 
@@ -51,6 +53,7 @@ pub mod ffi {
         #[diplomat::rust_link(icu::plurals::PluralRulesOptions::with_type, FnInStruct, hidden)]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor = "cardinal")]
         #[cfg(feature = "compiled_data")]
+        #[diplomat::demo(default_constructor)]
         pub fn create_cardinal(locale: &Locale) -> Result<Box<PluralRules>, DataError> {
             let prefs = icu_plurals::PluralRulesPreferences::from(&locale.0);
             Ok(Box::new(PluralRules(
@@ -127,7 +130,7 @@ pub mod ffi {
         /// Construct for a given string representing a number
         #[diplomat::rust_link(icu::plurals::PluralOperands::from_str, FnInStruct)]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor)]
-        pub fn from_string(s: &DiplomatStr) -> Result<Box<PluralOperands>, FixedDecimalParseError> {
+        pub fn from_string(s: &DiplomatStr) -> Result<Box<PluralOperands>, DecimalParseError> {
             Ok(Box::new(PluralOperands(icu_plurals::PluralOperands::from(
                 &fixed_decimal::Decimal::try_from_utf8(s)?,
             ))))
@@ -142,17 +145,19 @@ pub mod ffi {
             Box::new(PluralOperands(icu_plurals::PluralOperands::from(i)))
         }
 
-        /// Construct from a FixedDecimal
+        /// Construct from a `FixedDecimal`
         ///
         /// Retains at most 18 digits each from the integer and fraction parts.
         #[cfg(feature = "decimal")]
         #[diplomat::attr(auto, named_constructor)]
-        pub fn from_fixed_decimal(x: &crate::fixed_decimal::ffi::Decimal) -> Box<Self> {
+        #[diplomat::demo(default_constructor)]
+        pub fn from_fixed_decimal(x: &crate::unstable::fixed_decimal::ffi::Decimal) -> Box<Self> {
             Box::new(Self((&x.0).into()))
         }
     }
 
     #[diplomat::out]
+    #[diplomat::rust_link(icu::plurals::PluralRules::categories, FnInStruct)]
     pub struct PluralCategories {
         pub zero: bool,
         pub one: bool,
@@ -185,6 +190,85 @@ pub mod ffi {
                     categories
                 },
             )
+        }
+    }
+
+    #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges, Struct)]
+    #[diplomat::opaque]
+    #[cfg(feature = "unstable")]
+    pub struct PluralRulesWithRanges(icu_plurals::PluralRulesWithRanges<icu_plurals::PluralRules>);
+
+    #[cfg(feature = "unstable")]
+    impl PluralRulesWithRanges {
+        /// construct a [`PluralRulesWithRanges`] for the given locale, for cardinal numbers, using compiled data.
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::try_new_cardinal, FnInStruct)]
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::try_new, FnInStruct, hidden)]
+        #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor = "cardinal")]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::demo(default_constructor)]
+        pub fn create_cardinal(locale: &Locale) -> Result<Box<PluralRulesWithRanges>, DataError> {
+            let prefs = icu_plurals::PluralRulesPreferences::from(&locale.0);
+            Ok(Box::new(PluralRulesWithRanges(
+                icu_plurals::PluralRulesWithRanges::try_new_cardinal(prefs)?,
+            )))
+        }
+
+        /// construct a [`PluralRulesWithRanges`] for the given locale, for cardinal numbers, using a particular data source.
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::try_new_cardinal, FnInStruct)]
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::try_new, FnInStruct, hidden)]
+        #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor = "cardinal_with_provider")]
+        #[cfg(feature = "buffer_provider")]
+        pub fn create_cardinal_with_provider(
+            provider: &DataProvider,
+            locale: &Locale,
+        ) -> Result<Box<PluralRulesWithRanges>, DataError> {
+            let prefs = icu_plurals::PluralRulesPreferences::from(&locale.0);
+            Ok(Box::new(PluralRulesWithRanges(
+                icu_plurals::PluralRulesWithRanges::try_new_cardinal_with_buffer_provider(
+                    provider.get()?,
+                    prefs,
+                )?,
+            )))
+        }
+
+        /// Construct a [`PluralRulesWithRanges`] for the given locale, for ordinal numbers, using compiled data.
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::try_new_ordinal, FnInStruct)]
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::try_new, FnInStruct, hidden)]
+        #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor = "ordinal")]
+        #[cfg(feature = "compiled_data")]
+        pub fn create_ordinal(locale: &Locale) -> Result<Box<PluralRulesWithRanges>, DataError> {
+            let prefs = icu_plurals::PluralRulesPreferences::from(&locale.0);
+            Ok(Box::new(PluralRulesWithRanges(
+                icu_plurals::PluralRulesWithRanges::try_new_ordinal(prefs)?,
+            )))
+        }
+
+        /// Construct a [`PluralRulesWithRanges`] for the given locale, for ordinal numbers, using a particular data source.
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::try_new_ordinal, FnInStruct)]
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::try_new, FnInStruct, hidden)]
+        #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor = "ordinal_with_provider")]
+        #[cfg(feature = "buffer_provider")]
+        pub fn create_ordinal_with_provider(
+            provider: &DataProvider,
+            locale: &Locale,
+        ) -> Result<Box<PluralRulesWithRanges>, DataError> {
+            let prefs = icu_plurals::PluralRulesPreferences::from(&locale.0);
+            Ok(Box::new(PluralRulesWithRanges(
+                icu_plurals::PluralRulesWithRanges::try_new_ordinal_with_buffer_provider(
+                    provider.get()?,
+                    prefs,
+                )?,
+            )))
+        }
+
+        /// Get the category for a given number represented as operands
+        #[diplomat::rust_link(icu::plurals::PluralRulesWithRanges::category_for_range, FnInStruct)]
+        pub fn category_for_range(
+            &self,
+            start: &PluralOperands,
+            end: &PluralOperands,
+        ) -> PluralCategory {
+            self.0.category_for_range(start.0, end.0).into()
         }
     }
 }

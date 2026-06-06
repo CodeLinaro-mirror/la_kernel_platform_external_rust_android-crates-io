@@ -11,9 +11,9 @@
 
 [package]
 edition = "2021"
-rust-version = "1.70"
+rust-version = "1.71"
 name = "tokio-util"
-version = "0.7.16"
+version = "0.7.18"
 authors = ["Tokio Contributors <team@tokio.rs>"]
 build = false
 autolib = false
@@ -136,6 +136,10 @@ name = "io_reader_stream"
 path = "tests/io_reader_stream.rs"
 
 [[test]]
+name = "io_simplex"
+path = "tests/io_simplex.rs"
+
+[[test]]
 name = "io_sink_writer"
 path = "tests/io_sink_writer.rs"
 
@@ -180,6 +184,10 @@ name = "task_join_map"
 path = "tests/task_join_map.rs"
 
 [[test]]
+name = "task_join_queue"
+path = "tests/task_join_queue.rs"
+
+[[test]]
 name = "task_tracker"
 path = "tests/task_tracker.rs"
 
@@ -221,7 +229,7 @@ version = "0.4.4"
 optional = true
 
 [dependencies.tokio]
-version = "1.28.0"
+version = "1.44.0"
 features = ["sync"]
 
 [dependencies.tracing]
@@ -255,6 +263,13 @@ version = "0.1"
 [dev-dependencies.tokio-test]
 version = "0.4.0"
 
+[target."cfg(loom)".dev-dependencies.loom]
+version = "0.7"
+features = [
+    "futures",
+    "checkpoint",
+]
+
 [lints.rust.unexpected_cfgs]
 level = "warn"
 priority = 0
@@ -266,8 +281,6 @@ check-cfg = [
     "cfg(tokio_internal_mt_counters)",
     "cfg(tokio_no_parking_lot)",
     "cfg(tokio_no_tuning_tests)",
-    "cfg(tokio_taskdump)",
     "cfg(tokio_unstable)",
-    "cfg(tokio_uring)",
     'cfg(target_os, values("cygwin"))',
 ]

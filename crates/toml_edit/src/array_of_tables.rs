@@ -2,7 +2,7 @@ use std::iter::FromIterator;
 
 use crate::{Array, Item, Table};
 
-/// Type representing a TOML array of tables
+/// A top-level sequence of [`Table`]s, each under their own header
 #[derive(Clone, Debug, Default)]
 pub struct ArrayOfTables {
     // Always Vec<Item::Table>, just `Item` to make `Index` work
@@ -34,7 +34,7 @@ impl ArrayOfTables {
 
     /// The location within the original document
     ///
-    /// This generally requires an [`ImDocument`][crate::ImDocument].
+    /// This generally requires a [`Document`][crate::Document].
     pub fn span(&self) -> Option<std::ops::Range<usize>> {
         self.span.clone()
     }
@@ -89,9 +89,45 @@ impl ArrayOfTables {
         self.values.push(Item::Table(table));
     }
 
+    /// Inserts a table at the given index within the array, shifting all
+    /// tables after it to the right.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index > len`.
+    pub fn insert(&mut self, index: usize, table: Table) {
+        self.values.insert(index, Item::Table(table));
+    }
+
+    /// Replaces a table at the given index within the array, returning the old table.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index >= len`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use toml_edit::{ArrayOfTables, Table, value};
+    ///
+    /// let mut arr = ArrayOfTables::new();
+    /// arr.push(Table::from_iter([("name", value("apple"))]));
+    ///
+    /// arr.replace(0, Table::from_iter([("name", value("banana"))]));
+    /// ```
+    pub fn replace(&mut self, index: usize, table: Table) -> Table {
+        match std::mem::replace(&mut self.values[index], Item::Table(table)) {
+            Item::Table(old) => old,
+            x => panic!("non-table item {x:?} in an array of tables"),
+        }
+    }
+
     /// Removes a table with the given index.
-    pub fn remove(&mut self, index: usize) {
-        self.values.remove(index);
+    pub fn remove(&mut self, index: usize) -> Table {
+        self.values
+            .remove(index)
+            .into_table()
+            .expect("cannot have any other item in an array-of-tables")
     }
 
     /// Retains only the elements specified by the `keep` predicate.
@@ -109,11 +145,11 @@ impl ArrayOfTables {
     }
 }
 
-/// An iterator type over `ArrayOfTables`'s values.
+/// An iterator type over [`ArrayOfTables`]'s [`Table`]s
 pub type ArrayOfTablesIter<'a> = Box<dyn Iterator<Item = &'a Table> + 'a>;
-/// An iterator type over `ArrayOfTables`'s values.
+/// An iterator type over [`ArrayOfTables`]'s [`Table`]s
 pub type ArrayOfTablesIterMut<'a> = Box<dyn Iterator<Item = &'a mut Table> + 'a>;
-/// An iterator type over `ArrayOfTables`'s values.
+/// An iterator type over [`ArrayOfTables`]'s [`Table`]s
 pub type ArrayOfTablesIntoIter = Box<dyn Iterator<Item = Table>>;
 
 impl Extend<Table> for ArrayOfTables {
@@ -130,7 +166,7 @@ impl FromIterator<Table> for ArrayOfTables {
         I: IntoIterator<Item = Table>,
     {
         let v = iter.into_iter().map(Item::Table);
-        ArrayOfTables {
+        Self {
             values: v.collect(),
             span: None,
         }

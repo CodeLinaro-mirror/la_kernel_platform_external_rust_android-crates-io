@@ -1,4 +1,4 @@
-# glam
+# 🧑‍🎤 glam
 
 [![Build Status]][github-ci] [![Coverage Status]][coveralls.io]
 [![Latest Version]][crates.io] [![docs]][docs.rs]
@@ -6,18 +6,13 @@
 
 A simple and fast 3D math library for games and graphics.
 
-## Development status
-
-`glam` is in beta stage. Base functionality has been implemented and the look
-and feel of the API has solidified.
-
 ## Features
 
 * `f32` types
   * vectors: `Vec2`, `Vec3`, `Vec3A` and `Vec4`
   * square matrices: `Mat2`, `Mat3`, `Mat3A` and `Mat4`
   * a quaternion type: `Quat`
-  * affine transformation types: `Affine2` and `Affine3A`
+  * affine transformation types: `Affine2`, `Affine3` and `Affine3A`
 * `f64` types
   * vectors: `DVec2`, `DVec3` and `DVec4`
   * square matrices: `DMat2`, `DMat3` and `DMat4`
@@ -26,7 +21,7 @@ and feel of the API has solidified.
 * `i8` types
   * vectors: `I8Vec2`, `I8Vec3` and `I8Vec4`
 * `u8` types
-  * vectors: `U16Vec2`, `U16Vec3` and `U16Vec4`
+  * vectors: `U8Vec2`, `U8Vec3` and `U8Vec4`
 * `i16` types
   * vectors: `I16Vec2`, `I16Vec3` and `I16Vec4`
 * `u16` types
@@ -39,16 +34,22 @@ and feel of the API has solidified.
   * vectors: `I64Vec2`, `I64Vec3` and `I64Vec4`
 * `u64` types
   * vectors: `U64Vec2`, `U64Vec3` and `U64Vec4`
+* `isize` types
+  * vectors: `ISizeVec2`, `ISizeVec3` and `ISizeVec4`
 * `usize` types
   * vectors: `USizeVec2`, `USizeVec3` and `USizeVec4`
 * `bool` types
   * vectors: `BVec2`, `BVec3` and `BVec4`
 
+All types are enabled by default. Only `f32` and `bool` types are built-in.
+All other types are optional and can be disabled if not needed for faster
+compile times.
+
 ### SIMD
 
 The `Vec3A`, `Vec4`, `Quat`, `Mat2`, `Mat3A`, `Mat4`, `Affine2` and `Affine3A`
 types use 128-bit wide SIMD vector types for storage on `x86`, `x86_64` and
-`wasm32` architectures.  As a result, these types are all 16 byte aligned and
+`wasm32`/`wasm64` architectures.  As a result, these types are all 16 byte aligned and
 depending on the size of the type or the type's members, they may contain
 internal padding.  This results in some wasted space in the cases of `Vec3A`,
 `Mat3A`, `Affine2` and `Affine3A`.  However, the use of SIMD generally results
@@ -61,19 +62,20 @@ in better performance than scalar math.
 
 ### Enabling SIMD
 
-SIMD is supported on `x86`, `x86_64` and `wasm32` targets.
+SIMD is supported on `x86`, `x86_64`, `wasm32` and `wasm64` targets.
 
 * `SSE2` is enabled by default on `x86_64` targets.
 * To enable `SSE2` on `x86` targets add `-C target-feature=+sse2` to
   `RUSTCFLAGS`.
 * `NEON` is enabled by default on `aarch64` targets.
-* To enable `NEON` on `aarch64` targets add `-C target-feature=+neon` to `RUSTFLAGS`.
-* To enable `simd128` on `wasm32` targets add `-C target-feature=+simd128` to
+* To enable `NEON` on `aarch64` targets add `-C target-feature=+neon` to
+  `RUSTFLAGS`.
+* To enable `simd128` on `wasm32` or `wasm64` targets add `-C target-feature=+simd128` to
   `RUSTFLAGS`.
 * Experimental [portable simd] support can be enabled with the `core-simd`
   feature. This requires the nightly compiler as it is still unstable in Rust.
 
-Note that SIMD on `wasm32` passes tests but has not been benchmarked,
+Note that SIMD on `wasm32`/`wasm64` passes tests but has not been benchmarked,
 performance may or may not be better than scalar math.
 
 [portable simd]: https://doc.rust-lang.org/core/simd/index.html
@@ -86,7 +88,7 @@ defined in `std`. For example:
 
 ```toml
 [dependencies]
-glam = { version = "0.30.5", default-features = false, features = ["libm"] }
+glam = { version = "0.33.0", default-features = false, features = ["libm"] }
 ```
 
 To support both `std` and `no_std` builds in project, you can use the following
@@ -100,7 +102,7 @@ std = ["glam/std"]
 libm = ["glam/libm"]
 
 [dependencies]
-glam = { version = "0.30.5", default-features = false }
+glam = { version = "0.33.0", default-features = false }
 ```
 
 Alternatively, you can use the `nostd-libm` feature. This will always include a
@@ -116,43 +118,25 @@ std = ["glam/std"]
 libm = ["glam/libm"]
 
 [dependencies]
-glam = { version = "0.30.5", default-features = false, features = ["nostd-libm"] }
+glam = { version = "0.33.0", default-features = false, features = ["nostd-libm"] }
 ```
-
-### Optional features
-
-* [`approx`] - traits and macros for approximate float comparisons
-* [`bytemuck`] - for casting into slices of bytes
-* [`libm`] - uses `libm` math functions instead of `std`
-* [`mint`] - for interoperating with other 3D math libraries
-* [`rand`] - implementations of `Distribution` trait for all `glam` types.
-* [`serde`] - implementations of `Serialize` and `Deserialize` for all `glam`
-  types. Note that serialization should work between builds of `glam` with and
-  without SIMD enabled
-* [`speedy`] - implementations of `speedy`'s `Readable` and `Writable` for all `glam` types.
-* [`rkyv`] - implementations of `Archive`, `Serialize` and `Deserialize` for
-  all `glam` types. Note that serialization is not interoperable with and
-  without the `scalar-math` feature. It should work between all other builds of
-  `glam`.  Endian conversion is currently not supported
-* [`bytecheck`] - to perform archive validation when using the `rkyv` feature
-
-[`approx`]: https://docs.rs/approx
-[`bytemuck`]: https://docs.rs/bytemuck
-[`libm`]: https://github.com/rust-lang/libm
-[`mint`]: https://github.com/kvark/mint
-[`rand`]: https://github.com/rust-random/rand
-[`serde`]: https://serde.rs
-[`speedy`]: https://docs.rs/speedy
-[`rkyv`]: https://github.com/rkyv/rkyv
-[`bytecheck`]: https://github.com/rkyv/bytecheck
 
 ### Feature gates
 
+* `std` - the default feature, has no dependencies.
+* `all-types` - a default feature, enables `float-types`, `integer-types`
+   and `size-types`
+* `float-types` - enables `f64` types
+* `integer-types` - enables `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`
+   and `u64` types
+* `size-types` - enables `isize` and `usize` types
+* `f64`, `i8`, `i16`, `i32`, `i64`, `isize`, `u8`, `u16`, `u32`, `u64`, `usize`
+  - enables glam types for the given intrinsic type
+* `nostd-libm` - uses `libm` math functions if `std` is not available
 * `scalar-math` - compiles with SIMD support disabled
 * `debug-glam-assert` - adds assertions in debug builds which check the validity
   of parameters passed to `glam` to help catch runtime errors
 * `glam-assert` - adds validation assertions to all builds
-* `nostd-libm` - uses `libm` math functions if `std` is not available
 * `cuda` - forces `glam` types to match expected [cuda alignment]
 * `fast-math` - By default, glam attempts to provide bit-for-bit identical
   results on all platforms. Using this feature will enable platform specific
@@ -163,6 +147,40 @@ glam = { version = "0.30.5", default-features = false, features = ["nostd-libm"]
   unstable feature which requires a nightly Rust toolchain and `std` support.
 
 [cuda alignment]: https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#built-in-vector-types
+
+### Optional features
+
+* [`approx`] - traits and macros for approximate float comparisons
+* [`arbitrary`] - `arbitrary` trait implementations for `glam` types.
+* [`bytemuck`] - for casting into slices of bytes
+* [`encase`] - `encase` trait implementations for `glam` types.
+* [`libm`] - uses `libm` math functions instead of `std`
+* [`mint`] - for interoperating with other 3D math libraries
+* [`rand`] - implementations of `Distribution` trait for all `glam` types.
+* [`rkyv`] - implementations of `Archive`, `Serialize` and `Deserialize` for all
+  `glam` types. Note that serialization is not interoperable with and without
+  the `scalar-math` feature. It should work between all other builds of `glam`.
+  Endian conversion is currently not supported
+* [`bytecheck`] - to perform archive validation when using the `rkyv` feature
+* [`serde`] - implementations of `Serialize` and `Deserialize` for all `glam`
+  types. Note that serialization should work between builds of `glam` with and
+  without SIMD enabled
+* [`speedy`] - implementations of `speedy`'s `Readable` and `Writable` for all
+  `glam` types.
+* [`zerocopy`] - implementations of zerocopy traits for safe transmutes.
+
+[`approx`]: https://docs.rs/approx
+[`arbitrary`]: https://docs.rs/arbitrary
+[`bytecheck`]: https://github.com/rkyv/bytecheck
+[`bytemuck`]: https://docs.rs/bytemuck
+[`encase`]: https://github.com/teoxoy/encase
+[`libm`]: https://github.com/rust-lang/libm
+[`mint`]: https://github.com/kvark/mint
+[`rand`]: https://github.com/rust-random/rand
+[`rkyv`]: https://github.com/rkyv/rkyv
+[`serde`]: https://serde.rs
+[`speedy`]: https://docs.rs/speedy
+[`zerocopy`]: https://github.com/google/zerocopy
 
 ### Minimum Supported Rust Version (MSRV)
 

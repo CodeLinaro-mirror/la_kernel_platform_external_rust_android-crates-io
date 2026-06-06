@@ -1,15 +1,31 @@
 // Generated from affine.rs.tera template. Edit the template, not the generated file.
 
-use crate::{Mat3, Mat3A, Mat4, Quat, Vec3, Vec3A};
+use crate::{Affine3, Mat3, Mat3A, Mat4, Quat, Vec3, Vec3A};
 use core::ops::{Deref, DerefMut, Mul, MulAssign};
+
+#[cfg(all(feature = "zerocopy", not(feature = "core-simd")))]
+use zerocopy_derive::*;
 
 /// A 3D affine transform, which can represent translation, rotation, scaling and shear.
 ///
 /// This type is 16 byte aligned.
 #[derive(Copy, Clone)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::AnyBitPattern))]
 #[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::AnyBitPattern)
+    all(feature = "zerocopy", not(feature = "core-simd")),
+    derive(FromBytes, Immutable, KnownLayout)
+)]
+#[cfg_attr(
+    all(
+        feature = "zerocopy",
+        any(
+            target_arch = "aarch64",
+            target_feature = "sse2",
+            target_feature = "simd128"
+        ),
+        not(any(feature = "core-simd", feature = "scalar-math"))
+    ),
+    derive(IntoBytes)
 )]
 #[repr(C)]
 pub struct Affine3A {
@@ -121,7 +137,7 @@ impl Affine3A {
     ///
     /// Panics if `slice` is less than 12 elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [f32]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [f32]) {
         self.matrix3.write_cols_to_slice(&mut slice[0..9]);
         self.translation.write_to_slice(&mut slice[9..12]);
     }
@@ -463,6 +479,7 @@ impl Affine3A {
     }
 
     /// Casts all elements of `self` to `f64`.
+    #[cfg(feature = "f64")]
     #[inline]
     #[must_use]
     pub fn as_daffine3(&self) -> crate::DAffine3 {
@@ -680,6 +697,18 @@ impl From<Affine3A> for Mat4 {
             m.matrix3.y_axis.extend(0.0),
             m.matrix3.z_axis.extend(0.0),
             m.translation.extend(1.0),
+        )
+    }
+}
+
+impl From<Affine3> for Affine3A {
+    #[inline]
+    fn from(a: Affine3) -> Self {
+        Self::from_cols(
+            a.matrix3.x_axis.into(),
+            a.matrix3.y_axis.into(),
+            a.matrix3.z_axis.into(),
+            a.translation.into(),
         )
     }
 }

@@ -1,17 +1,17 @@
 name: "cargo_metadata"
 description: "structured access to the output of `cargo metadata`"
 third_party {
-  version: "0.19.2"
+  version: "0.23.1"
   license_type: NOTICE
   last_upgrade_date {
     year: 2025
-    month: 3
-    day: 26
+    month: 11
+    day: 13
   }
   homepage: "https://crates.io/crates/cargo_metadata"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/cargo_metadata/cargo_metadata-0.19.2.crate"
-    version: "0.19.2"
+    type: "crates.io"
+    value: "cargo_metadata"
+    version: "0.23.1"
   }
 }

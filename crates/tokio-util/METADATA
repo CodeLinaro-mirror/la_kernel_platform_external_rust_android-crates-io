@@ -1,17 +1,17 @@
 name: "tokio-util"
 description: "Additional utilities for working with Tokio."
 third_party {
-  version: "0.7.16"
+  version: "0.7.18"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
-    month: 8
-    day: 4
+    year: 2026
+    month: 1
+    day: 10
   }
   homepage: "https://crates.io/crates/tokio-util"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/tokio-util/tokio-util-0.7.16.crate"
-    version: "0.7.16"
+    type: "crates.io"
+    value: "tokio-util"
+    version: "0.7.18"
   }
 }

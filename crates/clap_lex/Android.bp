@@ -18,19 +18,20 @@ rust_library {
     host_supported: true,
     crate_name: "clap_lex",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.7.5",
+    cargo_pkg_version: "1.1.0",
     crate_root: "src/lib.rs",
-    edition: "2021",
-    apex_available: [
-        "//apex_available:anyapex",
-        "//apex_available:platform",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
+    edition: "2024",
     target: {
         windows: {
             enabled: true,
         },
     },
+    apex_available: [
+        "//apex_available:anyapex",
+        "//apex_available:platform",
+    ],
+    product_available: true,
+    recovery_available: true,
+    vendor_available: true,
+    min_sdk_version: "29",
 }

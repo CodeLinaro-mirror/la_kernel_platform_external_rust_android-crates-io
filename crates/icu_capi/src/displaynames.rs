@@ -4,31 +4,36 @@
 
 #[diplomat::bridge]
 #[diplomat::abi_rename = "icu4x_{0}_mv1"]
-#[diplomat::attr(auto, namespace = "icu4x")]
 pub mod ffi {
     use alloc::boxed::Box;
 
     #[cfg(any(feature = "compiled_data", feature = "buffer_provider"))]
-    use crate::errors::ffi::DataError;
-    use crate::errors::ffi::LocaleParseError;
-    use crate::locale_core::ffi::Locale;
+    use crate::unstable::errors::ffi::DataError;
+    use crate::unstable::errors::ffi::LocaleParseError;
+    use crate::unstable::locale_core::ffi::Locale;
     #[cfg(feature = "buffer_provider")]
-    use crate::provider::ffi::DataProvider;
+    use crate::unstable::provider::ffi::DataProvider;
     use diplomat_runtime::DiplomatOption;
 
     use writeable::Writeable;
 
+    /// 🚧 This API is unstable and may experience breaking changes outside major releases.
     #[diplomat::opaque]
-    #[diplomat::rust_link(icu::displaynames::LocaleDisplayNamesFormatter, Struct)]
+    #[diplomat::rust_link(
+        icu::experimental::displaynames::multi::LocaleDisplayNamesFormatter,
+        Struct
+    )]
     pub struct LocaleDisplayNamesFormatter(
-        pub icu_experimental::displaynames::LocaleDisplayNamesFormatter,
+        pub icu_experimental::displaynames::multi::LocaleDisplayNamesFormatter,
     );
 
+    /// 🚧 This API is unstable and may experience breaking changes outside major releases.
     #[diplomat::opaque]
-    #[diplomat::rust_link(icu::displaynames::RegionDisplayNames, Struct)]
-    pub struct RegionDisplayNames(pub icu_experimental::displaynames::RegionDisplayNames);
+    #[diplomat::rust_link(icu::experimental::displaynames::multi::RegionDisplayNames, Struct)]
+    pub struct RegionDisplayNames(pub icu_experimental::displaynames::multi::RegionDisplayNames);
 
-    #[diplomat::rust_link(icu::displaynames::options::DisplayNamesOptions, Struct)]
+    /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+    #[diplomat::rust_link(icu::experimental::displaynames::DisplayNamesOptions, Struct)]
     #[diplomat::attr(supports = non_exhaustive_structs, rename = "DisplayNamesOptions")]
     pub struct DisplayNamesOptionsV1 {
         /// The optional formatting style to use for display name.
@@ -40,8 +45,10 @@ pub mod ffi {
         pub language_display: DiplomatOption<LanguageDisplay>,
     }
 
-    #[diplomat::rust_link(icu::displaynames::options::Style, Enum)]
+    /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+    #[diplomat::rust_link(icu::experimental::displaynames::Style, Enum)]
     #[diplomat::enum_convert(icu_experimental::displaynames::Style, needs_wildcard)]
+    #[non_exhaustive]
     pub enum DisplayNamesStyle {
         Narrow,
         Short,
@@ -49,23 +56,34 @@ pub mod ffi {
         Menu,
     }
 
-    #[diplomat::rust_link(icu::displaynames::options::Fallback, Enum)]
+    /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+    #[diplomat::rust_link(icu::experimental::displaynames::Fallback, Enum)]
     #[diplomat::enum_convert(icu_experimental::displaynames::Fallback, needs_wildcard)]
+    #[non_exhaustive]
     pub enum DisplayNamesFallback {
+        #[diplomat::attr(auto, default)]
         Code,
         None,
     }
 
-    #[diplomat::rust_link(icu::displaynames::options::LanguageDisplay, Enum)]
+    /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+    #[diplomat::rust_link(icu::experimental::displaynames::LanguageDisplay, Enum)]
     #[diplomat::enum_convert(icu_experimental::displaynames::LanguageDisplay, needs_wildcard)]
+    #[non_exhaustive]
     pub enum LanguageDisplay {
+        #[diplomat::attr(auto, default)]
         Dialect,
         Standard,
     }
 
     impl LocaleDisplayNamesFormatter {
+        /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+        ///
         /// Creates a new `LocaleDisplayNamesFormatter` from locale data and an options bag using compiled data.
-        #[diplomat::rust_link(icu::displaynames::LocaleDisplayNamesFormatter::try_new, FnInStruct)]
+        #[diplomat::rust_link(
+            icu::experimental::displaynames::multi::LocaleDisplayNamesFormatter::try_new,
+            FnInStruct
+        )]
         #[diplomat::attr(all(supports = fallible_constructors, supports = non_exhaustive_structs), constructor)]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors, not(supports = non_exhaustive_structs)), named_constructor = "v1")]
         #[diplomat::attr(supports = non_exhaustive_structs, rename = "create")]
@@ -78,14 +96,19 @@ pub mod ffi {
             let options = icu_experimental::displaynames::DisplayNamesOptions::from(options);
 
             Ok(Box::new(LocaleDisplayNamesFormatter(
-                icu_experimental::displaynames::LocaleDisplayNamesFormatter::try_new(
+                icu_experimental::displaynames::multi::LocaleDisplayNamesFormatter::try_new(
                     prefs, options,
                 )?,
             )))
         }
 
+        /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+        ///
         /// Creates a new `LocaleDisplayNamesFormatter` from locale data and an options bag using a particular data source.
-        #[diplomat::rust_link(icu::displaynames::LocaleDisplayNamesFormatter::try_new, FnInStruct)]
+        #[diplomat::rust_link(
+            icu::experimental::displaynames::LocaleDisplayNamesFormatter::try_new,
+            FnInStruct
+        )]
         #[diplomat::attr(supports = non_exhaustive_structs, rename = "create_with_provider")]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors, supports = non_exhaustive_structs), named_constructor = "with_provider")]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors, not(supports = non_exhaustive_structs)), named_constructor = "v1_with_provider")]
@@ -99,15 +122,22 @@ pub mod ffi {
             let options = icu_experimental::displaynames::DisplayNamesOptions::from(options);
 
             Ok(Box::new(LocaleDisplayNamesFormatter(
-                icu_experimental::displaynames::LocaleDisplayNamesFormatter::try_new_with_buffer_provider(provider.get()?, prefs,
+                icu_experimental::displaynames::multi::LocaleDisplayNamesFormatter::try_new_with_buffer_provider(provider.get()?, prefs,
                     options,
                 )?,
             )))
         }
 
+        /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+        ///
         /// Returns the locale-specific display name of a locale.
-        #[diplomat::rust_link(icu::displaynames::LocaleDisplayNamesFormatter::of, FnInStruct)]
-        // Experimental, do not generate in demo:
+        #[diplomat::rust_link(
+            icu::experimental::displaynames::multi::LocaleDisplayNamesFormatter::of,
+            FnInStruct
+        )]
+
+        /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+        // Unstable, do not generate in demo:
         #[diplomat::attr(demo_gen, disable)]
         pub fn of(&self, locale: &Locale, write: &mut DiplomatWrite) {
             let _infallible = self.0.of(&locale.0).write_to(write);
@@ -115,8 +145,13 @@ pub mod ffi {
     }
 
     impl RegionDisplayNames {
+        /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+        ///
         /// Creates a new `RegionDisplayNames` from locale data and an options bag using compiled data.
-        #[diplomat::rust_link(icu::displaynames::RegionDisplayNames::try_new, FnInStruct)]
+        #[diplomat::rust_link(
+            icu::experimental::displaynames::multi::RegionDisplayNames::try_new,
+            FnInStruct
+        )]
         #[diplomat::attr(all(supports = fallible_constructors, supports = non_exhaustive_structs), constructor)]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors, not(supports = non_exhaustive_structs)), named_constructor = "v1")]
         #[diplomat::attr(supports = non_exhaustive_structs, rename = "create")]
@@ -128,12 +163,17 @@ pub mod ffi {
             let prefs = (&locale.0).into();
             let options = icu_experimental::displaynames::DisplayNamesOptions::from(options);
             Ok(Box::new(RegionDisplayNames(
-                icu_experimental::displaynames::RegionDisplayNames::try_new(prefs, options)?,
+                icu_experimental::displaynames::multi::RegionDisplayNames::try_new(prefs, options)?,
             )))
         }
 
+        /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+        ///
         /// Creates a new `RegionDisplayNames` from locale data and an options bag using a particular data source.
-        #[diplomat::rust_link(icu::displaynames::RegionDisplayNames::try_new, FnInStruct)]
+        #[diplomat::rust_link(
+            icu::experimental::displaynames::multi::RegionDisplayNames::try_new,
+            FnInStruct
+        )]
         #[diplomat::attr(supports = non_exhaustive_structs, rename = "create_with_provider")]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors, supports = non_exhaustive_structs), named_constructor = "with_provider")]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors, not(supports = non_exhaustive_structs)), named_constructor = "v1_with_provider")]
@@ -146,7 +186,7 @@ pub mod ffi {
             let prefs = (&locale.0).into();
             let options = icu_experimental::displaynames::DisplayNamesOptions::from(options);
             Ok(Box::new(RegionDisplayNames(
-                icu_experimental::displaynames::RegionDisplayNames::try_new_with_buffer_provider(
+                icu_experimental::displaynames::multi::RegionDisplayNames::try_new_with_buffer_provider(
                     provider.get()?,
                     prefs,
                     options,
@@ -154,11 +194,16 @@ pub mod ffi {
             )))
         }
 
+        /// 🚧 This API is unstable and may experience breaking changes outside major releases.
+        ///
         /// Returns the locale specific display name of a region.
         /// Note that the function returns an empty string in case the display name for a given
         /// region code is not found.
-        #[diplomat::rust_link(icu::displaynames::RegionDisplayNames::of, FnInStruct)]
-        // Experimental, do not generate in demo:
+        #[diplomat::rust_link(
+            icu::experimental::displaynames::multi::RegionDisplayNames::of,
+            FnInStruct
+        )]
+        // Unstable, do not generate in demo:
         #[diplomat::attr(demo_gen, disable)]
         pub fn of(
             &self,

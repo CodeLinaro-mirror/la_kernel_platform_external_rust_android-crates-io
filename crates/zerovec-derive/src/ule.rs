@@ -60,12 +60,12 @@ pub fn derive_impl(input: &DeriveInput) -> TokenStream2 {
             #[inline]
             fn validate_bytes(bytes: &[u8]) -> Result<(), zerovec::ule::UleError> {
                 const SIZE: usize = ::core::mem::size_of::<#name>();
-                #[allow(clippy::modulo_one)]
+                #[expect(clippy::modulo_one)]
                 if bytes.len() % SIZE != 0 {
                     return Err(zerovec::ule::UleError::length::<Self>(bytes.len()));
                 }
                 // Validate the bytes
-                #[allow(clippy::indexing_slicing)] // We're slicing a chunk of known size
+                #[expect(clippy::indexing_slicing)] // We're slicing a chunk of known size
                 for chunk in bytes.chunks_exact(SIZE) {
                     #validators
                     debug_assert_eq!(#remaining_offset, SIZE);
@@ -77,7 +77,7 @@ pub fn derive_impl(input: &DeriveInput) -> TokenStream2 {
 }
 
 /// Given an slice over ULE struct fields, returns code validating that a slice variable `bytes` contains valid instances of those ULE types
-/// in order, plus the byte offset of any remaining unvalidated bytes. ULE types should not have any remaining bytes, but VarULE types will since
+/// in order, plus the byte offset of any remaining unvalidated bytes. ULE types should not have any remaining bytes, but `VarULE` types will since
 /// the last field is the unsized one.
 pub(crate) fn generate_ule_validators(
     fields: &[FieldInfo],

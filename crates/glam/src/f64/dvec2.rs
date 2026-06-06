@@ -1,10 +1,21 @@
 // Generated from vec.rs.tera template. Edit the template, not the generated file.
 
-use crate::{f64::math, BVec2, DVec3, IVec2, UVec2, Vec2};
+use crate::{f64::math, BVec2, DVec3};
+
+use crate::Vec2;
+
+#[cfg(feature = "i32")]
+use crate::IVec2;
+
+#[cfg(feature = "u32")]
+use crate::UVec2;
 
 use core::fmt;
 use core::iter::{Product, Sum};
 use core::{f32, ops::*};
+
+#[cfg(feature = "zerocopy")]
+use zerocopy_derive::*;
 
 /// Creates a 2-dimensional vector.
 #[inline(always)]
@@ -15,13 +26,14 @@ pub const fn dvec2(x: f64, y: f64) -> DVec2 {
 
 /// A 2-dimensional vector.
 #[derive(Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
 #[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::Pod, bytemuck::Zeroable)
+    feature = "zerocopy",
+    derive(FromBytes, Immutable, IntoBytes, KnownLayout)
 )]
 #[cfg_attr(feature = "cuda", repr(align(16)))]
-#[cfg_attr(not(target_arch = "spirv"), repr(C))]
-#[cfg_attr(target_arch = "spirv", repr(simd))]
+#[repr(C)]
+#[cfg_attr(target_arch = "spirv", rust_gpu::vector::v1)]
 pub struct DVec2 {
     pub x: f64,
     pub y: f64,
@@ -76,6 +88,8 @@ impl DVec2 {
     /// DVec2 uses Intel SSE2
     pub const USES_SSE2: bool = false;
     /// DVec2 uses WebAssembly 128-bit SIMD
+    pub const USES_WASM_SIMD: bool = false;
+    #[deprecated(since = "0.31.0", note = "Renamed to USES_WASM_SIMD")]
     pub const USES_WASM32_SIMD: bool = false;
 
     /// Creates a new vector.
@@ -709,6 +723,22 @@ impl DVec2 {
         }
     }
 
+    /// Returns a vector containing `0.0` if `rhs < self` and 1.0 otherwise.
+    ///
+    /// Similar to glsl's step(edge, x), which translates into edge.step(x)
+    #[inline]
+    #[must_use]
+    pub fn step(self, rhs: Self) -> Self {
+        Self::select(rhs.cmplt(self), Self::ZERO, Self::ONE)
+    }
+
+    /// Returns a vector containing all elements of `self` clamped to the range of `[0, 1]`.
+    #[inline]
+    #[must_use]
+    pub fn saturate(self) -> Self {
+        self.clamp(Self::ZERO, Self::ONE)
+    }
+
     /// Returns a vector containing the fractional part of the vector as `self - self.trunc()`.
     ///
     /// Note that this differs from the GLSL implementation of `fract` which returns
@@ -741,11 +771,66 @@ impl DVec2 {
         Self::new(math::exp(self.x), math::exp(self.y))
     }
 
+    /// Returns a vector containing `2^self` for each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn exp2(self) -> Self {
+        Self::new(math::exp2(self.x), math::exp2(self.y))
+    }
+
+    /// Returns a vector containing the natural logarithm for each element of `self`.
+    /// This returns NaN when the element is negative and negative infinity when the element is zero.
+    #[inline]
+    #[must_use]
+    pub fn ln(self) -> Self {
+        Self::new(math::ln(self.x), math::ln(self.y))
+    }
+
+    /// Returns a vector containing the base 2 logarithm for each element of `self`.
+    /// This returns NaN when the element is negative and negative infinity when the element is zero.
+    #[inline]
+    #[must_use]
+    pub fn log2(self) -> Self {
+        Self::new(math::log2(self.x), math::log2(self.y))
+    }
+
     /// Returns a vector containing each element of `self` raised to the power of `n`.
     #[inline]
     #[must_use]
     pub fn powf(self, n: f64) -> Self {
         Self::new(math::powf(self.x, n), math::powf(self.y, n))
+    }
+
+    /// Returns a vector containing the square root for each element of `self`.
+    /// This returns NaN when the element is negative.
+    #[inline]
+    #[must_use]
+    pub fn sqrt(self) -> Self {
+        Self::new(math::sqrt(self.x), math::sqrt(self.y))
+    }
+
+    /// Returns a vector containing the cosine for each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn cos(self) -> Self {
+        Self::new(math::cos(self.x), math::cos(self.y))
+    }
+
+    /// Returns a vector containing the sine for each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn sin(self) -> Self {
+        Self::new(math::sin(self.x), math::sin(self.y))
+    }
+
+    /// Returns a tuple of two vectors containing the sine and cosine for each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn sin_cos(self) -> (Self, Self) {
+        let (sin_x, cos_x) = math::sin_cos(self.x);
+        let (sin_y, cos_y) = math::sin_cos(self.y);
+
+        (Self::new(sin_x, sin_y), Self::new(cos_x, cos_y))
     }
 
     /// Returns a vector containing the reciprocal `1.0/n` of each element of `self`.
@@ -776,13 +861,13 @@ impl DVec2 {
     /// `self.distance(rhs)`, the result will be equal to `rhs`. Will not go past `rhs`.
     #[inline]
     #[must_use]
-    pub fn move_towards(&self, rhs: Self, d: f64) -> Self {
-        let a = rhs - *self;
+    pub fn move_towards(self, rhs: Self, d: f64) -> Self {
+        let a = rhs - self;
         let len = a.length();
         if len <= d || len <= 1e-4 {
             return rhs;
         }
-        *self + a / len * d
+        self + a / len * d
     }
 
     /// Calculates the midpoint between `self` and `rhs`.
@@ -938,16 +1023,6 @@ impl DVec2 {
         math::atan2(self.y, self.x)
     }
 
-    #[inline]
-    #[must_use]
-    #[deprecated(
-        since = "0.27.0",
-        note = "Use angle_to() instead, the semantics of angle_between will change in the future."
-    )]
-    pub fn angle_between(self, rhs: Self) -> f64 {
-        self.angle_to(rhs)
-    }
-
     /// Returns the angle of rotation (in radians) from `self` to `rhs` in the range `[-π, +π]`.
     ///
     /// The inputs do not need to be unit vectors however they must be non-zero.
@@ -985,6 +1060,10 @@ impl DVec2 {
     /// Returns `rhs` rotated by the angle of `self`. If `self` is normalized,
     /// then this just rotation. This is what you usually want. Otherwise,
     /// it will be like a rotation with a multiplication by `self`'s length.
+    ///
+    /// This can be used in conjunction with the [`from_angle()`][Self::from_angle()] method, e.g.
+    /// `DVec2::from_angle(PI).rotate(DVec2::Y)` will create the vector `[-1, 0]`
+    /// and rotate [`DVec2::Y`] around it returning `-DVec2::Y`.
     #[inline]
     #[must_use]
     pub fn rotate(self, rhs: Self) -> Self {
@@ -1001,81 +1080,98 @@ impl DVec2 {
     /// rotates towards the exact opposite of `rhs`. Will not go past the target.
     #[inline]
     #[must_use]
-    pub fn rotate_towards(&self, rhs: Self, max_angle: f64) -> Self {
+    pub fn rotate_towards(self, rhs: Self, max_angle: f64) -> Self {
         let a = self.angle_to(rhs);
         let abs_a = math::abs(a);
         // When `max_angle < 0`, rotate no further than `PI` radians away
         let angle = max_angle.clamp(abs_a - core::f64::consts::PI, abs_a) * math::signum(a);
-        Self::from_angle(angle).rotate(*self)
+        Self::from_angle(angle).rotate(self)
     }
 
     /// Casts all elements of `self` to `f32`.
     #[inline]
     #[must_use]
-    pub fn as_vec2(&self) -> crate::Vec2 {
+    pub fn as_vec2(self) -> crate::Vec2 {
         crate::Vec2::new(self.x as f32, self.y as f32)
     }
 
     /// Casts all elements of `self` to `i8`.
+    #[cfg(feature = "i8")]
     #[inline]
     #[must_use]
-    pub fn as_i8vec2(&self) -> crate::I8Vec2 {
+    pub fn as_i8vec2(self) -> crate::I8Vec2 {
         crate::I8Vec2::new(self.x as i8, self.y as i8)
     }
 
     /// Casts all elements of `self` to `u8`.
+    #[cfg(feature = "u8")]
     #[inline]
     #[must_use]
-    pub fn as_u8vec2(&self) -> crate::U8Vec2 {
+    pub fn as_u8vec2(self) -> crate::U8Vec2 {
         crate::U8Vec2::new(self.x as u8, self.y as u8)
     }
 
     /// Casts all elements of `self` to `i16`.
+    #[cfg(feature = "i16")]
     #[inline]
     #[must_use]
-    pub fn as_i16vec2(&self) -> crate::I16Vec2 {
+    pub fn as_i16vec2(self) -> crate::I16Vec2 {
         crate::I16Vec2::new(self.x as i16, self.y as i16)
     }
 
     /// Casts all elements of `self` to `u16`.
+    #[cfg(feature = "u16")]
     #[inline]
     #[must_use]
-    pub fn as_u16vec2(&self) -> crate::U16Vec2 {
+    pub fn as_u16vec2(self) -> crate::U16Vec2 {
         crate::U16Vec2::new(self.x as u16, self.y as u16)
     }
 
     /// Casts all elements of `self` to `i32`.
+    #[cfg(feature = "i32")]
     #[inline]
     #[must_use]
-    pub fn as_ivec2(&self) -> crate::IVec2 {
+    pub fn as_ivec2(self) -> crate::IVec2 {
         crate::IVec2::new(self.x as i32, self.y as i32)
     }
 
     /// Casts all elements of `self` to `u32`.
+    #[cfg(feature = "u32")]
     #[inline]
     #[must_use]
-    pub fn as_uvec2(&self) -> crate::UVec2 {
+    pub fn as_uvec2(self) -> crate::UVec2 {
         crate::UVec2::new(self.x as u32, self.y as u32)
     }
 
     /// Casts all elements of `self` to `i64`.
+    #[cfg(feature = "i64")]
     #[inline]
     #[must_use]
-    pub fn as_i64vec2(&self) -> crate::I64Vec2 {
+    pub fn as_i64vec2(self) -> crate::I64Vec2 {
         crate::I64Vec2::new(self.x as i64, self.y as i64)
     }
 
     /// Casts all elements of `self` to `u64`.
+    #[cfg(feature = "u64")]
     #[inline]
     #[must_use]
-    pub fn as_u64vec2(&self) -> crate::U64Vec2 {
+    pub fn as_u64vec2(self) -> crate::U64Vec2 {
         crate::U64Vec2::new(self.x as u64, self.y as u64)
     }
 
-    /// Casts all elements of `self` to `usize`.
+    /// Casts all elements of `self` to `isize`.
+    #[cfg(feature = "isize")]
     #[inline]
     #[must_use]
-    pub fn as_usizevec2(&self) -> crate::USizeVec2 {
+    pub fn as_isizevec2(self) -> crate::ISizeVec2 {
+        crate::ISizeVec2::new(self.x as isize, self.y as isize)
+    }
+
+    /// Casts all elements of `self` to `usize`.
+    #[cfg(feature = "usize")]
+    #[inline]
+    #[must_use]
+    pub fn as_usizevec2(self) -> crate::USizeVec2 {
         crate::USizeVec2::new(self.x as usize, self.y as usize)
     }
 }
@@ -1762,7 +1858,6 @@ impl Rem<DVec2> for &f64 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsRef<[f64; 2]> for DVec2 {
     #[inline]
     fn as_ref(&self) -> &[f64; 2] {
@@ -1770,7 +1865,6 @@ impl AsRef<[f64; 2]> for DVec2 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsMut<[f64; 2]> for DVec2 {
     #[inline]
     fn as_mut(&mut self) -> &mut [f64; 2] {
@@ -1914,6 +2008,7 @@ impl From<Vec2> for DVec2 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl From<IVec2> for DVec2 {
     #[inline]
     fn from(v: IVec2) -> Self {
@@ -1921,6 +2016,7 @@ impl From<IVec2> for DVec2 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl From<UVec2> for DVec2 {
     #[inline]
     fn from(v: UVec2) -> Self {

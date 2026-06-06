@@ -15,12 +15,13 @@ license {
 
 rust_library {
     name: "libspin",
+    defaults: ["rust_baremetal_nostd_defaults"],
     host_supported: true,
     crate_name: "spin",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.10.0",
+    cargo_pkg_version: "0.12.0",
     crate_root: "src/lib.rs",
-    edition: "2015",
+    edition: "2021",
     features: [
         "mutex",
         "once",
@@ -32,8 +33,17 @@ rust_library {
         "//apex_available:anyapex",
     ],
     product_available: true,
+    recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
+    no_std: {
+        features: [
+            "mutex",
+            "once",
+            "spin_mutex",
+        ],
+        enabled: true,
+    },
 }
 
 rust_test {
@@ -41,14 +51,14 @@ rust_test {
     host_supported: true,
     crate_name: "spin",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.10.0",
+    cargo_pkg_version: "0.12.0",
     crate_root: "src/lib.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2015",
+    edition: "2021",
     features: [
         "mutex",
         "once",
@@ -56,34 +66,6 @@ rust_test {
         "std",
     ],
     rustlibs: ["libcriterion"],
-}
-
-rust_library_rlib {
-    name: "libspin_nostd",
-    defaults: ["rust_baremetal_defaults"],
-    crate_name: "spin",
-    cargo_env_compat: true,
-    cargo_pkg_version: "0.10.0",
-    crate_root: "src/lib.rs",
-    edition: "2015",
-    features: [
-        "mutex",
-        "once",
-        "spin_mutex",
-    ],
-    apex_available: [
-        "//apex_available:platform",
-        "//apex_available:anyapex",
-    ],
-    prefer_rlib: true,
-    no_stdlibs: true,
-    stdlibs: [
-        "libcompiler_builtins.rust_sysroot",
-        "libcore.rust_sysroot",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
 }
 
 dirgroup {

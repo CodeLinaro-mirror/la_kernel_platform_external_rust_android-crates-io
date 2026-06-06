@@ -5,6 +5,147 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog], and this project adheres to
 [Semantic Versioning].
 
+## [0.33.0]
+
+### Breaking changes
+
+* All types apart from `f32` and `bool` types are now optional but enabled by
+  default. Unused types can be disabled to improve compile times.
+
+* Added `#[must_use]` attribute to `as_dmat2`, `as_dmat3` and `as_dmat4` vector
+  methods.
+
+## [0.32.1] - 2026-03-06
+
+### Fixed
+
+* Fixed the implementation of dividing a scalar value by a matrix. This was
+  actually dividing the matrix by the scalar value, with this fix 
+  `1.0/m == m.recip()` is now true.
+
+### Added
+
+* Added matrix `recip()` method which returns a new matrix containing the
+  reciprocal of each element of the source matrix.
+
+## [0.32.0] - 2026-02-11
+
+### Breaking changes
+
+* Updated the optional `rand` dependency to `0.10`.
+
+## [0.31.1] - 2026-02-10
+
+### Added
+
+* Added `isize` vector types `ISizeVec2`, `ISizeVec3` and `ISizeVec4`.
+
+* Added `wasm64-unknown-unknown` support. The `wasm64-unknown-unknown` target
+ uses the same `simd128` instructions as `wasm32`. Note that
+ `wasm64-unknown-unknown` requires a `nightly` toolchain.
+
+### Changed
+
+* The `USES_WASM32_SIMD` constant on vector types has been renamed to
+ `USES_WASM_SIMD`, `USES_WASM32_SIMD` has been deprecated.
+
+## [0.31.0] - 2026-01-21
+
+### Breaking changes
+
+* The signature of `Quat::from_affine3(&Affine3A)` was changed to 
+  `Quat::from_affine3(&Affine3)` with the addition of the `Affine3` type.
+
+* Removed deprecated `Vec2` and `DVec2` `angle_between` methods.
+
+* Consistently use `&self` for matrix and affine type methods and `self`
+  for vector, quat and mask types.
+
+### Added
+
+* Added `Affine3` type.
+
+* Added `diagonal` method to matrix types which returns a vector containing the
+  diagonal of the matrix.
+
+* Added `mul_diagonal_scale` methods to matrix types which multiply the matrix
+  by a scale vector without needing to multiply by a scale matrix.
+
+* Added `mul_transpose_vecn` methods to matrix types which multiply the vector
+  by the transpose of the matrix without needing to transpose it first. They can
+  be slightly more efficient for SIMD backed types.
+
+* Added `try_inverse` method to matrix types which returns an option containing
+  the inverted matrix or `None` if the matrix was not invertible.
+
+* Added `inverse_or_zero` method to matrix types which returns the inverted
+  matrix or a zero matrix if the matrix was not invertible.
+
+* Added `step` and `saturate` methods to the `FloatExt` trait.
+
+* Added `step`, `saturate`, `sqrt`, `sin`, `cos` and `sin_cos` methods to float
+  vector types.
+
+* Added `from_rotation_axes` method to quaternion types. This method was
+  previously internal only.
+
+## [0.30.10] - 2026-01-07
+
+### Added
+
+* Added float vector `exp2`, `ln` and `log2` methods.
+
+* Added convenience methods for working with homogeneous coordinates, including
+  3D vector `from_homogeneous` and `to_homogeneous` and 4D vector `project`.
+
+### Fixed
+
+* Fixed `rand` `UniformSampler` `new_inclusive` methods so they're actually
+  inclusive.
+
+## [0.30.9] - 2025-10-28
+
+### Added
+
+* Added 3D vector `rotate_x`, `rotate_y`, `rotate_z` and `rotate_axis` methods.
+
+* Added `arbitrary` feature, providing `arbitrary` trait implementations for
+  `glam` types.
+
+* Added `zerocopy` feature, providing `zerocopy` trait implementations for
+  `glam` types.
+
+### Changed
+
+* Made the threshold used in `DQuat::is_near_identity()` more precise,
+  previously it used the same threshold as `Quat::is_near_identity`.
+
+## [0.30.8] - 2025-09-25
+
+### Changed
+
+* Updates from the rust-gpu project, primarily removing the requirement to use
+  `repr(simd)` on `spirv`.
+
+## [0.30.7] - 2025-09-20
+
+### Changed
+
+* Reverted change to use `self` in vectors and `&self` in vectors and matrices
+  as this was a breaking change for some code.
+
+## [0.30.6] - 2025-09-18
+
+### Added
+
+* Added `encase` feature, providing `encase` trait implementations for `glam`
+  types.
+
+### Changed
+
+* Consistently use `self` for vector and quat methods and `&self` for matrix and
+  affine methods.
+
 ## [0.30.5] - 2025-07-26
 
 ### Added
@@ -1266,7 +1407,17 @@ The format is based on [Keep a Changelog], and this project adheres to
 
 [Keep a Changelog]: https://keepachangelog.com/
 [Semantic Versioning]: https://semver.org/spec/v2.0.0.html
-[Unreleased]: https://github.com/bitshifter/glam-rs/compare/0.30.5...HEAD
+[Unreleased]: https://github.com/bitshifter/glam-rs/compare/0.33.0...HEAD
+[0.33.0]: https://github.com/bitshifter/glam-rs/compare/0.32.1...0.33.0
+[0.32.1]: https://github.com/bitshifter/glam-rs/compare/0.32.0...0.32.1
+[0.32.0]: https://github.com/bitshifter/glam-rs/compare/0.31.1...0.32.0
+[0.31.1]: https://github.com/bitshifter/glam-rs/compare/0.31.0...0.31.1
+[0.31.0]: https://github.com/bitshifter/glam-rs/compare/0.30.10...0.31.0
+[0.30.10]: https://github.com/bitshifter/glam-rs/compare/0.30.9...0.30.10
+[0.30.9]: https://github.com/bitshifter/glam-rs/compare/0.30.8...0.30.9
+[0.30.8]: https://github.com/bitshifter/glam-rs/compare/0.30.7...0.30.8
+[0.30.7]: https://github.com/bitshifter/glam-rs/compare/0.30.6...0.30.7
+[0.30.6]: https://github.com/bitshifter/glam-rs/compare/0.30.5...0.30.6
 [0.30.5]: https://github.com/bitshifter/glam-rs/compare/0.30.4...0.30.5
 [0.30.4]: https://github.com/bitshifter/glam-rs/compare/0.30.3...0.30.4
 [0.30.3]: https://github.com/bitshifter/glam-rs/compare/0.30.2...0.30.3

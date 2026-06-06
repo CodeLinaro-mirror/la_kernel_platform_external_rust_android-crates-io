@@ -1,9 +1,4 @@
 {
-  "apex_available": [
-    "//apex_available:platform",
-    "com.android.bt",
-    "com.sdv.*"
-  ],
   "features": [
     "fs",
     "io-util",

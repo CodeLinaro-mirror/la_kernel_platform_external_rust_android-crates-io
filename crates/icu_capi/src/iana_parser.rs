@@ -4,14 +4,13 @@
 
 #[diplomat::bridge]
 #[diplomat::abi_rename = "icu4x_{0}_mv1"]
-#[diplomat::attr(auto, namespace = "icu4x")]
 pub mod ffi {
     use alloc::boxed::Box;
     use diplomat_runtime::DiplomatStr;
 
-    use crate::timezone::ffi::TimeZone;
+    use crate::unstable::timezone::ffi::TimeZone;
     #[cfg(feature = "buffer_provider")]
-    use crate::{errors::ffi::DataError, provider::ffi::DataProvider};
+    use crate::unstable::{errors::ffi::DataError, provider::ffi::DataProvider};
 
     /// A mapper between IANA time zone identifiers and BCP-47 time zone identifiers.
     ///
@@ -19,7 +18,6 @@ pub mod ffi {
     /// It also supports normalizing and canonicalizing the IANA strings.
     #[diplomat::opaque]
     #[diplomat::rust_link(icu::time::zone::iana::IanaParser, Struct)]
-    #[diplomat::rust_link(icu::time::zone::iana::IanaParser::as_borrowed, FnInStruct, hidden)]
     #[diplomat::rust_link(icu::time::zone::iana::IanaParserBorrowed, Struct, hidden)]
     #[diplomat::rust_link(icu::time::zone::iana::IanaParserBorrowed::new, FnInStruct, hidden)]
     pub struct IanaParser(pub icu_time::zone::iana::IanaParser);
@@ -61,7 +59,7 @@ pub mod ffi {
         }
     }
 
-    #[diplomat::opaque]
+    #[diplomat::opaque_mut]
     #[diplomat::rust_link(icu::time::zone::iana::TimeZoneIter, Struct)]
     pub struct TimeZoneIterator<'a>(icu_time::zone::iana::TimeZoneIter<'a>);
 
@@ -79,11 +77,6 @@ pub mod ffi {
     /// It also supports normalizing and canonicalizing the IANA strings.
     #[diplomat::opaque]
     #[diplomat::rust_link(icu::time::zone::iana::IanaParserExtended, Struct)]
-    #[diplomat::rust_link(
-        icu::time::zone::iana::IanaParserExtended::as_borrowed,
-        FnInStruct,
-        hidden
-    )]
     #[diplomat::rust_link(icu::time::zone::iana::IanaParserExtendedBorrowed, Struct, hidden)]
     #[diplomat::rust_link(
         icu::time::zone::iana::IanaParserExtendedBorrowed::new,
@@ -131,9 +124,14 @@ pub mod ffi {
             hidden
         )]
         pub fn parse<'a>(&'a self, value: &DiplomatStr) -> TimeZoneAndCanonicalAndNormalized<'a> {
-            let (time_zone_id, canonical, normalized) = self.0.as_borrowed().parse_from_utf8(value);
+            let icu_time::zone::iana::TimeZoneAndCanonicalAndNormalized {
+                time_zone,
+                canonical,
+                normalized,
+                ..
+            } = self.0.as_borrowed().parse_from_utf8(value);
             TimeZoneAndCanonicalAndNormalized {
-                time_zone: Box::new(TimeZone(time_zone_id)),
+                time_zone: Box::new(TimeZone(time_zone)),
                 canonical: canonical.into(),
                 normalized: normalized.into(),
             }
@@ -156,12 +154,13 @@ pub mod ffi {
     }
 
     #[diplomat::out]
+    #[diplomat::rust_link(icu::time::zone::iana::TimeZoneAndCanonical, Struct)]
     pub struct TimeZoneAndCanonical<'a> {
         time_zone: Box<TimeZone>,
         canonical: DiplomatUtf8StrSlice<'a>,
     }
 
-    #[diplomat::opaque]
+    #[diplomat::opaque_mut]
     #[diplomat::rust_link(icu::time::zone::iana::TimeZoneAndCanonicalIter, Struct)]
     pub struct TimeZoneAndCanonicalIterator<'a>(icu_time::zone::iana::TimeZoneAndCanonicalIter<'a>);
 
@@ -169,22 +168,27 @@ pub mod ffi {
         #[diplomat::attr(auto, iterator)]
         #[diplomat::rust_link(icu::time::zone::iana::TimeZoneAndCanonicalIter::next, FnInStruct)]
         pub fn next(&mut self) -> Option<TimeZoneAndCanonical<'a>> {
-            let (time_zone_id, canonical) = self.0.next()?;
+            let icu_time::zone::iana::TimeZoneAndCanonical {
+                time_zone,
+                canonical,
+                ..
+            } = self.0.next()?;
             Some(TimeZoneAndCanonical {
-                time_zone: Box::new(TimeZone(time_zone_id)),
+                time_zone: Box::new(TimeZone(time_zone)),
                 canonical: canonical.into(),
             })
         }
     }
 
     #[diplomat::out]
+    #[diplomat::rust_link(icu::time::zone::iana::TimeZoneAndCanonicalAndNormalized, Struct)]
     pub struct TimeZoneAndCanonicalAndNormalized<'a> {
         time_zone: Box<TimeZone>,
         canonical: DiplomatUtf8StrSlice<'a>,
         normalized: DiplomatUtf8StrSlice<'a>,
     }
 
-    #[diplomat::opaque]
+    #[diplomat::opaque_mut]
     #[diplomat::rust_link(icu::time::zone::iana::TimeZoneAndCanonicalAndNormalizedIter, Struct)]
     pub struct TimeZoneAndCanonicalAndNormalizedIterator<'a>(
         icu_time::zone::iana::TimeZoneAndCanonicalAndNormalizedIter<'a>,
@@ -197,9 +201,14 @@ pub mod ffi {
             FnInStruct
         )]
         pub fn next(&mut self) -> Option<TimeZoneAndCanonicalAndNormalized<'a>> {
-            let (time_zone_id, canonical, normalized) = self.0.next()?;
+            let icu_time::zone::iana::TimeZoneAndCanonicalAndNormalized {
+                time_zone,
+                canonical,
+                normalized,
+                ..
+            } = self.0.next()?;
             Some(TimeZoneAndCanonicalAndNormalized {
-                time_zone: Box::new(TimeZone(time_zone_id)),
+                time_zone: Box::new(TimeZone(time_zone)),
                 canonical: canonical.into(),
                 normalized: normalized.into(),
             })

@@ -10,9 +10,9 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
-edition = "2021"
+edition = "2024"
 name = "ipp"
-version = "5.3.1"
+version = "5.4.0"
 authors = ["Dmitry Pankratov <dmitry@pankratov.net>"]
 build = false
 autolib = false
@@ -32,6 +32,14 @@ keywords = [
 ]
 license = "MIT/Apache-2.0"
 repository = "https://github.com/ancwrd1/ipp.rs"
+resolver = "2"
+
+[package.metadata.docs.rs]
+features = [
+    "async-client-tls",
+    "client-tls",
+    "serde",
+]
 
 [features]
 async = [
@@ -46,7 +54,8 @@ async-client = [
 ]
 async-client-rustls = [
     "async-client",
-    "reqwest/rustls-tls-native-roots",
+    "reqwest/rustls",
+    "reqwest/rustls-native-certs",
 ]
 async-client-tls = [
     "async-client",
@@ -68,7 +77,7 @@ client-tls = [
     "ureq/native-tls",
     "once_cell",
 ]
-default = ["async-client-tls"]
+default = ["async-client-rustls"]
 serde = [
     "dep:serde",
     "bytes/serde",
@@ -115,7 +124,7 @@ version = "1"
 optional = true
 
 [dependencies.reqwest]
-version = "0.12"
+version = "0.13"
 features = ["stream"]
 optional = true
 default-features = false

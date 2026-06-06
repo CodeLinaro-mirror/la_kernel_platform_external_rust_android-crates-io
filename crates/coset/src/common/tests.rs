@@ -20,16 +20,31 @@ use alloc::{borrow::ToOwned, format, vec};
 use core::cmp::Ordering;
 
 #[test]
-fn test_error_convert() {
+fn test_ser_error_convert() {
     let e = CoseError::from(crate::cbor::ser::Error::<String>::Value(
         "error message lost".to_owned(),
     ));
     match e {
         CoseError::EncodeFailed => {
-            assert!(format!("{:?}", e).contains("encode CBOR failure"));
-            assert!(format!("{}", e).contains("encode CBOR failure"));
+            assert!(format!("{e:?}").contains("encode CBOR failure"));
+            assert!(format!("{e}").contains("encode CBOR failure"));
         }
         _ => panic!("unexpected error enum after conversion"),
+    }
+}
+
+#[test]
+fn test_de_error_convert() {
+    // Instances of `cbor::de::Error` get embedded into the `DecodeFailed` variant.
+    let tests = [
+        || cbor::de::Error::RecursionLimitExceeded,
+        || cbor::de::Error::Semantic(None, "err".to_owned()),
+        || cbor::de::Error::Syntax(42),
+    ];
+    for err_gen in tests {
+        let got = CoseError::from(err_gen());
+        let want = CoseError::DecodeFailed(err_gen());
+        assert_eq!(format!("{got:?}"), format!("{want}"));
     }
 }
 
@@ -43,7 +58,7 @@ fn test_label_encode() {
 
     for (i, (label, label_data)) in tests.iter().enumerate() {
         let got = label.clone().to_vec().unwrap();
-        assert_eq!(*label_data, hex::encode(&got), "case {}", i);
+        assert_eq!(*label_data, hex::encode(&got), "case {i}");
 
         let got = Label::from_slice(&got).unwrap();
         assert_eq!(*label, got);
@@ -82,25 +97,21 @@ fn test_label_sort() {
         let reverse_cmp = right.cmp(&left);
         let equal_cmp = left.cmp(&left);
 
-        assert_eq!(value_cmp, Ordering::Less, "{:?} < {:?}", left, right);
+        assert_eq!(value_cmp, Ordering::Less, "{left:?} < {right:?}");
         assert_eq!(
             value_partial_cmp,
             Some(Ordering::Less),
-            "{:?} < {:?}",
-            left,
-            right
+            "{left:?} < {right:?}",
         );
         assert_eq!(
             data_cmp,
             Ordering::Less,
-            "{:?}={} < {:?}={}",
-            left,
+            "{left:?}={} < {right:?}={}",
             hex::encode(&left_data),
-            right,
             hex::encode(&right_data)
         );
-        assert_eq!(reverse_cmp, Ordering::Greater, "{:?} > {:?}", right, left);
-        assert_eq!(equal_cmp, Ordering::Equal, "{:?} = {:?}", left, left);
+        assert_eq!(reverse_cmp, Ordering::Greater, "{right:?} > {left:?}");
+        assert_eq!(equal_cmp, Ordering::Equal, "{left:?} = {left:?}");
     }
 }
 
@@ -164,8 +175,8 @@ fn test_label_canonical_sort() {
                 hex::encode(&right_data)
             );
         }
-        assert_eq!(reverse_cmp, Ordering::Greater, "{:?} > {:?}", right, left);
-        assert_eq!(equal_cmp, Ordering::Equal, "{:?} = {:?}", left, left);
+        assert_eq!(reverse_cmp, Ordering::Greater, "{right:?} > {left:?}");
+        assert_eq!(equal_cmp, Ordering::Equal, "{left:?} = {left:?}");
     }
 }
 
@@ -187,6 +198,7 @@ fn test_label_decode_fail() {
 #[test]
 fn test_registered_label_encode() {
     let tests = [
+        (RegisteredLabel::from(iana::Algorithm::A192GCM), "02"),
         (RegisteredLabel::Assigned(iana::Algorithm::A192GCM), "02"),
         (RegisteredLabel::Assigned(iana::Algorithm::EdDSA), "27"),
         (RegisteredLabel::Text("abc".to_owned()), "63616263"),
@@ -194,7 +206,7 @@ fn test_registered_label_encode() {
 
     for (i, (label, label_data)) in tests.iter().enumerate() {
         let got = label.clone().to_vec().unwrap();
-        assert_eq!(*label_data, hex::encode(&got), "case {}", i);
+        assert_eq!(*label_data, hex::encode(&got), "case {i}");
 
         let got = RegisteredLabel::from_slice(&got).unwrap();
         assert_eq!(*label, got);
@@ -228,25 +240,21 @@ fn test_registered_label_sort() {
         let reverse_cmp = right.cmp(&left);
         let equal_cmp = left.cmp(&left);
 
-        assert_eq!(value_cmp, Ordering::Less, "{:?} < {:?}", left, right);
+        assert_eq!(value_cmp, Ordering::Less, "{left:?} < {right:?}");
         assert_eq!(
             value_partial_cmp,
             Some(Ordering::Less),
-            "{:?} < {:?}",
-            left,
-            right
+            "{left:?} < {right:?}",
         );
         assert_eq!(
             data_cmp,
             Ordering::Less,
-            "{:?}={} < {:?}={}",
-            left,
+            "{left:?}={} < {right:?}={}",
             hex::encode(&left_data),
-            right,
             hex::encode(&right_data)
         );
-        assert_eq!(reverse_cmp, Ordering::Greater, "{:?} > {:?}", right, left);
-        assert_eq!(equal_cmp, Ordering::Equal, "{:?} = {:?}", left, left);
+        assert_eq!(reverse_cmp, Ordering::Greater, "{right:?} > {left:?}");
+        assert_eq!(equal_cmp, Ordering::Equal, "{left:?} = {left:?}");
     }
 }
 
@@ -298,7 +306,7 @@ fn test_registered_label_with_private_encode() {
 
     for (i, (label, label_data)) in tests.iter().enumerate() {
         let got = label.clone().to_vec().unwrap();
-        assert_eq!(*label_data, hex::encode(&got), "case {}", i);
+        assert_eq!(*label_data, hex::encode(&got), "case {i}");
 
         let got = RegisteredLabelWithPrivate::from_slice(&got).unwrap();
         assert_eq!(*label, got);
@@ -338,25 +346,21 @@ fn test_registered_label_with_private_sort() {
         let reverse_cmp = right.cmp(&left);
         let equal_cmp = left.cmp(&left);
 
-        assert_eq!(value_cmp, Ordering::Less, "{:?} < {:?}", left, right);
+        assert_eq!(value_cmp, Ordering::Less, "{left:?} < {right:?}");
         assert_eq!(
             value_partial_cmp,
             Some(Ordering::Less),
-            "{:?} < {:?}",
-            left,
-            right
+            "{left:?} < {right:?}",
         );
         assert_eq!(
             data_cmp,
             Ordering::Less,
-            "{:?}={} < {:?}={}",
-            left,
+            "{left:?}={} < {right:?}={}",
             hex::encode(&left_data),
-            right,
             hex::encode(&right_data)
         );
-        assert_eq!(reverse_cmp, Ordering::Greater, "{:?} > {:?}", right, left);
-        assert_eq!(equal_cmp, Ordering::Equal, "{:?} = {:?}", left, left);
+        assert_eq!(reverse_cmp, Ordering::Greater, "{right:?} > {left:?}");
+        assert_eq!(equal_cmp, Ordering::Equal, "{left:?} = {left:?}");
     }
 }
 

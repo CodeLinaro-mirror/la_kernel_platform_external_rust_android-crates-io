@@ -1,3 +1,29 @@
+# 1.9.1
+
+* One more SeqCst :-| (#204).
+
+# 1.9.0
+
+* Promote certain orderings to SeqCst. Original proofs based on wrong reading of
+  standard :-(. Expect some performance degradation (#198, #200).
+
+# 1.8.2
+
+* Proper gate of `Pin` (since 1.39 - we are not using only `Pin`, but also
+  `Pin::into_inner`, #197).
+
+# 1.8.1
+
+* Some more careful orderings (#195).
+
+# 1.8.0
+
+* Support for Pin (#185, #183).
+* Fix (hopefully) crash on ARM (#164).
+* Fix Miri check (#186, #156).
+* Fix support for Rust 1.31.0.
+* Some minor clippy lints.
+
 # 1.7.1
 
 * Fix docs build (mutually exclusive features, #112).

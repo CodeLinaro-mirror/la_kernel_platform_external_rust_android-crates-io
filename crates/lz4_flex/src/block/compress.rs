@@ -20,8 +20,8 @@ use alloc::vec;
 #[allow(unused_imports)]
 use alloc::vec::Vec;
 
-use super::hashtable::HashTable4K;
-use super::hashtable::HashTable4KU16;
+pub(crate) use super::hashtable::HashTable4K;
+pub(crate) use super::hashtable::HashTable4KU16;
 use super::{CompressError, WINDOW_SIZE};
 
 /// Increase step size after 1<<INCREASE_STEPSIZE_BITSHIFT non matches
@@ -221,8 +221,7 @@ fn count_same_bytes(input: &[u8], cur: &mut usize, source: &[u8], candidate: usi
 /// to produce a total length. When the byte value is 255, another byte must read and added, and so
 /// on. There can be any number of bytes of value "255" following token
 #[inline]
-#[cfg(feature = "safe-encode")]
-fn write_integer(output: &mut impl Sink, mut n: usize) {
+pub(super) fn write_integer(output: &mut impl Sink, mut n: usize) {
     // Note: Since `n` is usually < 0xFF and writing multiple bytes to the output
     // requires 2 branches of bound check (due to the possibility of add overflows)
     // the simple byte at a time implementation below is faster in most cases.
@@ -231,36 +230,6 @@ fn write_integer(output: &mut impl Sink, mut n: usize) {
         push_byte(output, 0xFF);
     }
     push_byte(output, n as u8);
-}
-
-/// Write an integer to the output.
-///
-/// Each additional byte then represent a value from 0 to 255, which is added to the previous value
-/// to produce a total length. When the byte value is 255, another byte must read and added, and so
-/// on. There can be any number of bytes of value "255" following token
-#[inline]
-#[cfg(not(feature = "safe-encode"))]
-fn write_integer(output: &mut impl Sink, mut n: usize) {
-    // Write the 0xFF bytes as long as the integer is higher than said value.
-    if n >= 4 * 0xFF {
-        // In this unlikelly branch we use a fill instead of a loop,
-        // otherwise rustc may output a large unrolled/vectorized loop.
-        let bulk = n / (4 * 0xFF);
-        n %= 4 * 0xFF;
-        unsafe {
-            core::ptr::write_bytes(output.pos_mut_ptr(), 0xFF, 4 * bulk);
-            output.set_pos(output.pos() + 4 * bulk);
-        }
-    }
-
-    // Handle last 1 to 4 bytes
-    push_u32(output, 0xFFFFFFFF);
-    // Updating output len for the remainder
-    unsafe {
-        output.set_pos(output.pos() - 4 + 1 + n / 255);
-        // Write the remaining byte.
-        *output.pos_mut_ptr().sub(1) = (n % 255) as u8;
-    }
 }
 
 /// Handle the last bytes from the input as literals
@@ -362,7 +331,7 @@ pub(crate) fn compress_internal<T: HashTable, const USE_DICT: bool, S: Sink>(
         assert!(input_stream_offset
             .checked_add(input.len())
             .and_then(|i| i.checked_add(ext_dict.len()))
-            .map_or(false, |i| i <= isize::MAX as usize));
+            .is_some_and(|i| i <= isize::MAX as usize));
     } else {
         assert!(ext_dict.is_empty());
     }
@@ -549,15 +518,6 @@ fn push_u16(output: &mut impl Sink, el: u16) {
     }
 }
 
-#[inline]
-#[cfg(not(feature = "safe-encode"))]
-fn push_u32(output: &mut impl Sink, el: u32) {
-    unsafe {
-        core::ptr::copy_nonoverlapping(el.to_le_bytes().as_ptr(), output.pos_mut_ptr(), 4);
-        output.set_pos(output.pos() + 4);
-    }
-}
-
 #[inline(always)] // (always) necessary otherwise compiler fails to inline it
 #[cfg(feature = "safe-encode")]
 fn copy_literals_wild(output: &mut impl Sink, input: &[u8], input_start: usize, len: usize) {
@@ -596,6 +556,10 @@ pub(crate) fn compress_into_sink_with_dict<const USE_DICT: bool>(
     output: &mut impl Sink,
     mut dict_data: &[u8],
 ) -> Result<usize, CompressError> {
+    if USE_DICT && dict_data.len() < MINMATCH {
+        return compress_into_sink_without_dict(input, output);
+    }
+
     if dict_data.len() + input.len() < u16::MAX as usize {
         let mut dict = HashTable4KU16::new();
         init_dict(&mut dict, &mut dict_data);
@@ -605,6 +569,17 @@ pub(crate) fn compress_into_sink_with_dict<const USE_DICT: bool>(
         init_dict(&mut dict, &mut dict_data);
         compress_internal::<_, USE_DICT, _>(input, 0, output, &mut dict, dict_data, dict_data.len())
     }
+}
+
+/// Slow fallback for when the dictionary is too small to be useful. This avoids the overhead of
+/// inlining.
+#[cold]
+#[inline(never)]
+fn compress_into_sink_without_dict(
+    input: &[u8],
+    output: &mut impl Sink,
+) -> Result<usize, CompressError> {
+    compress_into_sink_with_dict::<false>(input, output, b"")
 }
 
 #[inline]
@@ -626,7 +601,7 @@ fn init_dict<T: HashTable>(dict: &mut T, dict_data: &mut &[u8]) {
 /// Can be used to preallocate capacity on the output vector
 #[inline]
 pub const fn get_maximum_output_size(input_len: usize) -> usize {
-    16 + 4 + (input_len * 110 / 100)
+    16 + 4 + (input_len as u64 * 110 / 100) as usize
 }
 
 /// Compress all bytes of `input` into `output`.
@@ -659,12 +634,12 @@ pub fn compress_into_with_dict(
 fn compress_into_vec_with_dict<const USE_DICT: bool>(
     input: &[u8],
     prepend_size: bool,
-    mut dict_data: &[u8],
+    dict_data: &[u8],
 ) -> Vec<u8> {
     let prepend_size_num_bytes = if prepend_size { 4 } else { 0 };
     let max_compressed_size = get_maximum_output_size(input.len()) + prepend_size_num_bytes;
-    if dict_data.len() <= 3 {
-        dict_data = b"";
+    if USE_DICT && dict_data.len() < MINMATCH {
+        return compress_into_vec_without_dict(input, prepend_size);
     }
     #[cfg(feature = "safe-encode")]
     let mut compressed = {
@@ -707,6 +682,12 @@ fn compress_into_vec_with_dict<const USE_DICT: bool>(
     compressed
 }
 
+#[cold]
+#[inline(never)]
+fn compress_into_vec_without_dict(input: &[u8], prepend_size: bool) -> Vec<u8> {
+    compress_into_vec_with_dict::<false>(input, prepend_size, b"")
+}
+
 /// Compress all bytes of `input` into `output`. The uncompressed size will be prepended as a little
 /// endian u32. Can be used in conjunction with `decompress_size_prepended`
 #[inline]
@@ -731,6 +712,78 @@ pub fn compress_with_dict(input: &[u8], ext_dict: &[u8]) -> Vec<u8> {
 #[inline]
 pub fn compress_prepend_size_with_dict(input: &[u8], ext_dict: &[u8]) -> Vec<u8> {
     compress_into_vec_with_dict::<true>(input, true, ext_dict)
+}
+
+/// A reusable compression table that avoids re-allocating the internal hash table on every call.
+///
+/// This is useful when compressing many small inputs in a loop. Create one table and pass it
+/// to [`compress_into_with_table`] repeatedly.
+///
+/// # Example
+/// ```
+/// use lz4_flex::block::{compress_into_with_table, get_maximum_output_size, CompressTable};
+///
+/// let mut table = CompressTable::default();
+/// let input = b"hello world, hello world, hello!";
+/// let mut output = vec![0u8; get_maximum_output_size(input.len())];
+/// let compressed_len = compress_into_with_table(input, &mut output, &mut table).unwrap();
+/// ```
+pub enum CompressTable {
+    /// Table using 16-bit entries, suitable for inputs where `input.len() < u16::MAX`.
+    Small(HashTable4KU16),
+    /// Table using 32-bit entries, suitable for any input size.
+    Large(HashTable4K),
+}
+
+impl Default for CompressTable {
+    fn default() -> Self {
+        CompressTable::Small(HashTable4KU16::new())
+    }
+}
+
+impl CompressTable {
+    /// Create a small table (16-bit entries). More memory efficient, but only usable when the
+    /// total input size is less than 65535 bytes.
+    pub fn small() -> Self {
+        CompressTable::Small(HashTable4KU16::new())
+    }
+
+    /// Create a large table (32-bit entries). Works for any input size.
+    pub fn large() -> Self {
+        CompressTable::Large(HashTable4K::new())
+    }
+}
+
+/// Compress all bytes of `input` into `output`, reusing a [`CompressTable`] to avoid
+/// re-allocating the internal hash table.
+///
+/// `output` should be preallocated with a size of [`get_maximum_output_size`].
+///
+/// Returns the number of bytes written (compressed) into `output`.
+///
+/// **Note:** If the table variant doesn't match the input size (e.g. a `Small` table is used
+/// with input >= 64KB), the table will be transparently upgraded. However, it won't be
+/// downgraded automatically.
+#[inline]
+pub fn compress_into_with_table(
+    input: &[u8],
+    output: &mut [u8],
+    table: &mut CompressTable,
+) -> Result<usize, CompressError> {
+    if input.len() >= u16::MAX as usize && matches!(table, CompressTable::Small(_)) {
+        *table = CompressTable::Large(HashTable4K::new());
+    }
+
+    match table {
+        CompressTable::Small(dict) => {
+            dict.clear();
+            compress_internal::<_, false, _>(input, 0, &mut SliceSink::new(output, 0), dict, b"", 0)
+        }
+        CompressTable::Large(dict) => {
+            dict.clear();
+            compress_internal::<_, false, _>(input, 0, &mut SliceSink::new(output, 0), dict, b"", 0)
+        }
+    }
 }
 
 #[inline]
@@ -884,6 +937,37 @@ mod tests {
         ];
         let dict = &[10, 12, 14];
         let _compressed = compress_with_dict(input, dict);
+    }
+
+    #[test]
+    fn compress_into_with_short_dict_does_not_panic() {
+        let input = [0u8; 13];
+
+        for dict_len in 0..MINMATCH {
+            let dict = vec![0u8; dict_len];
+            let mut output = vec![0u8; get_maximum_output_size(input.len())];
+            let compressed_len = compress_into_with_dict(&input, &mut output, &dict).unwrap();
+
+            let mut uncompressed = vec![0u8; input.len()];
+            let uncompressed_len = crate::block::decompress::decompress_into_with_dict(
+                &output[..compressed_len],
+                &mut uncompressed,
+                &dict,
+            )
+            .unwrap();
+            uncompressed.truncate(uncompressed_len);
+            assert_eq!(uncompressed, input);
+        }
+    }
+
+    #[test]
+    #[cfg(all(miri, not(feature = "safe-encode")))]
+    fn miri_compress_into_with_short_dict_reads_past_dict() {
+        let input = [0u8; 13];
+        let dict = [0u8; 1];
+        let mut output = vec![0u8; get_maximum_output_size(input.len())];
+
+        let _ = compress_into_with_dict(&input, &mut output, &dict);
     }
 
     #[test]

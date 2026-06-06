@@ -18,19 +18,23 @@ rust_library {
     host_supported: true,
     crate_name: "skrifa",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.33.1",
+    cargo_pkg_version: "0.42.1",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
         "autohint_shaping",
         "default",
         "std",
-        "traversal",
     ],
     rustlibs: [
         "libbytemuck",
         "libread_fonts",
     ],
+    target: {
+        windows: {
+            enabled: true,
+        },
+    },
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
@@ -38,10 +42,4 @@ rust_library {
     product_available: true,
     vendor_available: true,
     min_sdk_version: "29",
-    target: {
-        windows: {
-            enabled: true,
-        },
-    },
-
 }

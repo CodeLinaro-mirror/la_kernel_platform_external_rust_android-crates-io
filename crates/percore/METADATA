@@ -1,17 +1,17 @@
 name: "percore"
 description: "Safe per-CPU core mutable state on no_std platforms through exception masking."
 third_party {
-  version: "0.2.1"
+  version: "0.2.4"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
-    month: 8
-    day: 11
+    year: 2026
+    month: 4
+    day: 12
   }
   homepage: "https://crates.io/crates/percore"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/percore/percore-0.2.1.crate"
-    version: "0.2.1"
+    type: "crates.io"
+    value: "percore"
+    version: "0.2.4"
   }
 }

@@ -18,7 +18,7 @@ rust_library {
     host_supported: true,
     crate_name: "memchr",
     cargo_env_compat: true,
-    cargo_pkg_version: "2.7.5",
+    cargo_pkg_version: "2.8.1",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -26,16 +26,23 @@ rust_library {
         "default",
         "std",
     ],
-    apex_available: [
-        "//apex_available:platform",
-        "//apex_available:anyapex",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
     target: {
         windows: {
             enabled: true,
         },
     },
+    apex_available: [
+        "//apex_available:platform",
+        "//apex_available:anyapex",
+    ],
+    product_available: true,
+    recovery_available: true,
+    vendor_available: true,
+    min_sdk_version: "29",
+}
+
+dirgroup {
+    name: "trusty_dirgroup_external_rust_crates_memchr",
+    visibility: ["//trusty/vendor/google/aosp/scripts"],
+    dirs: ["."],
 }

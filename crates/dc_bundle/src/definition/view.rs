@@ -91,6 +91,7 @@ impl NodeStyle {
             hyperlink: None.into(),
             shader_data: None.into(),
             scalable_data: None.into(),
+            animation_override: None.into(),
             ..Default::default()
         }
     }
@@ -317,6 +318,19 @@ impl ViewStyle {
         if self.node_style().meter_data != other.node_style().meter_data {
             delta.node_style_mut().meter_data = other.node_style().meter_data.clone();
         }
+        if self.node_style().horizontal_sizing != other.node_style().horizontal_sizing {
+            delta.node_style_mut().horizontal_sizing = other.node_style().horizontal_sizing;
+        }
+        if self.node_style().vertical_sizing != other.node_style().vertical_sizing {
+            delta.node_style_mut().vertical_sizing = other.node_style().vertical_sizing;
+        }
+        if self.node_style().scalable_data != other.node_style().scalable_data {
+            delta.node_style_mut().scalable_data = other.node_style().scalable_data.clone();
+        }
+        if self.node_style().animation_override != other.node_style().animation_override {
+            delta.node_style_mut().animation_override =
+                other.node_style().animation_override.clone();
+        }
         delta
     }
 }
@@ -335,7 +349,7 @@ impl ViewData {
                 return Some(other.clone());
             }
         }
-        return None;
+        None
     }
 }
 
@@ -354,9 +368,10 @@ impl View {
         static COUNTER: AtomicU16 = AtomicU16::new(0);
         COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn new_rect(
-        id: &String,
-        name: &String,
+        id: &str,
+        name: &str,
         shape: ViewShape,
         style: ViewStyle,
         component_info: Option<ComponentInfo>,
@@ -369,21 +384,19 @@ impl View {
     ) -> View {
         View {
             unique_id: View::next_unique_id() as u32,
-            id: id.clone(),
-            name: name.clone(),
+            id: id.to_owned(),
+            name: name.to_owned(),
             component_info: component_info.into(),
             reactions: reactions.unwrap_or_default(),
             style: Some(style).into(),
             frame_extras: frame_extras.into(),
             scroll_info: Some(scroll_info).into(),
             data: Some(ViewData {
-                view_data_type: Some(View_data_type::Container {
-                    0: Container {
-                        shape: Some(shape).into(),
-                        children: vec![],
-                        ..Default::default()
-                    },
-                }),
+                view_data_type: Some(View_data_type::Container(Container {
+                    shape: Some(shape).into(),
+                    children: vec![],
+                    ..Default::default()
+                })),
                 ..Default::default()
             })
             .into(),
@@ -393,9 +406,10 @@ impl View {
             ..Default::default()
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn new_text(
-        id: &String,
-        name: &String,
+        id: &str,
+        name: &str,
         style: ViewStyle,
         component_info: Option<ComponentInfo>,
         reactions: Option<Vec<Reaction>>,
@@ -407,17 +421,19 @@ impl View {
     ) -> View {
         View {
             unique_id: View::next_unique_id() as u32,
-            id: id.clone(),
-            name: name.clone(),
+            id: id.to_owned(),
+            name: name.to_owned(),
             component_info: component_info.into(),
             reactions: reactions.unwrap_or_default(),
             style: Some(style).into(),
             frame_extras: None.into(),
             scroll_info: Some(ScrollInfo::new_default()).into(),
             data: Some(ViewData {
-                view_data_type: Some(View_data_type::Text {
-                    0: Text { content: text.into(), res_name: text_res_name, ..Default::default() },
-                }),
+                view_data_type: Some(View_data_type::Text(Text {
+                    content: text.into(),
+                    res_name: text_res_name,
+                    ..Default::default()
+                })),
                 ..Default::default()
             })
             .into(),
@@ -427,9 +443,10 @@ impl View {
             ..Default::default()
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn new_styled_text(
-        id: &String,
-        name: &String,
+        id: &str,
+        name: &str,
         style: ViewStyle,
         component_info: Option<ComponentInfo>,
         reactions: Option<Vec<Reaction>>,
@@ -440,21 +457,19 @@ impl View {
     ) -> View {
         View {
             unique_id: View::next_unique_id() as u32,
-            id: id.clone(),
-            name: name.clone(),
+            id: id.to_owned(),
+            name: name.to_owned(),
             style: Some(style).into(),
             component_info: component_info.into(),
             reactions: reactions.unwrap_or_default(),
             frame_extras: None.into(),
             scroll_info: Some(ScrollInfo::new_default()).into(),
             data: Some(ViewData {
-                view_data_type: Some(View_data_type::StyledText {
-                    0: StyledTextRuns {
-                        styled_texts: text,
-                        res_name: text_res_name,
-                        ..Default::default()
-                    },
-                }),
+                view_data_type: Some(View_data_type::StyledText(StyledTextRuns {
+                    styled_texts: text,
+                    res_name: text_res_name,
+                    ..Default::default()
+                })),
                 ..Default::default()
             })
             .into(),
@@ -482,14 +497,14 @@ impl View {
     }
 
     /** This function is now only called by a view that is a COMPONENT. */
-    pub fn find_view_by_id(&self, view_id: &String) -> Option<&View> {
-        if view_id.as_str() == self.id {
-            return Some(&self);
-        } else if let Some(id) = view_id.split(";").last() {
+    pub fn find_view_by_id(&self, view_id: &str) -> Option<&View> {
+        if view_id == self.id {
+            return Some(self);
+        } else if let Some(id) = view_id.split(';').next_back() {
             // If this is a descendent node of an instance, the last section is the node id
             // of the view in the component. Example: I70:17;29:15
-            if self.id == id.to_string() {
-                return Some(&self);
+            if self.id == id {
+                return Some(self);
             }
         }
         if let Some(data) = &self.data.as_ref() {
@@ -497,13 +512,349 @@ impl View {
                 &data.view_data_type
             {
                 for child in children {
-                    let result = child.find_view_by_id(&view_id);
+                    let result = child.find_view_by_id(view_id);
                     if result.is_some() {
                         return result;
                     }
                 }
             }
         }
-        return None;
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::path::stroke_weight;
+    use crate::path::StrokeWeight;
+    use crate::variable::num_or_var::NumOrVarType;
+
+    #[test]
+    fn test_node_style_new_default() {
+        let style = NodeStyle::new_default();
+        assert!(style.font_color.is_some());
+        assert_eq!(style.font_size.unwrap().NumOrVarType, Some(NumOrVarType::Num(18.0)));
+        assert_eq!(style.font_weight.unwrap(), FontWeight::normal());
+        assert_eq!(style.font_style.enum_value().unwrap(), FontStyle::FONT_STYLE_NORMAL);
+    }
+
+    #[test]
+    fn test_view_style_new_default() {
+        let style = ViewStyle::new_default();
+        assert!(style.layout_style.is_some());
+        assert!(style.node_style.is_some());
+    }
+
+    #[test]
+    fn test_view_style_difference() {
+        let mut style1 = ViewStyle::new_default();
+        let mut style2 = ViewStyle::new_default();
+
+        // Test a few properties
+        style2.node_style_mut().opacity = Some(0.5);
+        style2.node_style_mut().letter_spacing = Some(1.2);
+        style2.layout_style_mut().flex_grow = 1.0;
+        style2.node_style_mut().meter_data = Some(Default::default()).into();
+
+        let diff = style1.difference(&style2);
+        assert_eq!(diff.node_style().opacity, Some(0.5));
+        assert_eq!(diff.node_style().letter_spacing, Some(1.2));
+        assert_eq!(diff.layout_style().flex_grow, 1.0);
+        assert_eq!(diff.node_style().meter_data, Some(Default::default()).into());
+
+        // Test no difference
+        style1.node_style_mut().opacity = Some(0.5);
+        style1.node_style_mut().letter_spacing = Some(1.2);
+        style1.layout_style_mut().flex_grow = 1.0;
+        let diff2 = style1.difference(&style2);
+        assert_eq!(diff2.node_style().opacity, None);
+        assert_eq!(diff2.node_style().letter_spacing, None);
+        assert_eq!(diff2.layout_style().flex_grow, 0.0);
+
+        // Test all properties
+        let mut style3 = ViewStyle::new_default();
+        let mut style4 = ViewStyle::new_default();
+        style4.node_style_mut().font_color =
+            Some(Background::new_with_background(background::Background_type::Solid(
+                crate::variable::ColorOrVar::new_color(crate::color::Color::red()),
+            )))
+            .into();
+        style4.node_style_mut().font_size = Some(NumOrVar::from_num(24.0)).into();
+        style4.node_style_mut().font_family = Some("Roboto".to_string());
+        style4.node_style_mut().font_weight = Some(FontWeight::bold()).into();
+        style4.node_style_mut().font_style = FontStyle::FONT_STYLE_ITALIC.into();
+        style4.node_style_mut().text_decoration = TextDecoration::TEXT_DECORATION_UNDERLINE.into();
+        style4.node_style_mut().letter_spacing = Some(2.0);
+        style4.node_style_mut().font_stretch = Some(FontStretch::expanded()).into();
+        style4.node_style_mut().backgrounds.push(Background::new_with_background(
+            background::Background_type::Solid(crate::variable::ColorOrVar::new_color(
+                crate::color::Color::blue(),
+            )),
+        ));
+        style4.node_style_mut().stroke = Some(Stroke {
+            stroke_weight: Some(StrokeWeight {
+                stroke_weight_type: Some(stroke_weight::Stroke_weight_type::Uniform(1.0)),
+                ..Default::default()
+            })
+            .into(),
+            ..Default::default()
+        })
+        .into();
+        style4.layout_style_mut().flex_direction =
+            crate::positioning::FlexDirection::FLEX_DIRECTION_COLUMN.into();
+        style4.layout_style_mut().align_items =
+            crate::positioning::AlignItems::ALIGN_ITEMS_CENTER.into();
+        style4.layout_style_mut().margin = Some(crate::geometry::DimensionRect {
+            start: crate::geometry::DimensionProto::new_points(10.0),
+            ..Default::default()
+        })
+        .into();
+
+        let diff3 = style3.difference(&style4);
+        assert_eq!(diff3.node_style().font_color, style4.node_style().font_color.clone());
+        assert_eq!(diff3.node_style().font_size, style4.node_style().font_size.clone());
+        assert_eq!(diff3.node_style().font_family, style4.node_style().font_family.clone());
+        assert_eq!(diff3.node_style().font_weight, style4.node_style().font_weight.clone());
+        assert_eq!(diff3.node_style().font_style, style4.node_style().font_style);
+        assert_eq!(diff3.node_style().text_decoration, style4.node_style().text_decoration);
+        assert_eq!(diff3.node_style().letter_spacing, style4.node_style().letter_spacing);
+        assert_eq!(diff3.node_style().font_stretch, style4.node_style().font_stretch.clone());
+        assert_eq!(diff3.node_style().backgrounds, style4.node_style().backgrounds.clone());
+        assert_eq!(diff3.node_style().stroke, style4.node_style().stroke.clone());
+        assert_eq!(diff3.layout_style().flex_direction, style4.layout_style().flex_direction);
+        assert_eq!(diff3.layout_style().align_items, style4.layout_style().align_items);
+        assert_eq!(diff3.layout_style().margin, style4.layout_style().margin.clone());
+        assert_eq!(
+            diff3.node_style().animation_override,
+            style4.node_style().animation_override.clone()
+        );
+        assert_eq!(diff3.node_style().horizontal_sizing, style4.node_style().horizontal_sizing);
+
+        // Test no difference with all properties set
+        style3 = style4.clone();
+        let diff4 = style3.difference(&style4);
+        assert_eq!(diff4.node_style().font_color, ViewStyle::new_default().node_style().font_color);
+        assert_eq!(diff4.node_style().font_size, ViewStyle::new_default().node_style().font_size);
+        assert!(diff4.node_style().font_family.is_none());
+        assert_eq!(
+            diff4.node_style().font_weight,
+            ViewStyle::new_default().node_style().font_weight
+        );
+        assert_eq!(
+            diff4.node_style().font_style.enum_value().unwrap(),
+            FontStyle::FONT_STYLE_NORMAL
+        );
+        assert_eq!(
+            diff4.node_style().text_decoration.enum_value().unwrap(),
+            TextDecoration::TEXT_DECORATION_NONE
+        );
+        assert!(diff4.node_style().letter_spacing.is_none());
+        assert_eq!(
+            diff4.node_style().font_stretch,
+            ViewStyle::new_default().node_style().font_stretch
+        );
+        assert!(diff4.node_style().backgrounds.is_empty());
+        assert_eq!(diff4.node_style().stroke, ViewStyle::new_default().node_style().stroke);
+        assert_eq!(
+            diff4.layout_style().flex_direction.enum_value().unwrap(),
+            crate::positioning::FlexDirection::FLEX_DIRECTION_ROW
+        );
+        assert_eq!(
+            diff4.layout_style().align_items.enum_value().unwrap(),
+            crate::positioning::AlignItems::ALIGN_ITEMS_STRETCH
+        );
+        assert_eq!(diff4.layout_style().margin, ViewStyle::new_default().layout_style().margin);
+        assert_eq!(
+            diff4.node_style().animation_override,
+            ViewStyle::new_default().node_style().animation_override
+        );
+    }
+
+    #[test]
+    fn test_view_new_rect() {
+        let view = View::new_rect(
+            &"rect1".to_string(),
+            &"Rect View".to_string(),
+            ViewShape::default(),
+            ViewStyle::new_default(),
+            None,
+            None,
+            ScrollInfo::new_default(),
+            None,
+            None,
+            RenderMethod::RENDER_METHOD_NONE,
+            HashMap::new(),
+        );
+        assert_eq!(view.id, "rect1");
+        assert_eq!(view.name, "Rect View");
+        assert!(matches!(
+            view.data.unwrap().view_data_type,
+            Some(View_data_type::Container { .. })
+        ));
+    }
+
+    #[test]
+    fn test_view_new_text() {
+        let view = View::new_text(
+            &"text1".to_string(),
+            &"Text View".to_string(),
+            ViewStyle::new_default(),
+            None,
+            None,
+            "Hello",
+            None,
+            None,
+            RenderMethod::RENDER_METHOD_NONE,
+            HashMap::new(),
+        );
+        assert_eq!(view.id, "text1");
+        assert_eq!(view.name, "Text View");
+        assert!(matches!(view.data.unwrap().view_data_type, Some(View_data_type::Text { .. })));
+    }
+
+    #[test]
+    fn test_view_add_child() {
+        let mut parent = View::new_rect(
+            &"parent".to_string(),
+            &"Parent".to_string(),
+            ViewShape::default(),
+            ViewStyle::new_default(),
+            None,
+            None,
+            ScrollInfo::new_default(),
+            None,
+            None,
+            RenderMethod::RENDER_METHOD_NONE,
+            HashMap::new(),
+        );
+        let child = View::new_rect(
+            &"child".to_string(),
+            &"Child".to_string(),
+            ViewShape::default(),
+            ViewStyle::new_default(),
+            None,
+            None,
+            ScrollInfo::new_default(),
+            None,
+            None,
+            RenderMethod::RENDER_METHOD_NONE,
+            HashMap::new(),
+        );
+        parent.add_child(child);
+        if let Some(View_data_type::Container { 0: Container { children, .. } }) =
+            parent.data.unwrap().view_data_type
+        {
+            assert_eq!(children.len(), 1);
+            assert_eq!(children[0].id, "child");
+        } else {
+            panic!("Wrong data type");
+        }
+    }
+
+    #[test]
+    fn test_find_view_by_id() {
+        let child = View::new_rect(
+            &"child".to_string(),
+            &"Child".to_string(),
+            ViewShape::default(),
+            ViewStyle::new_default(),
+            None,
+            None,
+            ScrollInfo::new_default(),
+            None,
+            None,
+            RenderMethod::RENDER_METHOD_NONE,
+            HashMap::new(),
+        );
+        let mut parent = View::new_rect(
+            &"parent".to_string(),
+            &"Parent".to_string(),
+            ViewShape::default(),
+            ViewStyle::new_default(),
+            None,
+            None,
+            ScrollInfo::new_default(),
+            None,
+            None,
+            RenderMethod::RENDER_METHOD_NONE,
+            HashMap::new(),
+        );
+        parent.add_child(child);
+        assert!(parent.find_view_by_id(&"child".to_string()).is_some());
+        assert!(parent.find_view_by_id(&"parent".to_string()).is_some());
+        assert!(parent.find_view_by_id(&"I1;child".to_string()).is_some());
+        assert!(parent.find_view_by_id(&"nonexistent".to_string()).is_none());
+    }
+
+    #[test]
+    fn test_view_data_difference() {
+        // Test different text
+        let view_data1 = ViewData {
+            view_data_type: Some(View_data_type::Text(Text {
+                content: "hello".to_string(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let view_data2 = ViewData {
+            view_data_type: Some(View_data_type::Text(Text {
+                content: "world".to_string(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        assert_eq!(view_data1.difference(&view_data2), Some(view_data2.clone()));
+
+        // Test same text
+        let view_data3 = ViewData {
+            view_data_type: Some(View_data_type::Text(Text {
+                content: "hello".to_string(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        assert_eq!(view_data1.difference(&view_data3), None);
+
+        // Test different styled text
+        let view_data4 = ViewData {
+            view_data_type: Some(View_data_type::StyledText(StyledTextRuns {
+                styled_texts: vec![],
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let view_data5 = ViewData {
+            view_data_type: Some(View_data_type::StyledText(StyledTextRuns {
+                styled_texts: vec![StyledTextRun::default()],
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        assert_eq!(view_data4.difference(&view_data5), Some(view_data5.clone()));
+
+        // Test same styled text
+        let view_data6 = ViewData {
+            view_data_type: Some(View_data_type::StyledText(StyledTextRuns {
+                styled_texts: vec![],
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        assert_eq!(view_data4.difference(&view_data6), None);
+
+        // Test container type
+        let view_data7 = ViewData {
+            view_data_type: Some(View_data_type::Container(Container::default())),
+            ..Default::default()
+        };
+        let view_data8 = ViewData {
+            view_data_type: Some(View_data_type::Container(Container {
+                children: vec![View::default()],
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        assert_eq!(view_data7.difference(&view_data8), None);
     }
 }

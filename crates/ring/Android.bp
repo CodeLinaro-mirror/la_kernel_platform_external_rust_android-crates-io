@@ -44,6 +44,7 @@ rust_library {
     cargo_pkg_version: "0.17.2",
     crate_root: "src/lib.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -156,10 +157,12 @@ rust_library {
     apex_available: [
         "//apex_available:platform",
         "com.android.resolv",
+        "com.android.tethering",
     ],
     product_available: true,
     vendor_available: true,
     min_sdk_version: "29",
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -170,6 +173,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "src/lib.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -285,6 +289,7 @@ rust_test {
         "libring-core",
         "libring-test",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -295,6 +300,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/aead_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -407,6 +413,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -417,6 +424,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/agreement_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -529,6 +537,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -539,6 +548,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/constant_time_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -651,6 +661,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -661,6 +672,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/digest_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -773,6 +785,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -783,6 +796,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/ecdsa_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -895,6 +909,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -905,6 +920,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/ed25519_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1017,6 +1033,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -1027,6 +1044,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/error_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1139,6 +1157,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -1149,6 +1168,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/hkdf_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1261,6 +1281,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -1271,6 +1292,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/hmac_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1383,6 +1405,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -1393,6 +1416,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/pbkdf2_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1505,6 +1529,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -1515,6 +1540,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/quic_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1627,6 +1653,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -1637,6 +1664,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/rand_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1749,6 +1777,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -1759,6 +1788,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/rsa_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1871,6 +1901,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -1881,6 +1912,7 @@ rust_test {
     cargo_pkg_version: "0.17.2",
     crate_root: "tests/signature_tests.rs",
     srcs: [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -1993,132 +2025,7 @@ rust_test {
         "libspin",
         "libuntrusted",
     ],
-}
-
-rust_library_rlib {
-    name: "libring_nostd",
-    defaults: ["rust_baremetal_defaults"],
-    crate_name: "ring",
-    cargo_env_compat: true,
-    cargo_pkg_version: "0.17.2",
-    crate_root: "src/lib.rs",
-    srcs: [
-        "src/data/alg-rsa-encryption.der",
-        "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
-        "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
-        "src/ec/suite_b/ecdsa/ecPublicKey_p384_pkcs8_v1_template.der",
-        "crypto/fipsmodule/bn/test/mod_exp_tests.txt",
-        "crypto/fipsmodule/bn/test/mod_mul_tests.txt",
-        "crypto/fipsmodule/ecdsa/ecdsa_verify_tests.txt",
-        "src/aead/aes_tests.txt",
-        "src/aead/chacha_tests.txt",
-        "src/aead/poly1305_test.txt",
-        "src/arithmetic/bigint_elem_reduced_once_tests.txt",
-        "src/arithmetic/bigint_elem_reduced_tests.txt",
-        "src/arithmetic/bigint_elem_squared_tests.txt",
-        "src/ec/suite_b/ecdsa/ecdsa_digest_scalar_tests.txt",
-        "src/ec/suite_b/ecdsa/ecdsa_sign_asn1_tests.txt",
-        "src/ec/suite_b/ecdsa/ecdsa_sign_fixed_tests.txt",
-        "src/ec/suite_b/ops/p256_elem_mul_tests.txt",
-        "src/ec/suite_b/ops/p256_elem_neg_tests.txt",
-        "src/ec/suite_b/ops/p256_elem_sum_tests.txt",
-        "src/ec/suite_b/ops/p256_point_double_tests.txt",
-        "src/ec/suite_b/ops/p256_point_mul_base_tests.txt",
-        "src/ec/suite_b/ops/p256_point_mul_serialized_tests.txt",
-        "src/ec/suite_b/ops/p256_point_mul_tests.txt",
-        "src/ec/suite_b/ops/p256_point_sum_mixed_tests.txt",
-        "src/ec/suite_b/ops/p256_point_sum_tests.txt",
-        "src/ec/suite_b/ops/p256_scalar_mul_tests.txt",
-        "src/ec/suite_b/ops/p256_scalar_square_tests.txt",
-        "src/ec/suite_b/ops/p384_elem_div_by_2_tests.txt",
-        "src/ec/suite_b/ops/p384_elem_mul_tests.txt",
-        "src/ec/suite_b/ops/p384_elem_neg_tests.txt",
-        "src/ec/suite_b/ops/p384_elem_sum_tests.txt",
-        "src/ec/suite_b/ops/p384_point_double_tests.txt",
-        "src/ec/suite_b/ops/p384_point_mul_base_tests.txt",
-        "src/ec/suite_b/ops/p384_point_mul_tests.txt",
-        "src/ec/suite_b/ops/p384_point_sum_tests.txt",
-        "src/ec/suite_b/ops/p384_scalar_mul_tests.txt",
-        "src/ec/suite_b/suite_b_public_key_tests.txt",
-        "src/rsa/rsa_pss_padding_tests.txt",
-        "src/test_1_syntax_error_tests.txt",
-        "src/test_1_tests.txt",
-        "src/test_3_tests.txt",
-        "tests/digest_tests.txt",
-        "third_party/NIST/SHAVS/SHA1LongMsg.rsp",
-        "third_party/NIST/SHAVS/SHA1Monte.rsp",
-        "third_party/NIST/SHAVS/SHA1ShortMsg.rsp",
-        "third_party/NIST/SHAVS/SHA256LongMsg.rsp",
-        "third_party/NIST/SHAVS/SHA256Monte.rsp",
-        "third_party/NIST/SHAVS/SHA256ShortMsg.rsp",
-        "third_party/NIST/SHAVS/SHA384LongMsg.rsp",
-        "third_party/NIST/SHAVS/SHA384Monte.rsp",
-        "third_party/NIST/SHAVS/SHA384ShortMsg.rsp",
-        "third_party/NIST/SHAVS/SHA512LongMsg.rsp",
-        "third_party/NIST/SHAVS/SHA512Monte.rsp",
-        "third_party/NIST/SHAVS/SHA512ShortMsg.rsp",
-        "tests/agreement_tests.txt",
-        "src/ec/suite_b/ecdsa/ecdsa_sign_asn1_tests.txt",
-        "src/ec/suite_b/ecdsa/ecdsa_sign_fixed_tests.txt",
-        "tests/ecdsa_from_pkcs8_tests.txt",
-        "tests/ecdsa_test_private_key_p256.p8",
-        "tests/ecdsa_test_public_key_p256.der",
-        "tests/ecdsa_test_public_key_p256_debug.txt",
-        "tests/ecdsa_verify_asn1_tests.txt",
-        "tests/ecdsa_verify_fixed_tests.txt",
-        "tests/ed25519_from_pkcs8_tests.txt",
-        "tests/ed25519_test_private_key.bin",
-        "tests/ed25519_test_private_key.p8",
-        "tests/ed25519_test_public_key.bin",
-        "tests/ed25519_test_public_key.der",
-        "tests/ed25519_tests.txt",
-        "tests/ed25519_verify_tests.txt",
-        "src/rsa/signature_rsa_example_private_key.der",
-        "tests/rsa_from_pkcs8_tests.txt",
-        "tests/rsa_pkcs1_sign_tests.txt",
-        "tests/rsa_pkcs1_verify_tests.txt",
-        "tests/rsa_primitive_verify_tests.txt",
-        "tests/rsa_pss_sign_tests.txt",
-        "tests/rsa_pss_verify_tests.txt",
-        "tests/rsa_test_private_key_2048.p8",
-        "tests/rsa_test_public_key_2048.der",
-        "tests/rsa_test_public_key_2048_debug.txt",
-        "tests/rsa_test_public_modulus.bin",
-        "tests/pbkdf2_tests.txt",
-        "tests/quic_aes_128_tests.txt",
-        "tests/quic_aes_256_tests.txt",
-        "tests/quic_chacha20_tests.txt",
-        "tests/aead_aes_128_gcm_tests.txt",
-        "tests/aead_aes_256_gcm_tests.txt",
-        "tests/aead_chacha20_poly1305_openssh_tests.txt",
-        "tests/aead_chacha20_poly1305_tests.txt",
-        "tests/hkdf_tests.txt",
-        "tests/hmac_tests.txt",
-    ],
-    edition: "2021",
-    rustlibs: [
-        "libgetrandom-0.2",
-        "liblibc",
-        "libspin_nostd",
-        "libuntrusted",
-    ],
-    whole_static_libs: [
-        "libring-core",
-        "libring-test",
-    ],
-    apex_available: [
-        "//apex_available:platform",
-        "com.android.resolv",
-    ],
-    prefer_rlib: true,
-    no_stdlibs: true,
-    stdlibs: [
-        "libcompiler_builtins.rust_sysroot",
-        "libcore.rust_sysroot",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
+    use_expansive_default_srcs: false,
 }
 
 cc_library_static {
@@ -2221,11 +2128,11 @@ cc_library_static {
     apex_available: [
         "//apex_available:platform",
         "com.android.resolv",
+        "com.android.tethering",
     ],
     vendor_available: true,
     product_available: true,
     min_sdk_version: "29",
-
     // b/336916369: This library gets linked into a rust rlib.  Disable LTO
     // until cross-language lto is supported.
     lto: {
@@ -2243,11 +2150,11 @@ cc_library_static {
     apex_available: [
         "//apex_available:platform",
         "com.android.resolv",
+        "com.android.tethering",
     ],
     vendor_available: true,
     product_available: true,
     min_sdk_version: "29",
-
     // b/336916369: This library gets linked into a rust rlib.  Disable LTO
     // until cross-language lto is supported.
     lto: {

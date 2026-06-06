@@ -3,22 +3,22 @@
 use crate::{Mat2, Mat3, Mat3A, Vec2, Vec3A};
 use core::ops::{Deref, DerefMut, Mul, MulAssign};
 
+#[cfg(all(feature = "zerocopy", not(feature = "core-simd")))]
+use zerocopy_derive::*;
+
 /// A 2D affine transform, which can represent translation, rotation, scaling and shear.
 #[derive(Copy, Clone)]
 #[cfg_attr(
-    all(
-        feature = "bytemuck",
-        not(any(feature = "scalar-math", target_arch = "spirv"))
-    ),
+    all(feature = "bytemuck", not(feature = "scalar-math")),
     derive(bytemuck::AnyBitPattern)
 )]
 #[cfg_attr(
-    all(
-        feature = "bytemuck",
-        feature = "scalar-math",
-        not(target_arch = "spirv")
-    ),
+    all(feature = "bytemuck", feature = "scalar-math"),
     derive(bytemuck::Pod, bytemuck::Zeroable)
+)]
+#[cfg_attr(
+    all(feature = "zerocopy", not(feature = "core-simd")),
+    derive(FromBytes, Immutable, KnownLayout)
 )]
 #[repr(C)]
 pub struct Affine2 {
@@ -126,7 +126,7 @@ impl Affine2 {
     ///
     /// Panics if `slice` is less than 6 elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [f32]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [f32]) {
         self.matrix2.write_cols_to_slice(&mut slice[0..4]);
         self.translation.write_to_slice(&mut slice[4..6]);
     }
@@ -247,7 +247,7 @@ impl Affine2 {
     /// vector contains any zero elements when `glam_assert` is enabled.
     #[inline]
     #[must_use]
-    pub fn to_scale_angle_translation(self) -> (Vec2, f32, Vec2) {
+    pub fn to_scale_angle_translation(&self) -> (Vec2, f32, Vec2) {
         use crate::f32::math;
         let det = self.matrix2.determinant();
         glam_assert!(det != 0.0);
@@ -330,6 +330,7 @@ impl Affine2 {
     }
 
     /// Casts all elements of `self` to `f64`.
+    #[cfg(feature = "f64")]
     #[inline]
     #[must_use]
     pub fn as_daffine2(&self) -> crate::DAffine2 {

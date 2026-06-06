@@ -166,6 +166,13 @@ impl U16Or24 {
     }
 }
 
+impl<'a> EntryData<'a> {
+    pub fn trailing_data(&self) -> &'a [u8] {
+        let range = self.trailing_data_byte_range();
+        self.data.read_array(range).ok().unwrap_or_default()
+    }
+}
+
 impl<'a> PatchMapFormat1<'a> {
     pub fn gid_to_entry_iter(&'a self) -> impl Iterator<Item = (GlyphId, u16)> + 'a {
         GidToEntryIter {
@@ -195,10 +202,13 @@ impl<'a> PatchMapFormat1<'a> {
 
 impl FeatureMap<'_> {
     pub fn entry_records_size(&self, max_entry_index: u16) -> Result<usize, ReadError> {
-        let field_width = if max_entry_index < 256 { 1 } else { 2 };
+        let entry_width = if max_entry_index < 256 { 2 } else { 4 };
         let mut num_bytes = 0usize;
         for record in self.feature_records().iter() {
-            num_bytes += record?.entry_map_count().get() as usize * field_width * 2;
+            let entries_size = record?.entry_map_count().get() as usize * entry_width;
+            num_bytes = num_bytes
+                .checked_add(entries_size)
+                .ok_or(ReadError::OutOfBounds)?;
         }
         Ok(num_bytes)
     }
@@ -478,6 +488,19 @@ mod tests {
     }
 
     #[test]
+    fn invalid_format_number() {
+        // No offsets
+        let mut data = test_data::codepoints_only_format2();
+        data.write_at("format", 3u8);
+
+        let Err(err) = Ift::read(FontData::new(&data)) else {
+            panic!("Read should have failed due to invalid format number.");
+        };
+
+        assert_eq!(ReadError::InvalidFormat(3), err);
+    }
+
+    #[test]
     fn compatibility_id() {
         let data = test_data::simple_format1();
         let table = Ift::read(FontData::new(&data)).unwrap();
@@ -681,9 +704,8 @@ mod tests {
         let len = builder.offset_for("gid_9_offset");
         let data = &builder.as_slice()[..len];
 
-        let Err(err) = GlyphPatches::read(FontData::new(data), GlyphKeyedFlags::NONE) else {
-            panic!("Expected to fail.");
-        };
-        assert_eq!(ReadError::OutOfBounds, err);
+        let derp = GlyphPatches::read(FontData::new(data), GlyphKeyedFlags::NONE).unwrap();
+        // invalid data means we return an empty array
+        assert!(derp.glyph_data_offsets().is_empty())
     }
 }

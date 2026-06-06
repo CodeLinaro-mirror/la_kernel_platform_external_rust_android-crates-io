@@ -3,14 +3,18 @@ import type { pointer, codepoint } from "./diplomat-runtime.d.ts";
 
 
 
+/**
+ * See the [Rust documentation for `Weekday`](https://docs.rs/icu/2.2.0/icu/calendar/types/enum.Weekday.html) for more information.
+ */
 export class Weekday {
-    
 
-    static fromValue(value : Weekday | string) : Weekday; 
+    /** @internal */
+    static fromValue(value: Weekday | string): Weekday;
 
-    get value() : string;
+    get value(): string;
 
-    get ffiValue() : number;
+    /** @internal */
+    get ffiValue(): number;
 
     static Monday : Weekday;
     static Tuesday : Weekday;
@@ -19,6 +23,7 @@ export class Weekday {
     static Friday : Weekday;
     static Saturday : Weekday;
     static Sunday : Weekday;
+
 
     constructor(value: Weekday | string );
 }

@@ -4,26 +4,38 @@
 
 #![allow(non_snake_case)]
 
-#[cfg(feature = "alloc")]
+use crate::extensions::unicode::{value, Value};
 use crate::preferences::extensions::unicode::enum_keyword;
+use crate::preferences::extensions::unicode::errors::PreferencesParseError;
+use crate::subtags::{subtag, Subtag};
 
-#[cfg(feature = "alloc")]
 enum_keyword!(
-    /// Islamic Calendar sub-type
+    /// Hijri Calendar sub-type
     ///
     /// The list is based on [`CLDR Calendars`](https://github.com/unicode-org/cldr/blob/main/common/bcp47/calendar.xml)
-    IslamicCalendarAlgorithm {
-        /// Islamic calendar, Umm al-Qura
+    HijriCalendarAlgorithm {
+        /// Hijri calendar, Umm al-Qura
         Umalqura,
         /// Hijri calendar, tabular (intercalary years \[2,5,7,10,13,16,18,21,24,26,29] - astronomical epoch)
         Tbla,
-        /// Islamic calendar, tabular (intercalary years \[2,5,7,10,13,16,18,21,24,26,29] - civil epoch)
+        /// Hijri calendar, tabular (intercalary years \[2,5,7,10,13,16,18,21,24,26,29] - civil epoch)
         Civil,
         /// Hijri calendar, Saudi Arabia sighting
         Rgsa
 });
 
-#[cfg(feature = "alloc")]
+/// Handles aliases present in `v`. If found, returns a [`CalendarAlgorithm`], else returns None
+fn handle_aliases(v: &Value) -> Option<CalendarAlgorithm> {
+    if *v == value!("islamicc") {
+        return Some(CalendarAlgorithm::Hijri(Some(
+            HijriCalendarAlgorithm::Civil,
+        )));
+    } else if v.as_subtags_slice() == [subtag!("ethiopic"), subtag!("amete"), subtag!("alem")] {
+        return Some(CalendarAlgorithm::Ethioaa);
+    }
+    None
+}
+
 enum_keyword!(
     /// A Unicode Calendar Identifier defines a type of calendar.
     ///
@@ -51,8 +63,8 @@ enum_keyword!(
         ("hebrew" => Hebrew),
         /// Indian calendar
         ("indian" => Indian),
-        /// Islamic calendar
-        ("islamic" => Islamic(IslamicCalendarAlgorithm) {
+        /// Hijri calendar
+        ("islamic" => Hijri(HijriCalendarAlgorithm) {
              ("umalqura" => Umalqura),
              ("tbla" => Tbla),
              ("civil" => Civil),
@@ -66,4 +78,30 @@ enum_keyword!(
         ("persian" => Persian),
         /// Republic of China calendar
         ("roc" => Roc)
-}, "ca");
+}, "ca", s, if let Some(s) = handle_aliases(s) { return Ok(s) });
+
+#[test]
+fn test_calendar_aliases() {
+    fn test(s: &str, expectation: CalendarAlgorithm) {
+        let v = Value::try_from_str(s).unwrap();
+        let parsed = CalendarAlgorithm::try_from(&v).unwrap();
+        assert_eq!(parsed, expectation, "{s} must parse to {expectation:?}");
+    }
+
+    test("ethiopic-amete-alem", CalendarAlgorithm::Ethioaa);
+    test("ethiopic", CalendarAlgorithm::Ethiopic);
+    test("ethioaa", CalendarAlgorithm::Ethioaa);
+    test(
+        "islamicc",
+        CalendarAlgorithm::Hijri(Some(HijriCalendarAlgorithm::Civil)),
+    );
+    test(
+        "islamic-civil",
+        CalendarAlgorithm::Hijri(Some(HijriCalendarAlgorithm::Civil)),
+    );
+    test(
+        "islamic-rgsa",
+        CalendarAlgorithm::Hijri(Some(HijriCalendarAlgorithm::Rgsa)),
+    );
+    test("islamic", CalendarAlgorithm::Hijri(None));
+}

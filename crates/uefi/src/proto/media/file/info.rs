@@ -132,8 +132,7 @@ impl Display for FileInfoCreationError {
         match self {
             Self::InsufficientStorage(bytes) => write!(
                 f,
-                "provided buffer was too small. need at least {} bytes",
-                bytes
+                "provided buffer was too small. need at least {bytes} bytes"
             ),
         }
     }
@@ -194,13 +193,13 @@ impl FileInfo {
     ) -> core::result::Result<&'buf mut Self, FileInfoCreationError> {
         unsafe {
             Self::new_impl(storage, file_name, |ptr, size| {
-                ptr::addr_of_mut!((*ptr).size).write(size);
-                ptr::addr_of_mut!((*ptr).file_size).write(file_size);
-                ptr::addr_of_mut!((*ptr).physical_size).write(physical_size);
-                ptr::addr_of_mut!((*ptr).create_time).write(create_time);
-                ptr::addr_of_mut!((*ptr).last_access_time).write(last_access_time);
-                ptr::addr_of_mut!((*ptr).modification_time).write(modification_time);
-                ptr::addr_of_mut!((*ptr).attribute).write(attribute);
+                (&raw mut (*ptr).size).write(size);
+                (&raw mut (*ptr).file_size).write(file_size);
+                (&raw mut (*ptr).physical_size).write(physical_size);
+                (&raw mut (*ptr).create_time).write(create_time);
+                (&raw mut (*ptr).last_access_time).write(last_access_time);
+                (&raw mut (*ptr).modification_time).write(modification_time);
+                (&raw mut (*ptr).attribute).write(attribute);
             })
         }
     }
@@ -315,11 +314,11 @@ impl FileSystemInfo {
     ) -> core::result::Result<&'buf mut Self, FileInfoCreationError> {
         unsafe {
             Self::new_impl(storage, volume_label, |ptr, size| {
-                ptr::addr_of_mut!((*ptr).size).write(size);
-                ptr::addr_of_mut!((*ptr).read_only).write(read_only);
-                ptr::addr_of_mut!((*ptr).volume_size).write(volume_size);
-                ptr::addr_of_mut!((*ptr).free_space).write(free_space);
-                ptr::addr_of_mut!((*ptr).block_size).write(block_size);
+                (&raw mut (*ptr).size).write(size);
+                (&raw mut (*ptr).read_only).write(read_only);
+                (&raw mut (*ptr).volume_size).write(volume_size);
+                (&raw mut (*ptr).free_space).write(free_space);
+                (&raw mut (*ptr).block_size).write(block_size);
             })
         }
     }
@@ -427,8 +426,8 @@ impl FileProtocolInfo for FileSystemVolumeLabel {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::{Daylight, Time, TimeParams};
     use crate::CString16;
+    use crate::runtime::{Daylight, Time, TimeParams};
     use alloc::vec;
 
     fn validate_layout<T: InfoInternal + ?Sized>(info: &T, name: &[Char16]) {
@@ -436,7 +435,11 @@ mod tests {
         assert_eq!(align_of_val(info), T::alignment());
         // Check the hardcoded name slice offset.
         assert_eq!(
-            unsafe { (name.as_ptr() as *const u8).offset_from(info as *const _ as *const u8) },
+            unsafe {
+                name.as_ptr()
+                    .cast::<u8>()
+                    .offset_from(core::ptr::from_ref(info).cast::<u8>())
+            },
             T::name_offset() as isize
         );
     }

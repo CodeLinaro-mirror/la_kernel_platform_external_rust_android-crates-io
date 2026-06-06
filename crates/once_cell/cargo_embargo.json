@@ -7,7 +7,7 @@
         "libcritical_section"
       ],
       "rulesmk_patch": "patches/rules.mk.diff",
-      "add_module_block": "cargo_embargo_target_windows_enabled.bp.fragment"
+      "target_windows": true
     }
   },
   "run_cargo": false,
@@ -20,9 +20,6 @@
         "alloc",
         "race"
       ],
-      "module_name_overrides": {
-        "libonce_cell": "libonce_cell_nostd"
-      },
       "package": {
         "once_cell": {
           "alloc": true,

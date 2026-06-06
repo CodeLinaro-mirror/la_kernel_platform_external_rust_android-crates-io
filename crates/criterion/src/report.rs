@@ -11,6 +11,7 @@ use crate::stats::univariate::Sample;
 use crate::stats::Distribution;
 use crate::{PlotConfiguration, Throughput};
 use anes::{Attribute, ClearLine, Color, ResetAttributes, SetAttribute, SetForegroundColor};
+use serde::{Deserialize, Serialize};
 use std::cmp;
 use std::collections::HashSet;
 use std::fmt;
@@ -58,6 +59,7 @@ impl<'a> MeasurementData<'a> {
 pub enum ValueType {
     Bytes,
     Elements,
+    Bits,
     Value,
 }
 
@@ -116,9 +118,9 @@ impl BenchmarkId {
         throughput: Option<Throughput>,
     ) -> BenchmarkId {
         let full_id = match (&function_id, &value_str) {
-            (&Some(ref func), &Some(ref val)) => format!("{}/{}/{}", group_id, func, val),
-            (&Some(ref func), &None) => format!("{}/{}", group_id, func),
-            (&None, &Some(ref val)) => format!("{}/{}", group_id, val),
+            (Some(func), Some(val)) => format!("{}/{}/{}", group_id, func, val),
+            (Some(func), &None) => format!("{}/{}", group_id, func),
+            (&None, Some(val)) => format!("{}/{}", group_id, val),
             (&None, &None) => group_id.clone(),
         };
 
@@ -129,18 +131,18 @@ impl BenchmarkId {
         }
 
         let directory_name = match (&function_id, &value_str) {
-            (&Some(ref func), &Some(ref val)) => format!(
+            (Some(func), Some(val)) => format!(
                 "{}/{}/{}",
                 make_filename_safe(&group_id),
                 make_filename_safe(func),
                 make_filename_safe(val)
             ),
-            (&Some(ref func), &None) => format!(
+            (Some(func), &None) => format!(
                 "{}/{}",
                 make_filename_safe(&group_id),
                 make_filename_safe(func)
             ),
-            (&None, &Some(ref val)) => format!(
+            (&None, Some(val)) => format!(
                 "{}/{}",
                 make_filename_safe(&group_id),
                 make_filename_safe(val)
@@ -173,9 +175,11 @@ impl BenchmarkId {
 
     pub fn as_number(&self) -> Option<f64> {
         match self.throughput {
-            Some(Throughput::Bytes(n))
-            | Some(Throughput::Elements(n))
-            | Some(Throughput::BytesDecimal(n)) => Some(n as f64),
+            Some(Throughput::Bits(n))
+            | Some(Throughput::Bytes(n))
+            | Some(Throughput::BytesDecimal(n))
+            | Some(Throughput::Elements(n)) => Some(n as f64),
+            Some(Throughput::ElementsAndBytes { elements, bytes: _ }) => Some(elements as f64),
             None => self
                 .value_str
                 .as_ref()
@@ -185,9 +189,14 @@ impl BenchmarkId {
 
     pub fn value_type(&self) -> Option<ValueType> {
         match self.throughput {
+            Some(Throughput::Bits(_)) => Some(ValueType::Bits),
             Some(Throughput::Bytes(_)) => Some(ValueType::Bytes),
             Some(Throughput::BytesDecimal(_)) => Some(ValueType::Bytes),
             Some(Throughput::Elements(_)) => Some(ValueType::Elements),
+            Some(Throughput::ElementsAndBytes {
+                elements: _,
+                bytes: _,
+            }) => Some(ValueType::Elements),
             None => self
                 .value_str
                 .as_ref()
@@ -395,12 +404,12 @@ impl CliReport {
 
     fn text_overwrite(&self) {
         if self.enable_text_overwrite {
-            eprint!("\r{}", ClearLine::All)
+            eprint!("\r{}", ClearLine::All);
         }
     }
 
     // Passing a String is the common case here.
-    #[cfg_attr(feature = "cargo-clippy", allow(clippy::needless_pass_by_value))]
+    #[allow(clippy::needless_pass_by_value)]
     fn print_overwritable(&self, s: String) {
         if self.enable_text_overwrite {
             eprint!("{}", s);
@@ -577,7 +586,7 @@ impl Report for CliReport {
             );
         }
 
-        if let Some(ref throughput) = meas.throughput {
+        for ref throughput in measurement_throughputs(meas) {
             println!(
                 "{}thrpt:  [{} {} {}]",
                 " ".repeat(24),
@@ -590,7 +599,7 @@ impl Report for CliReport {
                     throughput,
                     typical_estimate.confidence_interval.lower_bound
                 )),
-            )
+            );
         }
 
         if !matches!(self.verbosity, CliVerbosity::Quiet) {
@@ -788,6 +797,18 @@ fn compare_to_threshold(estimate: &Estimate, noise: f64) -> ComparisonResult {
     } else {
         ComparisonResult::NonSignificant
     }
+}
+
+fn measurement_throughputs(mes: &MeasurementData<'_>) -> Vec<Throughput> {
+    mes.throughput
+        .as_ref()
+        .map(|t| match t {
+            Throughput::ElementsAndBytes { elements, bytes } => {
+                vec![Throughput::Elements(*elements), Throughput::Bytes(*bytes)]
+            }
+            _ => vec![t.clone()],
+        })
+        .unwrap_or(vec![])
 }
 
 #[cfg(test)]

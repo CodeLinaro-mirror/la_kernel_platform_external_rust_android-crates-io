@@ -5,10 +5,10 @@
 //! Titlecasing-specific
 use crate::provider::CaseMapV1;
 use crate::{CaseMapper, CaseMapperBorrowed};
-use alloc::string::String;
+use alloc::borrow::Cow;
 use icu_locale_core::LanguageIdentifier;
 use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
-use icu_properties::provider::GeneralCategoryV1;
+use icu_properties::provider::PropertyEnumGeneralCategoryV1;
 use icu_properties::{CodePointMapData, CodePointMapDataBorrowed};
 use icu_provider::prelude::*;
 use writeable::Writeable;
@@ -43,9 +43,9 @@ use writeable::Writeable;
 #[non_exhaustive]
 #[derive(Copy, Clone, Default, PartialEq, Eq, Hash, Debug)]
 pub enum TrailingCase {
-    /// Preserve the casing of the rest of the string ("spoNgEBoB" -> "SpoNgEBoB")
+    /// Preserve the casing of the rest of the string (`spoNgEBoB` -> `SpoNgEBoB`)
     Unchanged,
-    /// Lowercase the rest of the string ("spoNgEBoB" -> "Spongebob")
+    /// Lowercase the rest of the string (`spoNgEBoB` -> `Spongebob`)
     #[default]
     Lower,
 }
@@ -215,7 +215,7 @@ impl TitlecaseMapper<CaseMapper> {
     icu_provider::gen_buffer_data_constructors!(() -> error: DataError,
     functions: [
         new: skip,
-                try_new_with_buffer_provider,
+        try_new_with_buffer_provider,
         try_new_unstable,
         Self,
     ]);
@@ -223,10 +223,10 @@ impl TitlecaseMapper<CaseMapper> {
     #[doc = icu_provider::gen_buffer_unstable_docs!(UNSTABLE, Self::new)]
     pub fn try_new_unstable<P>(provider: &P) -> Result<Self, DataError>
     where
-        P: DataProvider<CaseMapV1> + DataProvider<GeneralCategoryV1> + ?Sized,
+        P: DataProvider<CaseMapV1> + DataProvider<PropertyEnumGeneralCategoryV1> + ?Sized,
     {
         let cm = CaseMapper::try_new_unstable(provider)?;
-        let gc = icu_properties::CodePointMapData::<icu_properties::props::GeneralCategory>::try_new_unstable(provider)?;
+        let gc = CodePointMapData::<GeneralCategory>::try_new_unstable(provider)?;
         Ok(Self { cm, gc })
     }
 }
@@ -238,7 +238,7 @@ impl TitlecaseMapper<CaseMapper> {
     ///
     /// [📚 Help choosing a constructor](icu_provider::constructors)
     #[cfg(feature = "compiled_data")]
-    #[allow(clippy::new_ret_no_self)] // Intentional
+    #[expect(clippy::new_ret_no_self)] // Intentional
     pub const fn new() -> TitlecaseMapperBorrowed<'static> {
         TitlecaseMapperBorrowed::new()
     }
@@ -263,18 +263,17 @@ impl<CM: AsRef<CaseMapper>> TitlecaseMapper<CM> {
     pub const fn new_with_mapper(casemapper: CM) -> Self {
         Self {
             cm: casemapper,
-            gc: icu_properties::CodePointMapData::<icu_properties::props::GeneralCategory>::new()
-                .static_to_owned(),
+            gc: CodePointMapData::<GeneralCategory>::new().static_to_owned(),
         }
     }
 
-    /// Construct this object to wrap an existing CaseMapper (or a reference to one), loading additional data as needed.
+    /// Construct this object to wrap an existing [`CaseMapper`] (or a reference to one), loading additional data as needed.
     #[doc = icu_provider::gen_buffer_unstable_docs!(UNSTABLE, Self::new_with_mapper)]
     pub fn try_new_with_mapper_unstable<P>(provider: &P, casemapper: CM) -> Result<Self, DataError>
     where
-        P: DataProvider<CaseMapV1> + DataProvider<GeneralCategoryV1> + ?Sized,
+        P: DataProvider<CaseMapV1> + DataProvider<PropertyEnumGeneralCategoryV1> + ?Sized,
     {
-        let gc = icu_properties::CodePointMapData::<icu_properties::props::GeneralCategory>::try_new_unstable(provider)?;
+        let gc = CodePointMapData::<GeneralCategory>::try_new_unstable(provider)?;
         Ok(Self { cm: casemapper, gc })
     }
 
@@ -306,7 +305,7 @@ impl TitlecaseMapperBorrowed<'static> {
     pub const fn new() -> Self {
         Self {
             cm: CaseMapper::new(),
-            gc: icu_properties::CodePointMapData::<icu_properties::props::GeneralCategory>::new(),
+            gc: CodePointMapData::<GeneralCategory>::new(),
         }
     }
     /// Cheaply converts a [`TitlecaseMapperBorrowed<'static>`] into a [`TitlecaseMapper`].
@@ -472,14 +471,15 @@ impl<'a> TitlecaseMapperBorrowed<'a> {
     ///     "SpOngeBoB"
     /// );
     /// ```
-    pub fn titlecase_segment_to_string(
+    pub fn titlecase_segment_to_string<'s>(
         self,
-        src: &str,
+        src: &'s str,
         langid: &LanguageIdentifier,
         options: TitlecaseOptions,
-    ) -> String {
-        self.titlecase_segment(src, langid, options)
-            .write_to_string()
-            .into_owned()
+    ) -> Cow<'s, str> {
+        writeable::to_string_or_borrow(
+            &self.titlecase_segment(src, langid, options),
+            src.as_bytes(),
+        )
     }
 }

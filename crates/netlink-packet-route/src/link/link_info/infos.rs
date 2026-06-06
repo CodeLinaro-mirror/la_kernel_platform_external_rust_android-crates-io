@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-use anyhow::Context;
-use netlink_packet_utils::{
-    nla::{DefaultNla, Nla, NlaBuffer, NlasIterator},
-    parsers::parse_string,
-    DecodeError, Emitable, Parseable, ParseableParametrized,
+use netlink_packet_core::{
+    parse_string, DecodeError, DefaultNla, Emitable, ErrorContext, Nla,
+    NlaBuffer, NlasIterator, Parseable, ParseableParametrized,
 };
 
 use super::super::{InfoData, InfoPortData, InfoPortKind, LinkXstats};
@@ -31,6 +29,7 @@ const MACVTAP: &str = "macvtap";
 const GRETAP: &str = "gretap";
 const IP6GRETAP: &str = "ip6gretap";
 const IPIP: &str = "ipip";
+const IP6TNL: &str = "ip6tnl";
 const SIT: &str = "sit";
 const GRE: &str = "gre";
 const IP6GRE: &str = "ip6gre";
@@ -43,6 +42,8 @@ const XFRM: &str = "xfrm";
 const MACSEC: &str = "macsec";
 const HSR: &str = "hsr";
 const GENEVE: &str = "geneve";
+const NETKIT: &str = "netkit";
+const VXCAN: &str = "vxcan";
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 #[non_exhaustive]
@@ -188,7 +189,8 @@ pub enum InfoKind {
     MacVtap,
     GreTap,
     GreTap6,
-    IpTun,
+    IpIp,
+    Ip6Tnl,
     SitTun,
     GreTun,
     GreTun6,
@@ -201,6 +203,8 @@ pub enum InfoKind {
     MacSec,
     Hsr,
     Geneve,
+    Netkit,
+    Vxcan,
     Other(String),
 }
 
@@ -225,7 +229,8 @@ impl std::fmt::Display for InfoKind {
                 Self::MacVtap => MACVTAP,
                 Self::GreTap => GRETAP,
                 Self::GreTap6 => IP6GRETAP,
-                Self::IpTun => IPIP,
+                Self::IpIp => IPIP,
+                Self::Ip6Tnl => IP6TNL,
                 Self::SitTun => SIT,
                 Self::GreTun => GRE,
                 Self::GreTun6 => IP6GRE,
@@ -238,6 +243,8 @@ impl std::fmt::Display for InfoKind {
                 Self::MacSec => MACSEC,
                 Self::Hsr => HSR,
                 Self::Geneve => GENEVE,
+                Self::Netkit => NETKIT,
+                Self::Vxcan => VXCAN,
                 Self::Other(s) => s.as_str(),
             }
         )
@@ -262,7 +269,8 @@ impl Nla for InfoKind {
             Self::MacVtap => MACVTAP.len(),
             Self::GreTap => GRETAP.len(),
             Self::GreTap6 => IP6GRETAP.len(),
-            Self::IpTun => IPIP.len(),
+            Self::IpIp => IPIP.len(),
+            Self::Ip6Tnl => IP6TNL.len(),
             Self::SitTun => SIT.len(),
             Self::GreTun => GRE.len(),
             Self::GreTun6 => IP6GRE.len(),
@@ -275,6 +283,8 @@ impl Nla for InfoKind {
             Self::MacSec => MACSEC.len(),
             Self::Hsr => HSR.len(),
             Self::Geneve => GENEVE.len(),
+            Self::Netkit => NETKIT.len(),
+            Self::Vxcan => VXCAN.len(),
             Self::Other(s) => s.len(),
         };
         len + 1
@@ -319,7 +329,8 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for InfoKind {
             MACVTAP => Self::MacVtap,
             GRETAP => Self::GreTap,
             IP6GRETAP => Self::GreTap6,
-            IPIP => Self::IpTun,
+            IPIP => Self::IpIp,
+            IP6TNL => Self::Ip6Tnl,
             SIT => Self::SitTun,
             GRE => Self::GreTun,
             IP6GRE => Self::GreTun6,
@@ -332,6 +343,8 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for InfoKind {
             XFRM => Self::Xfrm,
             HSR => Self::Hsr,
             GENEVE => Self::Geneve,
+            NETKIT => Self::Netkit,
+            VXCAN => Self::Vxcan,
             _ => Self::Other(s),
         })
     }

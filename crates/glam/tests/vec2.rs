@@ -910,6 +910,7 @@ macro_rules! impl_vec2_signed_tests {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_signed_integer_tests {
     ($t:ident, $new:ident, $vec2:ident, $vec3:ident, $mask:ident) => {
         impl_vec2_signed_tests!($t, $new, $vec2, $vec3, $mask);
@@ -996,6 +997,7 @@ macro_rules! impl_vec2_signed_integer_tests {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_unsigned_integer_tests {
     ($t:ident, $new:ident, $vec2:ident, $vec3:ident, $mask:ident) => {
         impl_vec2_tests!($t, $new, $vec2, $vec3, $mask);
@@ -1057,6 +1059,7 @@ macro_rules! impl_vec2_unsigned_integer_tests {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_eq_hash_tests {
     ($t:ident, $new:ident) => {
         glam_test!(test_ve2_hash, {
@@ -1165,7 +1168,7 @@ macro_rules! impl_vec2_float_tests {
                 assert!(!$vec2::NAN.max($vec2::ZERO).is_nan_mask().all());
                 assert!($vec2::ZERO.max($vec2::NAN).is_nan_mask().all());
                 assert!($vec2::NAN.max($vec2::NAN).is_nan_mask().all());
-            } else if $vec2::USES_WASM32_SIMD {
+            } else if $vec2::USES_WASM_SIMD {
                 assert!($vec2::NAN.min($vec2::ZERO).is_nan_mask().all());
                 assert!(!$vec2::ZERO.min($vec2::NAN).is_nan_mask().all());
                 assert!($vec2::NAN.min($vec2::NAN).is_nan_mask().all());
@@ -1195,7 +1198,7 @@ macro_rules! impl_vec2_float_tests {
             } else if $vec2::USES_SSE2 {
                 assert!(v.min_element().is_nan());
                 assert!(v.max_element().is_nan());
-            } else if $vec2::USES_WASM32_SIMD {
+            } else if $vec2::USES_WASM_SIMD {
                 assert_eq!(2.0, v.min_element());
                 assert_eq!(2.0, v.max_element());
             } else if $vec2::USES_CORE_SIMD {
@@ -1240,7 +1243,7 @@ macro_rules! impl_vec2_float_tests {
                         .is_nan_mask()
                         .all());
                 }
-            } else if $vec2::USES_WASM32_SIMD {
+            } else if $vec2::USES_WASM_SIMD {
                 assert!($vec2::NAN
                     .clamp($vec2::NEG_ONE, $vec2::ONE)
                     .is_nan_mask()
@@ -1506,6 +1509,83 @@ macro_rules! impl_vec2_float_tests {
             );
         });
 
+        glam_test!(test_exp2, {
+            assert_approx_eq!(
+                $vec2::new(1.0, 2.0).exp2(),
+                $vec2::new((1.0 as $t).exp2(), (2.0 as $t).exp2(),),
+                1e-5
+            );
+        });
+
+        glam_test!(test_ln, {
+            assert_approx_eq!(
+                $vec2::new(1.0, 2.0).ln(),
+                $vec2::new((1.0 as $t).ln(), (2.0 as $t).ln(),),
+                1e-5
+            );
+            assert!($vec2::NEG_ONE.ln().is_nan());
+            assert_eq!($vec2::ZERO.ln(), $vec2::NEG_INFINITY);
+        });
+
+        glam_test!(test_log2, {
+            assert_approx_eq!(
+                $vec2::new(1.0, 2.0).log2(),
+                $vec2::new((1.0 as $t).log2(), (2.0 as $t).log2(),),
+                1e-5
+            );
+            assert!($vec2::NEG_ONE.log2().is_nan());
+            assert_eq!($vec2::ZERO.log2(), $vec2::NEG_INFINITY);
+        });
+
+        glam_test!(test_sqrt, {
+            assert_approx_eq!(
+                $vec2::new(1.0, 2.0).sqrt(),
+                $vec2::new((1.0 as $t).sqrt(), (2.0 as $t).sqrt(),),
+                1e-5
+            );
+            assert!($vec2::NEG_ONE.sqrt().is_nan());
+        });
+
+        glam_test!(test_sin, {
+            assert_approx_eq!(
+                $vec2::new(1.0, 2.0).sin(),
+                $vec2::new((1.0 as $t).sin(), (2.0 as $t).sin(),),
+                1e-5
+            );
+        });
+
+        glam_test!(test_cos, {
+            assert_approx_eq!(
+                $vec2::new(1.0, 2.0).cos(),
+                $vec2::new((1.0 as $t).cos(), (2.0 as $t).cos(),),
+                1e-5
+            );
+        });
+
+        glam_test!(test_sin_cos, {
+            let (s, c) = $vec2::new(1.0, 2.0).sin_cos();
+            assert_approx_eq!(s, $vec2::new((1.0 as $t).sin(), (2.0 as $t).sin(),), 1e-5);
+            assert_approx_eq!(c, $vec2::new((1.0 as $t).cos(), (2.0 as $t).cos(),), 1e-5);
+        });
+
+        glam_test!(test_step, {
+            use glam::FloatExt;
+            assert_approx_eq!(
+                $vec2::new(1.0, 2.0).step($vec2::splat(2.5)),
+                $vec2::new((1.0 as $t).step(2.5), (2.0 as $t).step(2.5),),
+                1e-5
+            );
+        });
+
+        glam_test!(test_saturate, {
+            use glam::FloatExt;
+            assert_approx_eq!(
+                $vec2::new(1.0, 2.0).saturate(),
+                $vec2::new((1.0 as $t).saturate(), (2.0 as $t).saturate(),),
+                1e-5
+            );
+        });
+
         glam_test!(test_angle_to, {
             let angle = $vec2::new(1.0, 0.0).angle_to($vec2::new(0.0, 1.0));
             assert_approx_eq!(core::$t::consts::FRAC_PI_2, angle, 1e-6);
@@ -1629,6 +1709,7 @@ macro_rules! impl_vec2_float_tests {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_scalar_shift_op_test {
     ($vec2:ident, $t_min:literal, $t_max:literal, $rhs_min:literal, $rhs_max:literal) => {
         glam_test!(test_vec2_scalar_shift_ops, {
@@ -1670,6 +1751,7 @@ macro_rules! impl_vec2_scalar_shift_op_test {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_scalar_shift_op_tests {
     ($vec2:ident, $t_min:literal, $t_max:literal) => {
         mod shift_by_i8 {
@@ -1707,6 +1789,7 @@ macro_rules! impl_vec2_scalar_shift_op_tests {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_shift_op_test {
     ($vec2:ident, $rhs:ident, $t_min:literal, $t_max:literal) => {
         glam_test!(test_vec2_shift_ops, {
@@ -1735,12 +1818,15 @@ macro_rules! impl_vec2_shift_op_test {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_shift_op_tests {
     ($vec2:ident) => {
+        #[cfg(feature = "i32")]
         mod shift_ivec2_by_ivec2 {
             use super::*;
             impl_vec2_shift_op_test!($vec2, IVec2, 0, 2);
         }
+        #[cfg(feature = "u32")]
         mod shift_ivec2_by_uvec2 {
             use super::*;
             impl_vec2_shift_op_test!($vec2, UVec2, 0, 2);
@@ -1748,6 +1834,7 @@ macro_rules! impl_vec2_shift_op_tests {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_scalar_bit_op_tests {
     ($vec2:ident, $t_min:literal, $t_max:literal) => {
         glam_test!(test_vec2_scalar_bit_ops, {
@@ -1801,6 +1888,7 @@ macro_rules! impl_vec2_scalar_bit_op_tests {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_vec2_bit_op_tests {
     ($vec2:ident, $t_min:literal, $t_max:literal) => {
         glam_test!(test_vec2_bit_ops, {
@@ -1885,134 +1973,335 @@ mod vec2 {
     });
 
     glam_test!(test_as, {
-        use glam::{
-            DVec2, I16Vec2, I64Vec2, I8Vec2, IVec2, U16Vec2, U64Vec2, U8Vec2, USizeVec2, UVec2,
-        };
+        #[cfg(feature = "f64")]
+        use glam::DVec2;
+        #[cfg(feature = "i16")]
+        use glam::I16Vec2;
+        #[cfg(feature = "i64")]
+        use glam::I64Vec2;
+        #[cfg(feature = "i8")]
+        use glam::I8Vec2;
+        #[cfg(feature = "isize")]
+        use glam::ISizeVec2;
+        #[cfg(feature = "i32")]
+        use glam::IVec2;
+        #[cfg(feature = "u16")]
+        use glam::U16Vec2;
+        #[cfg(feature = "u64")]
+        use glam::U64Vec2;
+        #[cfg(feature = "u8")]
+        use glam::U8Vec2;
+        #[cfg(feature = "usize")]
+        use glam::USizeVec2;
+        #[cfg(feature = "u32")]
+        use glam::UVec2;
+
+        #[cfg(feature = "f64")]
         assert_eq!(DVec2::new(-1.0, -2.0), Vec2::new(-1.0, -2.0).as_dvec2());
+        #[cfg(feature = "i8")]
         assert_eq!(I8Vec2::new(-1, -2), Vec2::new(-1.0, -2.0).as_i8vec2());
+        #[cfg(feature = "u8")]
         assert_eq!(U8Vec2::new(1, 2), Vec2::new(1.0, 2.0).as_u8vec2());
+        #[cfg(feature = "i16")]
         assert_eq!(I16Vec2::new(-1, -2), Vec2::new(-1.0, -2.0).as_i16vec2());
+        #[cfg(feature = "u16")]
         assert_eq!(U16Vec2::new(1, 2), Vec2::new(1.0, 2.0).as_u16vec2());
+        #[cfg(feature = "i32")]
         assert_eq!(IVec2::new(-1, -2), Vec2::new(-1.0, -2.0).as_ivec2());
+        #[cfg(feature = "u32")]
         assert_eq!(UVec2::new(1, 2), Vec2::new(1.0, 2.0).as_uvec2());
+        #[cfg(feature = "i64")]
         assert_eq!(I64Vec2::new(-1, -2), Vec2::new(-1.0, -2.0).as_i64vec2());
+        #[cfg(feature = "u64")]
         assert_eq!(U64Vec2::new(1, 2), Vec2::new(1.0, 2.0).as_u64vec2());
+        #[cfg(feature = "isize")]
+        assert_eq!(ISizeVec2::new(-1, -2), Vec2::new(-1.0, -2.0).as_isizevec2());
+        #[cfg(feature = "usize")]
         assert_eq!(USizeVec2::new(1, 2), Vec2::new(1.0, 2.0).as_usizevec2());
 
-        assert_eq!(Vec2::new(-1.0, -2.0), DVec2::new(-1.0, -2.0).as_vec2());
-        assert_eq!(I8Vec2::new(-1, -2), DVec2::new(-1.0, -2.0).as_i8vec2());
-        assert_eq!(U8Vec2::new(1, 2), DVec2::new(1.0, 2.0).as_u8vec2());
-        assert_eq!(I16Vec2::new(-1, -2), DVec2::new(-1.0, -2.0).as_i16vec2());
-        assert_eq!(U16Vec2::new(1, 2), DVec2::new(1.0, 2.0).as_u16vec2());
-        assert_eq!(IVec2::new(-1, -2), DVec2::new(-1.0, -2.0).as_ivec2());
-        assert_eq!(UVec2::new(1, 2), DVec2::new(1.0, 2.0).as_uvec2());
-        assert_eq!(I64Vec2::new(-1, -2), DVec2::new(-1.0, -2.0).as_i64vec2());
-        assert_eq!(U64Vec2::new(1, 2), DVec2::new(1.0, 2.0).as_u64vec2());
-        assert_eq!(USizeVec2::new(1, 2), DVec2::new(1.0, 2.0).as_usizevec2());
+        #[cfg(feature = "f64")]
+        {
+            assert_eq!(Vec2::new(-1.0, -2.0), DVec2::new(-1.0, -2.0).as_vec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(-1, -2), DVec2::new(-1.0, -2.0).as_i8vec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), DVec2::new(1.0, 2.0).as_u8vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(-1, -2), DVec2::new(-1.0, -2.0).as_i16vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), DVec2::new(1.0, 2.0).as_u16vec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(-1, -2), DVec2::new(-1.0, -2.0).as_ivec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), DVec2::new(1.0, 2.0).as_uvec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(-1, -2), DVec2::new(-1.0, -2.0).as_i64vec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), DVec2::new(1.0, 2.0).as_u64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(
+                ISizeVec2::new(-1, -2),
+                DVec2::new(-1.0, -2.0).as_isizevec2()
+            );
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), DVec2::new(1.0, 2.0).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(-1.0, -2.0), I8Vec2::new(-1, -2).as_vec2());
-        assert_eq!(DVec2::new(-1.0, -2.0), I8Vec2::new(-1, -2).as_dvec2());
-        assert_eq!(U8Vec2::new(1, 2), I8Vec2::new(1, 2).as_u8vec2());
-        assert_eq!(I16Vec2::new(-1, -2), I8Vec2::new(-1, -2).as_i16vec2());
-        assert_eq!(U16Vec2::new(1, 2), I8Vec2::new(1, 2).as_u16vec2());
-        assert_eq!(IVec2::new(-1, -2), I8Vec2::new(-1, -2).as_ivec2());
-        assert_eq!(UVec2::new(1, 2), I8Vec2::new(1, 2).as_uvec2());
-        assert_eq!(I64Vec2::new(-1, -2), I8Vec2::new(-1, -2).as_i64vec2());
-        assert_eq!(U64Vec2::new(1, 2), I8Vec2::new(1, 2).as_u64vec2());
-        assert_eq!(USizeVec2::new(1, 2), I8Vec2::new(1, 2).as_usizevec2());
+        #[cfg(feature = "i8")]
+        {
+            assert_eq!(Vec2::new(-1.0, -2.0), I8Vec2::new(-1, -2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(-1.0, -2.0), I8Vec2::new(-1, -2).as_dvec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), I8Vec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(-1, -2), I8Vec2::new(-1, -2).as_i16vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), I8Vec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(-1, -2), I8Vec2::new(-1, -2).as_ivec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), I8Vec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(-1, -2), I8Vec2::new(-1, -2).as_i64vec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), I8Vec2::new(1, 2).as_u64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(-1, -2), I8Vec2::new(-1, -2).as_isizevec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), I8Vec2::new(1, 2).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(1.0, 2.0), U8Vec2::new(1, 2).as_vec2());
-        assert_eq!(DVec2::new(1.0, 2.0), U8Vec2::new(1, 2).as_dvec2());
-        assert_eq!(I8Vec2::new(1, 2), U8Vec2::new(1, 2).as_i8vec2());
-        assert_eq!(I16Vec2::new(1, 2), U8Vec2::new(1, 2).as_i16vec2());
-        assert_eq!(U16Vec2::new(1, 2), U8Vec2::new(1, 2).as_u16vec2());
-        assert_eq!(IVec2::new(1, 2), U8Vec2::new(1, 2).as_ivec2());
-        assert_eq!(UVec2::new(1, 2), U8Vec2::new(1, 2).as_uvec2());
-        assert_eq!(I64Vec2::new(1, 2), U8Vec2::new(1, 2).as_i64vec2());
-        assert_eq!(U64Vec2::new(1, 2), U8Vec2::new(1, 2).as_u64vec2());
-        assert_eq!(USizeVec2::new(1, 2), U8Vec2::new(1, 2).as_usizevec2());
+        #[cfg(feature = "u8")]
+        {
+            assert_eq!(Vec2::new(1.0, 2.0), U8Vec2::new(1, 2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(1.0, 2.0), U8Vec2::new(1, 2).as_dvec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(1, 2), U8Vec2::new(1, 2).as_i8vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(1, 2), U8Vec2::new(1, 2).as_i16vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), U8Vec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(1, 2), U8Vec2::new(1, 2).as_ivec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), U8Vec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(1, 2), U8Vec2::new(1, 2).as_i64vec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), U8Vec2::new(1, 2).as_u64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(1, 2), U8Vec2::new(1, 2).as_isizevec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), U8Vec2::new(1, 2).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(-1.0, -2.0), I16Vec2::new(-1, -2).as_vec2());
-        assert_eq!(DVec2::new(-1.0, -2.0), I16Vec2::new(-1, -2).as_dvec2());
-        assert_eq!(I8Vec2::new(-1, -2), I16Vec2::new(-1, -2).as_i8vec2());
-        assert_eq!(U8Vec2::new(1, 2), I16Vec2::new(1, 2).as_u8vec2());
-        assert_eq!(U16Vec2::new(1, 2), I16Vec2::new(1, 2).as_u16vec2());
-        assert_eq!(IVec2::new(-1, -2), I16Vec2::new(-1, -2).as_ivec2());
-        assert_eq!(UVec2::new(1, 2), I16Vec2::new(1, 2).as_uvec2());
-        assert_eq!(I64Vec2::new(-1, -2), I16Vec2::new(-1, -2).as_i64vec2());
-        assert_eq!(U64Vec2::new(1, 2), I16Vec2::new(1, 2).as_u64vec2());
-        assert_eq!(USizeVec2::new(1, 2), I16Vec2::new(1, 2).as_usizevec2());
+        #[cfg(feature = "i16")]
+        {
+            assert_eq!(Vec2::new(-1.0, -2.0), I16Vec2::new(-1, -2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(-1.0, -2.0), I16Vec2::new(-1, -2).as_dvec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(-1, -2), I16Vec2::new(-1, -2).as_i8vec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), I16Vec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), I16Vec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(-1, -2), I16Vec2::new(-1, -2).as_ivec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), I16Vec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(-1, -2), I16Vec2::new(-1, -2).as_i64vec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), I16Vec2::new(1, 2).as_u64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(-1, -2), I16Vec2::new(-1, -2).as_isizevec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), I16Vec2::new(1, 2).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(1.0, 2.0), U16Vec2::new(1, 2).as_vec2());
-        assert_eq!(DVec2::new(1.0, 2.0), U16Vec2::new(1, 2).as_dvec2());
-        assert_eq!(I8Vec2::new(1, 2), U16Vec2::new(1, 2).as_i8vec2());
-        assert_eq!(U8Vec2::new(1, 2), U16Vec2::new(1, 2).as_u8vec2());
-        assert_eq!(I16Vec2::new(1, 2), U16Vec2::new(1, 2).as_i16vec2());
-        assert_eq!(IVec2::new(1, 2), U16Vec2::new(1, 2).as_ivec2());
-        assert_eq!(UVec2::new(1, 2), U16Vec2::new(1, 2).as_uvec2());
-        assert_eq!(I64Vec2::new(1, 2), U16Vec2::new(1, 2).as_i64vec2());
-        assert_eq!(U64Vec2::new(1, 2), U16Vec2::new(1, 2).as_u64vec2());
-        assert_eq!(USizeVec2::new(1, 2), U16Vec2::new(1, 2).as_usizevec2());
+        #[cfg(feature = "u16")]
+        {
+            assert_eq!(Vec2::new(1.0, 2.0), U16Vec2::new(1, 2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(1.0, 2.0), U16Vec2::new(1, 2).as_dvec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(1, 2), U16Vec2::new(1, 2).as_i8vec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), U16Vec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(1, 2), U16Vec2::new(1, 2).as_i16vec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(1, 2), U16Vec2::new(1, 2).as_ivec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), U16Vec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(1, 2), U16Vec2::new(1, 2).as_i64vec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), U16Vec2::new(1, 2).as_u64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(1, 2), U16Vec2::new(1, 2).as_isizevec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), U16Vec2::new(1, 2).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(-1.0, -2.0), IVec2::new(-1, -2).as_vec2());
-        assert_eq!(DVec2::new(-1.0, -2.0), IVec2::new(-1, -2).as_dvec2());
-        assert_eq!(UVec2::new(1, 2), IVec2::new(1, 2).as_uvec2());
-        assert_eq!(I8Vec2::new(-1, -2), IVec2::new(-1, -2).as_i8vec2());
-        assert_eq!(U8Vec2::new(1, 2), IVec2::new(1, 2).as_u8vec2());
-        assert_eq!(I16Vec2::new(-1, -2), IVec2::new(-1, -2).as_i16vec2());
-        assert_eq!(U16Vec2::new(1, 2), IVec2::new(1, 2).as_u16vec2());
-        assert_eq!(I64Vec2::new(-1, -2), IVec2::new(-1, -2).as_i64vec2());
-        assert_eq!(U64Vec2::new(1, 2), IVec2::new(1, 2).as_u64vec2());
-        assert_eq!(USizeVec2::new(1, 2), IVec2::new(1, 2).as_usizevec2());
+        #[cfg(feature = "i32")]
+        {
+            assert_eq!(Vec2::new(-1.0, -2.0), IVec2::new(-1, -2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(-1.0, -2.0), IVec2::new(-1, -2).as_dvec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), IVec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(-1, -2), IVec2::new(-1, -2).as_i8vec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), IVec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(-1, -2), IVec2::new(-1, -2).as_i16vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), IVec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(-1, -2), IVec2::new(-1, -2).as_i64vec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), IVec2::new(1, 2).as_u64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(-1, -2), IVec2::new(-1, -2).as_isizevec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), IVec2::new(1, 2).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(1.0, 2.0), UVec2::new(1, 2).as_vec2());
-        assert_eq!(DVec2::new(1.0, 2.0), UVec2::new(1, 2).as_dvec2());
-        assert_eq!(I8Vec2::new(1, 2), UVec2::new(1, 2).as_i8vec2());
-        assert_eq!(U8Vec2::new(1, 2), UVec2::new(1, 2).as_u8vec2());
-        assert_eq!(I16Vec2::new(1, 2), UVec2::new(1, 2).as_i16vec2());
-        assert_eq!(U16Vec2::new(1, 2), UVec2::new(1, 2).as_u16vec2());
-        assert_eq!(IVec2::new(1, 2), UVec2::new(1, 2).as_ivec2());
-        assert_eq!(I64Vec2::new(1, 2), UVec2::new(1, 2).as_i64vec2());
-        assert_eq!(U64Vec2::new(1, 2), UVec2::new(1, 2).as_u64vec2());
-        assert_eq!(USizeVec2::new(1, 2), UVec2::new(1, 2).as_usizevec2());
+        #[cfg(feature = "u32")]
+        {
+            assert_eq!(Vec2::new(1.0, 2.0), UVec2::new(1, 2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(1.0, 2.0), UVec2::new(1, 2).as_dvec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(1, 2), UVec2::new(1, 2).as_i8vec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), UVec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(1, 2), UVec2::new(1, 2).as_i16vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), UVec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(1, 2), UVec2::new(1, 2).as_ivec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(1, 2), UVec2::new(1, 2).as_i64vec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), UVec2::new(1, 2).as_u64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(1, 2), UVec2::new(1, 2).as_isizevec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), UVec2::new(1, 2).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(-1.0, -2.0), I64Vec2::new(-1, -2).as_vec2());
-        assert_eq!(DVec2::new(-1.0, -2.0), I64Vec2::new(-1, -2).as_dvec2());
-        assert_eq!(U8Vec2::new(1, 2), I64Vec2::new(1, 2).as_u8vec2());
-        assert_eq!(I8Vec2::new(-1, -2), I64Vec2::new(-1, -2).as_i8vec2());
-        assert_eq!(U16Vec2::new(1, 2), I64Vec2::new(1, 2).as_u16vec2());
-        assert_eq!(I16Vec2::new(-1, -2), I64Vec2::new(-1, -2).as_i16vec2());
-        assert_eq!(UVec2::new(1, 2), I64Vec2::new(1, 2).as_uvec2());
-        assert_eq!(IVec2::new(-1, -2), I64Vec2::new(-1, -2).as_ivec2());
-        assert_eq!(U64Vec2::new(1, 2), I64Vec2::new(1, 2).as_u64vec2());
-        assert_eq!(USizeVec2::new(1, 2), I64Vec2::new(1, 2).as_usizevec2());
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(Vec2::new(-1.0, -2.0), I64Vec2::new(-1, -2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(-1.0, -2.0), I64Vec2::new(-1, -2).as_dvec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), I64Vec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(-1, -2), I64Vec2::new(-1, -2).as_i8vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), I64Vec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(-1, -2), I64Vec2::new(-1, -2).as_i16vec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), I64Vec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(-1, -2), I64Vec2::new(-1, -2).as_ivec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), I64Vec2::new(1, 2).as_u64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(-1, -2), I64Vec2::new(-1, -2).as_isizevec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), I64Vec2::new(1, 2).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(1.0, 2.0), U64Vec2::new(1, 2).as_vec2());
-        assert_eq!(DVec2::new(1.0, 2.0), U64Vec2::new(1, 2).as_dvec2());
-        assert_eq!(I8Vec2::new(1, 2), U64Vec2::new(1, 2).as_i8vec2());
-        assert_eq!(U8Vec2::new(1, 2), U64Vec2::new(1, 2).as_u8vec2());
-        assert_eq!(I16Vec2::new(1, 2), U64Vec2::new(1, 2).as_i16vec2());
-        assert_eq!(U16Vec2::new(1, 2), U64Vec2::new(1, 2).as_u16vec2());
-        assert_eq!(IVec2::new(1, 2), U64Vec2::new(1, 2).as_ivec2());
-        assert_eq!(UVec2::new(1, 2), U64Vec2::new(1, 2).as_uvec2());
-        assert_eq!(I64Vec2::new(1, 2), U64Vec2::new(1, 2).as_i64vec2());
-        assert_eq!(USizeVec2::new(1, 2), U64Vec2::new(1, 2).as_usizevec2());
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(Vec2::new(1.0, 2.0), U64Vec2::new(1, 2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(1.0, 2.0), U64Vec2::new(1, 2).as_dvec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(1, 2), U64Vec2::new(1, 2).as_i8vec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), U64Vec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(1, 2), U64Vec2::new(1, 2).as_i16vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), U64Vec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(1, 2), U64Vec2::new(1, 2).as_ivec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), U64Vec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(1, 2), U64Vec2::new(1, 2).as_i64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(1, 2), U64Vec2::new(1, 2).as_isizevec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), U64Vec2::new(1, 2).as_usizevec2());
+        }
 
-        assert_eq!(Vec2::new(1.0, 2.0), USizeVec2::new(1, 2).as_vec2());
-        assert_eq!(DVec2::new(1.0, 2.0), USizeVec2::new(1, 2).as_dvec2());
-        assert_eq!(I8Vec2::new(1, 2), USizeVec2::new(1, 2).as_i8vec2());
-        assert_eq!(U8Vec2::new(1, 2), USizeVec2::new(1, 2).as_u8vec2());
-        assert_eq!(I16Vec2::new(1, 2), USizeVec2::new(1, 2).as_i16vec2());
-        assert_eq!(U16Vec2::new(1, 2), USizeVec2::new(1, 2).as_u16vec2());
-        assert_eq!(IVec2::new(1, 2), USizeVec2::new(1, 2).as_ivec2());
-        assert_eq!(UVec2::new(1, 2), USizeVec2::new(1, 2).as_uvec2());
-        assert_eq!(I64Vec2::new(1, 2), USizeVec2::new(1, 2).as_i64vec2());
-        assert_eq!(U64Vec2::new(1, 2), USizeVec2::new(1, 2).as_u64vec2());
+        #[cfg(feature = "isize")]
+        {
+            assert_eq!(Vec2::new(-1.0, -2.0), ISizeVec2::new(-1, -2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(-1.0, -2.0), ISizeVec2::new(-1, -2).as_dvec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), ISizeVec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(-1, -2), ISizeVec2::new(-1, -2).as_i8vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), ISizeVec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(-1, -2), ISizeVec2::new(-1, -2).as_i16vec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), ISizeVec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(-1, -2), ISizeVec2::new(-1, -2).as_ivec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(-1, -2), ISizeVec2::new(-1, -2).as_i64vec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), ISizeVec2::new(1, 2).as_u64vec2());
+            #[cfg(feature = "usize")]
+            assert_eq!(USizeVec2::new(1, 2), ISizeVec2::new(1, 2).as_usizevec2());
+        }
+
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(Vec2::new(1.0, 2.0), USizeVec2::new(1, 2).as_vec2());
+            #[cfg(feature = "f64")]
+            assert_eq!(DVec2::new(1.0, 2.0), USizeVec2::new(1, 2).as_dvec2());
+            #[cfg(feature = "i8")]
+            assert_eq!(I8Vec2::new(1, 2), USizeVec2::new(1, 2).as_i8vec2());
+            #[cfg(feature = "u8")]
+            assert_eq!(U8Vec2::new(1, 2), USizeVec2::new(1, 2).as_u8vec2());
+            #[cfg(feature = "i16")]
+            assert_eq!(I16Vec2::new(1, 2), USizeVec2::new(1, 2).as_i16vec2());
+            #[cfg(feature = "u16")]
+            assert_eq!(U16Vec2::new(1, 2), USizeVec2::new(1, 2).as_u16vec2());
+            #[cfg(feature = "i32")]
+            assert_eq!(IVec2::new(1, 2), USizeVec2::new(1, 2).as_ivec2());
+            #[cfg(feature = "u32")]
+            assert_eq!(UVec2::new(1, 2), USizeVec2::new(1, 2).as_uvec2());
+            #[cfg(feature = "i64")]
+            assert_eq!(I64Vec2::new(1, 2), USizeVec2::new(1, 2).as_i64vec2());
+            #[cfg(feature = "isize")]
+            assert_eq!(ISizeVec2::new(1, 2), USizeVec2::new(1, 2).as_isizevec2());
+            #[cfg(feature = "u64")]
+            assert_eq!(U64Vec2::new(1, 2), USizeVec2::new(1, 2).as_u64vec2());
+        }
     });
 
     impl_vec2_float_tests!(f32, vec2, Vec2, Vec3, BVec2);
 }
 
+#[cfg(feature = "f64")]
 mod dvec2 {
     use glam::{dvec2, BVec2, DVec2, DVec3, IVec2, UVec2, Vec2};
 
@@ -2034,11 +2323,27 @@ mod dvec2 {
     impl_vec2_float_tests!(f64, dvec2, DVec2, DVec3, BVec2);
 }
 
+#[cfg(feature = "i8")]
 mod i8vec2 {
-    use glam::{
-        i8vec2, BVec2, I16Vec2, I64Vec2, I8Vec2, I8Vec3, IVec2, U16Vec2, U64Vec2, U8Vec2,
-        USizeVec2, UVec2,
-    };
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "u8")]
+    use glam::U8Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{i8vec2, BVec2, I8Vec2, I8Vec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -2050,61 +2355,95 @@ mod i8vec2 {
     });
 
     glam_test!(test_try_from, {
-        assert_eq!(
-            I8Vec2::new(1, 2),
-            I8Vec2::try_from(U8Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I8Vec2::try_from(U8Vec2::new(u8::MAX, 2)).is_err());
-        assert!(I8Vec2::try_from(U8Vec2::new(1, u8::MAX)).is_err());
+        #[cfg(feature = "u8")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(U8Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(U8Vec2::new(u8::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(U8Vec2::new(1, u8::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I8Vec2::new(1, 2),
-            I8Vec2::try_from(I16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I8Vec2::try_from(I16Vec2::new(i16::MAX, 2)).is_err());
-        assert!(I8Vec2::try_from(I16Vec2::new(1, i16::MAX)).is_err());
+        #[cfg(feature = "i16")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(I16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(I16Vec2::new(i16::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(I16Vec2::new(1, i16::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I8Vec2::new(1, 2),
-            I8Vec2::try_from(U16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I8Vec2::try_from(U16Vec2::new(u16::MAX, 2)).is_err());
-        assert!(I8Vec2::try_from(U16Vec2::new(1, u16::MAX)).is_err());
+        #[cfg(feature = "u16")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(U16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(U16Vec2::new(u16::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(U16Vec2::new(1, u16::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I8Vec2::new(1, 2),
-            I8Vec2::try_from(IVec2::new(1, 2)).unwrap()
-        );
-        assert!(I8Vec2::try_from(IVec2::new(i32::MAX, 2)).is_err());
-        assert!(I8Vec2::try_from(IVec2::new(1, i32::MAX)).is_err());
+        #[cfg(feature = "i32")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(IVec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(IVec2::new(i32::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(IVec2::new(1, i32::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I8Vec2::new(1, 2),
-            I8Vec2::try_from(UVec2::new(1, 2)).unwrap()
-        );
-        assert!(I8Vec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
-        assert!(I8Vec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        #[cfg(feature = "u32")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(UVec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I8Vec2::new(1, 2),
-            I8Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I8Vec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
-        assert!(I8Vec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I8Vec2::new(1, 2),
-            I8Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I8Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
-        assert!(I8Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I8Vec2::new(1, 2),
-            I8Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
-        );
-        assert!(I8Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
-        assert!(I8Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        #[cfg(feature = "isize")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(ISizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(ISizeVec2::new(isize::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(ISizeVec2::new(1, isize::MAX)).is_err());
+        }
+
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(
+                I8Vec2::new(1, 2),
+                I8Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(I8Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
+            assert!(I8Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        }
     });
 
     glam_test!(test_wrapping_add, {
@@ -2163,6 +2502,7 @@ mod i8vec2 {
         );
     });
 
+    #[cfg(feature = "u8")]
     glam_test!(test_checked_add_unsigned, {
         assert_eq!(I8Vec2::MAX.checked_add_unsigned(U8Vec2::ONE), None);
         assert_eq!(
@@ -2171,6 +2511,7 @@ mod i8vec2 {
         );
     });
 
+    #[cfg(feature = "u8")]
     glam_test!(test_checked_sub_unsigned, {
         assert_eq!(I8Vec2::MIN.checked_sub_unsigned(U8Vec2::ONE), None);
         assert_eq!(
@@ -2179,6 +2520,7 @@ mod i8vec2 {
         );
     });
 
+    #[cfg(feature = "u8")]
     glam_test!(test_wrapping_add_unsigned, {
         assert_eq!(
             I8Vec2::new(i8::MAX, i8::MAX).wrapping_add_unsigned(U8Vec2::new(1, 1)),
@@ -2186,6 +2528,7 @@ mod i8vec2 {
         );
     });
 
+    #[cfg(feature = "u8")]
     glam_test!(test_wrapping_sub_unsigned, {
         assert_eq!(
             I8Vec2::new(i8::MIN, i8::MIN).wrapping_sub_unsigned(U8Vec2::new(1, 1)),
@@ -2193,6 +2536,7 @@ mod i8vec2 {
         );
     });
 
+    #[cfg(feature = "u8")]
     glam_test!(test_saturating_add_unsigned, {
         assert_eq!(
             I8Vec2::new(i8::MAX, i8::MAX).saturating_add_unsigned(U8Vec2::new(1, 1)),
@@ -2200,6 +2544,7 @@ mod i8vec2 {
         );
     });
 
+    #[cfg(feature = "u8")]
     glam_test!(test_saturating_sub_unsigned, {
         assert_eq!(
             I8Vec2::new(i8::MIN, i8::MIN).saturating_sub_unsigned(U8Vec2::new(1, 1)),
@@ -2217,11 +2562,27 @@ mod i8vec2 {
     impl_vec2_bit_op_tests!(I8Vec2, -2, 2);
 }
 
+#[cfg(feature = "u8")]
 mod u8vec2 {
-    use glam::{
-        u8vec2, BVec2, I16Vec2, I64Vec2, I8Vec2, IVec2, U16Vec2, U64Vec2, U8Vec2, U8Vec3,
-        USizeVec2, UVec2,
-    };
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{u8vec2, BVec2, U8Vec2, U8Vec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -2233,69 +2594,101 @@ mod u8vec2 {
     });
 
     glam_test!(test_try_from, {
-        assert_eq!(
-            U8Vec2::new(1, 2),
-            U8Vec2::try_from(I8Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U8Vec2::try_from(I8Vec2::new(-1, 2)).is_err());
-        assert!(U8Vec2::try_from(I8Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i8")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(I8Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(I8Vec2::new(-1, 2)).is_err());
+            assert!(U8Vec2::try_from(I8Vec2::new(1, -2)).is_err());
+        }
 
-        assert_eq!(
-            U8Vec2::new(1, 2),
-            U8Vec2::try_from(I16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U8Vec2::try_from(I16Vec2::new(-1, 2)).is_err());
-        assert!(U8Vec2::try_from(I16Vec2::new(1, -2)).is_err());
-        assert!(U8Vec2::try_from(I16Vec2::new(i16::MAX, 2)).is_err());
-        assert!(U8Vec2::try_from(I16Vec2::new(1, i16::MAX)).is_err());
+        #[cfg(feature = "i16")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(I16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(I16Vec2::new(-1, 2)).is_err());
+            assert!(U8Vec2::try_from(I16Vec2::new(1, -2)).is_err());
+            assert!(U8Vec2::try_from(I16Vec2::new(i16::MAX, 2)).is_err());
+            assert!(U8Vec2::try_from(I16Vec2::new(1, i16::MAX)).is_err());
+        }
 
-        assert_eq!(
-            U8Vec2::new(1, 2),
-            U8Vec2::try_from(U16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U8Vec2::try_from(U16Vec2::new(u16::MAX, 2)).is_err());
-        assert!(U8Vec2::try_from(U16Vec2::new(1, u16::MAX)).is_err());
+        #[cfg(feature = "u16")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(U16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(U16Vec2::new(u16::MAX, 2)).is_err());
+            assert!(U8Vec2::try_from(U16Vec2::new(1, u16::MAX)).is_err());
+        }
 
-        assert_eq!(
-            U8Vec2::new(1, 2),
-            U8Vec2::try_from(IVec2::new(1, 2)).unwrap()
-        );
-        assert!(U8Vec2::try_from(IVec2::new(-1, 2)).is_err());
-        assert!(U8Vec2::try_from(IVec2::new(1, -2)).is_err());
+        #[cfg(feature = "i32")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(IVec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(IVec2::new(-1, 2)).is_err());
+            assert!(U8Vec2::try_from(IVec2::new(1, -2)).is_err());
+            assert!(U8Vec2::try_from(IVec2::new(i32::MAX, 2)).is_err());
+            assert!(U8Vec2::try_from(IVec2::new(1, i32::MAX)).is_err());
+        }
 
-        assert!(U8Vec2::try_from(IVec2::new(i32::MAX, 2)).is_err());
-        assert!(U8Vec2::try_from(IVec2::new(1, i32::MAX)).is_err());
+        #[cfg(feature = "u32")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(UVec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
+            assert!(U8Vec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        }
 
-        assert_eq!(
-            U8Vec2::new(1, 2),
-            U8Vec2::try_from(UVec2::new(1, 2)).unwrap()
-        );
-        assert!(U8Vec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
-        assert!(U8Vec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(I64Vec2::new(-1, 2)).is_err());
+            assert!(U8Vec2::try_from(I64Vec2::new(1, -2)).is_err());
+            assert!(U8Vec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
+            assert!(U8Vec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        }
 
-        assert_eq!(
-            U8Vec2::new(1, 2),
-            U8Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U8Vec2::try_from(I64Vec2::new(-1, 2)).is_err());
-        assert!(U8Vec2::try_from(I64Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
+            assert!(U8Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        }
 
-        assert!(U8Vec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
-        assert!(U8Vec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        #[cfg(feature = "isize")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(ISizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(ISizeVec2::new(isize::MAX, 2)).is_err());
+            assert!(U8Vec2::try_from(ISizeVec2::new(1, isize::MAX)).is_err());
+        }
 
-        assert_eq!(
-            U8Vec2::new(1, 2),
-            U8Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U8Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
-        assert!(U8Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
-
-        assert_eq!(
-            U8Vec2::new(1, 2),
-            U8Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
-        );
-        assert!(U8Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
-        assert!(U8Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(
+                U8Vec2::new(1, 2),
+                U8Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(U8Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
+            assert!(U8Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        }
     });
 
     glam_test!(test_wrapping_add, {
@@ -2354,6 +2747,7 @@ mod u8vec2 {
         );
     });
 
+    #[cfg(feature = "i8")]
     glam_test!(test_checked_add_signed, {
         assert_eq!(U8Vec2::MAX.checked_add_signed(I8Vec2::ONE), None);
         assert_eq!(
@@ -2362,6 +2756,7 @@ mod u8vec2 {
         );
     });
 
+    #[cfg(feature = "i8")]
     glam_test!(test_wrapping_add_signed, {
         assert_eq!(
             U8Vec2::new(u8::MAX, u8::MAX).wrapping_add_signed(I8Vec2::new(1, 1)),
@@ -2369,6 +2764,7 @@ mod u8vec2 {
         );
     });
 
+    #[cfg(feature = "i8")]
     glam_test!(test_saturating_add_signed, {
         assert_eq!(
             U8Vec2::new(u8::MAX, u8::MAX).saturating_add_signed(I8Vec2::new(1, 1)),
@@ -2386,11 +2782,27 @@ mod u8vec2 {
     impl_vec2_bit_op_tests!(U8Vec2, 0, 2);
 }
 
+#[cfg(feature = "i16")]
 mod i16vec2 {
-    use glam::{
-        i16vec2, BVec2, I16Vec2, I16Vec3, I64Vec2, I8Vec2, IVec2, U16Vec2, U64Vec2, U8Vec2,
-        USizeVec2, UVec2,
-    };
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "u8")]
+    use glam::U8Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{i16vec2, BVec2, I16Vec2, I16Vec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -2402,50 +2814,80 @@ mod i16vec2 {
     });
 
     glam_test!(test_try_from, {
+        #[cfg(feature = "u8")]
         assert_eq!(I16Vec2::new(1, 2), I16Vec2::from(U8Vec2::new(1, 2)));
+        #[cfg(feature = "i8")]
         assert_eq!(I16Vec2::new(1, 2), I16Vec2::from(I8Vec2::new(1, 2)));
 
-        assert_eq!(
-            I16Vec2::new(1, 2),
-            I16Vec2::try_from(U16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I16Vec2::try_from(U16Vec2::new(u16::MAX, 2)).is_err());
-        assert!(I16Vec2::try_from(U16Vec2::new(1, u16::MAX)).is_err());
+        #[cfg(feature = "u16")]
+        {
+            assert_eq!(
+                I16Vec2::new(1, 2),
+                I16Vec2::try_from(U16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I16Vec2::try_from(U16Vec2::new(u16::MAX, 2)).is_err());
+            assert!(I16Vec2::try_from(U16Vec2::new(1, u16::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I16Vec2::new(1, 2),
-            I16Vec2::try_from(IVec2::new(1, 2)).unwrap()
-        );
-        assert!(I16Vec2::try_from(IVec2::new(i32::MAX, 2)).is_err());
-        assert!(I16Vec2::try_from(IVec2::new(1, i32::MAX)).is_err());
+        #[cfg(feature = "i32")]
+        {
+            assert_eq!(
+                I16Vec2::new(1, 2),
+                I16Vec2::try_from(IVec2::new(1, 2)).unwrap()
+            );
+            assert!(I16Vec2::try_from(IVec2::new(i32::MAX, 2)).is_err());
+            assert!(I16Vec2::try_from(IVec2::new(1, i32::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I16Vec2::new(1, 2),
-            I16Vec2::try_from(UVec2::new(1, 2)).unwrap()
-        );
-        assert!(I16Vec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
-        assert!(I16Vec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        #[cfg(feature = "u32")]
+        {
+            assert_eq!(
+                I16Vec2::new(1, 2),
+                I16Vec2::try_from(UVec2::new(1, 2)).unwrap()
+            );
+            assert!(I16Vec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
+            assert!(I16Vec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I16Vec2::new(1, 2),
-            I16Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I16Vec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
-        assert!(I16Vec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(
+                I16Vec2::new(1, 2),
+                I16Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I16Vec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
+            assert!(I16Vec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I16Vec2::new(1, 2),
-            I16Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I16Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
-        assert!(I16Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(
+                I16Vec2::new(1, 2),
+                I16Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I16Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
+            assert!(I16Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        }
 
-        assert_eq!(
-            I16Vec2::new(1, 2),
-            I16Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
-        );
-        assert!(I16Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
-        assert!(I16Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        #[cfg(feature = "isize")]
+        {
+            assert_eq!(
+                I16Vec2::new(1, 2),
+                I16Vec2::try_from(ISizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(I16Vec2::try_from(ISizeVec2::new(isize::MAX, 2)).is_err());
+            assert!(I16Vec2::try_from(ISizeVec2::new(1, isize::MAX)).is_err());
+        }
+
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(
+                I16Vec2::new(1, 2),
+                I16Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(I16Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
+            assert!(I16Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        }
     });
 
     glam_test!(test_wrapping_add, {
@@ -2504,6 +2946,7 @@ mod i16vec2 {
         );
     });
 
+    #[cfg(feature = "u16")]
     glam_test!(test_checked_add_unsigned, {
         assert_eq!(I16Vec2::MAX.checked_add_unsigned(U16Vec2::ONE), None);
         assert_eq!(
@@ -2512,6 +2955,7 @@ mod i16vec2 {
         );
     });
 
+    #[cfg(feature = "u16")]
     glam_test!(test_checked_sub_unsigned, {
         assert_eq!(I16Vec2::MIN.checked_sub_unsigned(U16Vec2::ONE), None);
         assert_eq!(
@@ -2520,6 +2964,7 @@ mod i16vec2 {
         );
     });
 
+    #[cfg(feature = "u16")]
     glam_test!(test_wrapping_add_unsigned, {
         assert_eq!(
             I16Vec2::new(i16::MAX, i16::MAX).wrapping_add_unsigned(U16Vec2::new(1, 1)),
@@ -2527,6 +2972,7 @@ mod i16vec2 {
         );
     });
 
+    #[cfg(feature = "u16")]
     glam_test!(test_wrapping_sub_unsigned, {
         assert_eq!(
             I16Vec2::new(i16::MIN, i16::MIN).wrapping_sub_unsigned(U16Vec2::new(1, 1)),
@@ -2534,6 +2980,7 @@ mod i16vec2 {
         );
     });
 
+    #[cfg(feature = "u16")]
     glam_test!(test_saturating_add_unsigned, {
         assert_eq!(
             I16Vec2::new(i16::MAX, i16::MAX).saturating_add_unsigned(U16Vec2::new(1, 1)),
@@ -2541,6 +2988,7 @@ mod i16vec2 {
         );
     });
 
+    #[cfg(feature = "u16")]
     glam_test!(test_saturating_sub_unsigned, {
         assert_eq!(
             I16Vec2::new(i16::MIN, i16::MIN).saturating_sub_unsigned(U16Vec2::new(1, 1)),
@@ -2558,11 +3006,25 @@ mod i16vec2 {
     impl_vec2_bit_op_tests!(I16Vec2, -2, 2);
 }
 
+#[cfg(feature = "u16")]
 mod u16vec2 {
-    use glam::{
-        u16vec2, BVec2, I16Vec2, I64Vec2, I8Vec2, IVec2, U16Vec2, U16Vec3, U64Vec2, USizeVec2,
-        UVec2,
-    };
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{u16vec2, BVec2, U16Vec2, U16Vec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -2574,60 +3036,89 @@ mod u16vec2 {
     });
 
     glam_test!(test_try_from, {
-        assert_eq!(
-            U16Vec2::new(1, 2),
-            U16Vec2::try_from(I8Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U16Vec2::try_from(I8Vec2::new(-1, 2)).is_err());
-        assert!(U16Vec2::try_from(I8Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i8")]
+        {
+            assert_eq!(
+                U16Vec2::new(1, 2),
+                U16Vec2::try_from(I8Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U16Vec2::try_from(I8Vec2::new(-1, 2)).is_err());
+            assert!(U16Vec2::try_from(I8Vec2::new(1, -2)).is_err());
+        }
 
-        assert_eq!(
-            U16Vec2::new(1, 2),
-            U16Vec2::try_from(I16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U16Vec2::try_from(I16Vec2::new(-1, 2)).is_err());
-        assert!(U16Vec2::try_from(I16Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i16")]
+        {
+            assert_eq!(
+                U16Vec2::new(1, 2),
+                U16Vec2::try_from(I16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U16Vec2::try_from(I16Vec2::new(-1, 2)).is_err());
+            assert!(U16Vec2::try_from(I16Vec2::new(1, -2)).is_err());
+        }
 
-        assert_eq!(
-            U16Vec2::new(1, 2),
-            U16Vec2::try_from(IVec2::new(1, 2)).unwrap()
-        );
-        assert!(U16Vec2::try_from(IVec2::new(-1, 2)).is_err());
-        assert!(U16Vec2::try_from(IVec2::new(1, -2)).is_err());
+        #[cfg(feature = "i32")]
+        {
+            assert_eq!(
+                U16Vec2::new(1, 2),
+                U16Vec2::try_from(IVec2::new(1, 2)).unwrap()
+            );
+            assert!(U16Vec2::try_from(IVec2::new(-1, 2)).is_err());
+            assert!(U16Vec2::try_from(IVec2::new(1, -2)).is_err());
+            assert!(U16Vec2::try_from(IVec2::new(i32::MAX, 2)).is_err());
+            assert!(U16Vec2::try_from(IVec2::new(1, i32::MAX)).is_err());
+        }
 
-        assert!(U16Vec2::try_from(IVec2::new(i32::MAX, 2)).is_err());
-        assert!(U16Vec2::try_from(IVec2::new(1, i32::MAX)).is_err());
+        #[cfg(feature = "u32")]
+        {
+            assert_eq!(
+                U16Vec2::new(1, 2),
+                U16Vec2::try_from(UVec2::new(1, 2)).unwrap()
+            );
+            assert!(U16Vec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
+            assert!(U16Vec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        }
 
-        assert_eq!(
-            U16Vec2::new(1, 2),
-            U16Vec2::try_from(UVec2::new(1, 2)).unwrap()
-        );
-        assert!(U16Vec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
-        assert!(U16Vec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(
+                U16Vec2::new(1, 2),
+                U16Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U16Vec2::try_from(I64Vec2::new(-1, 2)).is_err());
+            assert!(U16Vec2::try_from(I64Vec2::new(1, -2)).is_err());
+            assert!(U16Vec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
+            assert!(U16Vec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        }
 
-        assert_eq!(
-            U16Vec2::new(1, 2),
-            U16Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U16Vec2::try_from(I64Vec2::new(-1, 2)).is_err());
-        assert!(U16Vec2::try_from(I64Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(
+                U16Vec2::new(1, 2),
+                U16Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U16Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
+            assert!(U16Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        }
 
-        assert!(U16Vec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
-        assert!(U16Vec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        #[cfg(feature = "isize")]
+        {
+            assert_eq!(
+                U16Vec2::new(1, 2),
+                U16Vec2::try_from(ISizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(U16Vec2::try_from(ISizeVec2::new(isize::MAX, 2)).is_err());
+            assert!(U16Vec2::try_from(ISizeVec2::new(1, isize::MAX)).is_err());
+        }
 
-        assert_eq!(
-            U16Vec2::new(1, 2),
-            U16Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U16Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
-        assert!(U16Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
-
-        assert_eq!(
-            U16Vec2::new(1, 2),
-            U16Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
-        );
-        assert!(U16Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
-        assert!(U16Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(
+                U16Vec2::new(1, 2),
+                U16Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(U16Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
+            assert!(U16Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        }
     });
 
     glam_test!(test_wrapping_add, {
@@ -2686,6 +3177,7 @@ mod u16vec2 {
         );
     });
 
+    #[cfg(feature = "i16")]
     glam_test!(test_checked_add_signed, {
         assert_eq!(U16Vec2::MAX.checked_add_signed(I16Vec2::ONE), None);
         assert_eq!(
@@ -2694,6 +3186,7 @@ mod u16vec2 {
         );
     });
 
+    #[cfg(feature = "i16")]
     glam_test!(test_wrapping_add_signed, {
         assert_eq!(
             U16Vec2::new(u16::MAX, u16::MAX).wrapping_add_signed(I16Vec2::new(1, 1)),
@@ -2701,6 +3194,7 @@ mod u16vec2 {
         );
     });
 
+    #[cfg(feature = "i16")]
     glam_test!(test_saturating_add_signed, {
         assert_eq!(
             U16Vec2::new(u16::MAX, u16::MAX).saturating_add_signed(I16Vec2::new(1, 1)),
@@ -2718,11 +3212,27 @@ mod u16vec2 {
     impl_vec2_bit_op_tests!(U16Vec2, 0, 2);
 }
 
+#[cfg(feature = "i32")]
 mod ivec2 {
-    use glam::{
-        ivec2, BVec2, I16Vec2, I64Vec2, I8Vec2, IVec2, IVec3, U16Vec2, U64Vec2, U8Vec2, USizeVec2,
-        UVec2,
-    };
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "u8")]
+    use glam::U8Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{ivec2, BVec2, IVec2, IVec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -2734,36 +3244,58 @@ mod ivec2 {
     });
 
     glam_test!(test_try_from, {
+        #[cfg(feature = "u8")]
         assert_eq!(IVec2::new(1, 2), IVec2::from(U8Vec2::new(1, 2)));
+        #[cfg(feature = "i8")]
         assert_eq!(IVec2::new(1, 2), IVec2::from(I8Vec2::new(1, 2)));
 
+        #[cfg(feature = "u16")]
         assert_eq!(IVec2::new(1, 2), IVec2::from(U16Vec2::new(1, 2)));
+        #[cfg(feature = "i16")]
         assert_eq!(IVec2::new(1, 2), IVec2::from(I16Vec2::new(1, 2)));
 
-        assert_eq!(IVec2::new(1, 2), IVec2::try_from(UVec2::new(1, 2)).unwrap());
-        assert!(IVec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
-        assert!(IVec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        #[cfg(feature = "u32")]
+        {
+            assert_eq!(IVec2::new(1, 2), IVec2::try_from(UVec2::new(1, 2)).unwrap());
+            assert!(IVec2::try_from(UVec2::new(u32::MAX, 2)).is_err());
+            assert!(IVec2::try_from(UVec2::new(1, u32::MAX)).is_err());
+        }
 
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(
+                IVec2::new(1, 2),
+                IVec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(IVec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
+            assert!(IVec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        }
+
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(
+                IVec2::new(1, 2),
+                IVec2::try_from(U64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(IVec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
+            assert!(IVec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        }
+
+        #[cfg(feature = "isize")]
         assert_eq!(
             IVec2::new(1, 2),
-            IVec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            IVec2::try_from(ISizeVec2::new(1, 2)).unwrap()
         );
-        assert!(IVec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
-        assert!(IVec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
 
-        assert_eq!(
-            IVec2::new(1, 2),
-            IVec2::try_from(U64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(IVec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
-        assert!(IVec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
-
-        assert_eq!(
-            IVec2::new(1, 2),
-            IVec2::try_from(USizeVec2::new(1, 2)).unwrap()
-        );
-        assert!(IVec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
-        assert!(IVec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(
+                IVec2::new(1, 2),
+                IVec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(IVec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
+            assert!(IVec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        }
     });
 
     glam_test!(test_wrapping_add, {
@@ -2822,6 +3354,7 @@ mod ivec2 {
         );
     });
 
+    #[cfg(feature = "u32")]
     glam_test!(test_checked_add_unsigned, {
         assert_eq!(IVec2::MAX.checked_add_unsigned(UVec2::ONE), None);
         assert_eq!(
@@ -2830,6 +3363,7 @@ mod ivec2 {
         );
     });
 
+    #[cfg(feature = "u32")]
     glam_test!(test_checked_sub_unsigned, {
         assert_eq!(IVec2::MIN.checked_sub_unsigned(UVec2::ONE), None);
         assert_eq!(
@@ -2838,6 +3372,7 @@ mod ivec2 {
         );
     });
 
+    #[cfg(feature = "u32")]
     glam_test!(test_wrapping_add_unsigned, {
         assert_eq!(
             IVec2::new(i32::MAX, i32::MAX).wrapping_add_unsigned(UVec2::new(1, 1)),
@@ -2845,6 +3380,7 @@ mod ivec2 {
         );
     });
 
+    #[cfg(feature = "u32")]
     glam_test!(test_wrapping_sub_unsigned, {
         assert_eq!(
             IVec2::new(i32::MIN, i32::MIN).wrapping_sub_unsigned(UVec2::new(1, 1)),
@@ -2852,6 +3388,7 @@ mod ivec2 {
         );
     });
 
+    #[cfg(feature = "u32")]
     glam_test!(test_saturating_add_unsigned, {
         assert_eq!(
             IVec2::new(i32::MAX, i32::MAX).saturating_add_unsigned(UVec2::new(1, 1)),
@@ -2859,6 +3396,7 @@ mod ivec2 {
         );
     });
 
+    #[cfg(feature = "u32")]
     glam_test!(test_saturating_sub_unsigned, {
         assert_eq!(
             IVec2::new(i32::MIN, i32::MIN).saturating_sub_unsigned(UVec2::new(1, 1)),
@@ -2876,11 +3414,27 @@ mod ivec2 {
     impl_vec2_bit_op_tests!(IVec2, -2, 2);
 }
 
+#[cfg(feature = "u32")]
 mod uvec2 {
-    use glam::{
-        uvec2, BVec2, I16Vec2, I64Vec2, I8Vec2, IVec2, U16Vec2, U64Vec2, U8Vec2, USizeVec2, UVec2,
-        UVec3,
-    };
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "u8")]
+    use glam::U8Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    use glam::{uvec2, BVec2, UVec2, UVec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -2892,52 +3446,83 @@ mod uvec2 {
     });
 
     glam_test!(test_try_from, {
-        assert_eq!(
-            UVec2::new(1, 2),
-            UVec2::try_from(I8Vec2::new(1, 2)).unwrap()
-        );
-        assert!(UVec2::try_from(I8Vec2::new(-1, 2)).is_err());
-        assert!(UVec2::try_from(I8Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i8")]
+        {
+            assert_eq!(
+                UVec2::new(1, 2),
+                UVec2::try_from(I8Vec2::new(1, 2)).unwrap()
+            );
+            assert!(UVec2::try_from(I8Vec2::new(-1, 2)).is_err());
+            assert!(UVec2::try_from(I8Vec2::new(1, -2)).is_err());
+        }
 
+        #[cfg(feature = "u8")]
         assert_eq!(UVec2::new(1, 2), UVec2::from(U8Vec2::new(1, 2)));
 
-        assert_eq!(
-            UVec2::new(1, 2),
-            UVec2::try_from(I16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(UVec2::try_from(I16Vec2::new(-1, 2)).is_err());
-        assert!(UVec2::try_from(I16Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i16")]
+        {
+            assert_eq!(
+                UVec2::new(1, 2),
+                UVec2::try_from(I16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(UVec2::try_from(I16Vec2::new(-1, 2)).is_err());
+            assert!(UVec2::try_from(I16Vec2::new(1, -2)).is_err());
+        }
 
+        #[cfg(feature = "u16")]
         assert_eq!(UVec2::new(1, 2), UVec2::from(U16Vec2::new(1, 2)));
 
-        assert_eq!(UVec2::new(1, 2), UVec2::try_from(IVec2::new(1, 2)).unwrap());
-        assert!(UVec2::try_from(IVec2::new(-1, 2)).is_err());
-        assert!(UVec2::try_from(IVec2::new(1, -2)).is_err());
+        #[cfg(feature = "i32")]
+        {
+            assert_eq!(UVec2::new(1, 2), UVec2::try_from(IVec2::new(1, 2)).unwrap());
+            assert!(UVec2::try_from(IVec2::new(-1, 2)).is_err());
+            assert!(UVec2::try_from(IVec2::new(1, -2)).is_err());
+        }
 
-        assert_eq!(
-            UVec2::new(1, 2),
-            UVec2::try_from(I64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(UVec2::try_from(I64Vec2::new(-1, 2)).is_err());
-        assert!(UVec2::try_from(I64Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(
+                UVec2::new(1, 2),
+                UVec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(UVec2::try_from(I64Vec2::new(-1, 2)).is_err());
+            assert!(UVec2::try_from(I64Vec2::new(1, -2)).is_err());
+            assert!(UVec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
+            assert!(UVec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        }
 
-        assert!(UVec2::try_from(I64Vec2::new(i64::MAX, 2)).is_err());
-        assert!(UVec2::try_from(I64Vec2::new(1, i64::MAX)).is_err());
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(
+                UVec2::new(1, 2),
+                UVec2::try_from(U64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(UVec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
+            assert!(UVec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        }
 
-        assert_eq!(
-            UVec2::new(1, 2),
-            UVec2::try_from(U64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(UVec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
-        assert!(UVec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        #[cfg(feature = "isize")]
+        {
+            assert_eq!(
+                UVec2::new(1, 2),
+                UVec2::try_from(ISizeVec2::new(1, 2)).unwrap()
+            );
+            if core::mem::size_of::<isize>() > 4 {
+                assert!(UVec2::try_from(ISizeVec2::new(isize::MAX, 2)).is_err());
+                assert!(UVec2::try_from(ISizeVec2::new(1, isize::MAX)).is_err());
+            }
+        }
 
-        assert_eq!(
-            UVec2::new(1, 2),
-            UVec2::try_from(USizeVec2::new(1, 2)).unwrap()
-        );
-        if core::mem::size_of::<usize>() > 4 {
-            assert!(UVec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
-            assert!(UVec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(
+                UVec2::new(1, 2),
+                UVec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            );
+            if core::mem::size_of::<usize>() > 4 {
+                assert!(UVec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
+                assert!(UVec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+            }
         }
     });
 
@@ -2997,6 +3582,7 @@ mod uvec2 {
         );
     });
 
+    #[cfg(feature = "i32")]
     glam_test!(test_checked_add_signed, {
         assert_eq!(UVec2::MAX.checked_add_signed(IVec2::ONE), None);
         assert_eq!(
@@ -3005,6 +3591,7 @@ mod uvec2 {
         );
     });
 
+    #[cfg(feature = "i32")]
     glam_test!(test_wrapping_add_signed, {
         assert_eq!(
             UVec2::new(u32::MAX, u32::MAX).wrapping_add_signed(IVec2::new(1, 1)),
@@ -3012,6 +3599,7 @@ mod uvec2 {
         );
     });
 
+    #[cfg(feature = "i32")]
     glam_test!(test_saturating_add_signed, {
         assert_eq!(
             UVec2::new(u32::MAX, u32::MAX).saturating_add_signed(IVec2::new(1, 1)),
@@ -3029,11 +3617,27 @@ mod uvec2 {
     impl_vec2_bit_op_tests!(UVec2, 0, 2);
 }
 
+#[cfg(feature = "i64")]
 mod i64vec2 {
-    use glam::{
-        i64vec2, BVec2, I16Vec2, I64Vec2, I64Vec3, I8Vec2, IVec2, U16Vec2, U64Vec2, U8Vec2,
-        USizeVec2, UVec2,
-    };
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "u8")]
+    use glam::U8Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{i64vec2, BVec2, I64Vec2, I64Vec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -3045,27 +3649,45 @@ mod i64vec2 {
     });
 
     glam_test!(test_try_from, {
+        #[cfg(feature = "i8")]
         assert_eq!(I64Vec2::new(1, 2), I64Vec2::from(I8Vec2::new(1, 2)));
+        #[cfg(feature = "u8")]
         assert_eq!(I64Vec2::new(1, 2), I64Vec2::from(U8Vec2::new(1, 2)));
+        #[cfg(feature = "i16")]
         assert_eq!(I64Vec2::new(1, 2), I64Vec2::from(I16Vec2::new(1, 2)));
+        #[cfg(feature = "u16")]
         assert_eq!(I64Vec2::new(1, 2), I64Vec2::from(U16Vec2::new(1, 2)));
+        #[cfg(feature = "i32")]
         assert_eq!(I64Vec2::new(1, 2), I64Vec2::from(IVec2::new(1, 2)));
+        #[cfg(feature = "u32")]
         assert_eq!(I64Vec2::new(1, 2), I64Vec2::from(UVec2::new(1, 2)));
 
-        assert_eq!(
-            I64Vec2::new(1, 2),
-            I64Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(I64Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
-        assert!(I64Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(
+                I64Vec2::new(1, 2),
+                I64Vec2::try_from(U64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(I64Vec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
+            assert!(I64Vec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        }
 
+        #[cfg(feature = "isize")]
         assert_eq!(
             I64Vec2::new(1, 2),
-            I64Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            I64Vec2::try_from(ISizeVec2::new(1, 2)).unwrap()
         );
-        if core::mem::size_of::<usize>() > 4 {
-            assert!(I64Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
-            assert!(I64Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(
+                I64Vec2::new(1, 2),
+                I64Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            );
+            if core::mem::size_of::<usize>() > 4 {
+                assert!(I64Vec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
+                assert!(I64Vec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+            }
         }
     });
 
@@ -3125,6 +3747,7 @@ mod i64vec2 {
         );
     });
 
+    #[cfg(feature = "u64")]
     glam_test!(test_checked_add_unsigned, {
         assert_eq!(I64Vec2::MAX.checked_add_unsigned(U64Vec2::ONE), None);
         assert_eq!(
@@ -3133,6 +3756,7 @@ mod i64vec2 {
         );
     });
 
+    #[cfg(feature = "u64")]
     glam_test!(test_checked_sub_unsigned, {
         assert_eq!(I64Vec2::MIN.checked_sub_unsigned(U64Vec2::ONE), None);
         assert_eq!(
@@ -3141,6 +3765,7 @@ mod i64vec2 {
         );
     });
 
+    #[cfg(feature = "u64")]
     glam_test!(test_wrapping_add_unsigned, {
         assert_eq!(
             I64Vec2::new(i64::MAX, i64::MAX).wrapping_add_unsigned(U64Vec2::new(1, 1)),
@@ -3148,6 +3773,7 @@ mod i64vec2 {
         );
     });
 
+    #[cfg(feature = "u64")]
     glam_test!(test_wrapping_sub_unsigned, {
         assert_eq!(
             I64Vec2::new(i64::MIN, i64::MIN).wrapping_sub_unsigned(U64Vec2::new(1, 1)),
@@ -3155,6 +3781,7 @@ mod i64vec2 {
         );
     });
 
+    #[cfg(feature = "u64")]
     glam_test!(test_saturating_add_unsigned, {
         assert_eq!(
             I64Vec2::new(i64::MAX, i64::MAX).saturating_add_unsigned(U64Vec2::new(1, 1)),
@@ -3162,6 +3789,7 @@ mod i64vec2 {
         );
     });
 
+    #[cfg(feature = "u64")]
     glam_test!(test_saturating_sub_unsigned, {
         assert_eq!(
             I64Vec2::new(i64::MIN, i64::MIN).saturating_sub_unsigned(U64Vec2::new(1, 1)),
@@ -3179,11 +3807,27 @@ mod i64vec2 {
     impl_vec2_bit_op_tests!(I64Vec2, -2, 2);
 }
 
+#[cfg(feature = "u64")]
 mod u64vec2 {
-    use glam::{
-        u64vec2, BVec2, I16Vec2, I64Vec2, I8Vec2, IVec2, U16Vec2, U64Vec2, U64Vec3, U8Vec2,
-        USizeVec2, UVec2,
-    };
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u8")]
+    use glam::U8Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{u64vec2, BVec2, U64Vec2, U64Vec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -3195,40 +3839,62 @@ mod u64vec2 {
     });
 
     glam_test!(test_try_from, {
-        assert_eq!(
-            U64Vec2::new(1, 2),
-            U64Vec2::try_from(I8Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U64Vec2::try_from(I8Vec2::new(-1, 2)).is_err());
-        assert!(U64Vec2::try_from(I8Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i8")]
+        {
+            assert_eq!(
+                U64Vec2::new(1, 2),
+                U64Vec2::try_from(I8Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U64Vec2::try_from(I8Vec2::new(-1, 2)).is_err());
+            assert!(U64Vec2::try_from(I8Vec2::new(1, -2)).is_err());
+        }
 
+        #[cfg(feature = "u8")]
         assert_eq!(U64Vec2::new(1, 2), U64Vec2::from(U8Vec2::new(1, 2)));
 
-        assert_eq!(
-            U64Vec2::new(1, 2),
-            U64Vec2::try_from(I16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(U64Vec2::try_from(I16Vec2::new(-1, 2)).is_err());
-        assert!(U64Vec2::try_from(I16Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i16")]
+        {
+            assert_eq!(
+                U64Vec2::new(1, 2),
+                U64Vec2::try_from(I16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U64Vec2::try_from(I16Vec2::new(-1, 2)).is_err());
+            assert!(U64Vec2::try_from(I16Vec2::new(1, -2)).is_err());
+        }
 
+        #[cfg(feature = "u16")]
         assert_eq!(U64Vec2::new(1, 2), U64Vec2::from(U16Vec2::new(1, 2)));
 
-        assert_eq!(
-            U64Vec2::new(1, 2),
-            U64Vec2::try_from(IVec2::new(1, 2)).unwrap()
-        );
-        assert!(U64Vec2::try_from(IVec2::new(-1, 2)).is_err());
-        assert!(U64Vec2::try_from(IVec2::new(1, -2)).is_err());
+        #[cfg(feature = "i32")]
+        {
+            assert_eq!(
+                U64Vec2::new(1, 2),
+                U64Vec2::try_from(IVec2::new(1, 2)).unwrap()
+            );
+            assert!(U64Vec2::try_from(IVec2::new(-1, 2)).is_err());
+            assert!(U64Vec2::try_from(IVec2::new(1, -2)).is_err());
+        }
 
+        #[cfg(feature = "u32")]
         assert_eq!(U64Vec2::new(1, 2), U64Vec2::from(UVec2::new(1, 2)));
 
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(
+                U64Vec2::new(1, 2),
+                U64Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(U64Vec2::try_from(I64Vec2::new(-1, 2)).is_err());
+            assert!(U64Vec2::try_from(I64Vec2::new(1, -2)).is_err());
+        }
+
+        #[cfg(feature = "isize")]
         assert_eq!(
             U64Vec2::new(1, 2),
-            U64Vec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            U64Vec2::try_from(ISizeVec2::new(1, 2)).unwrap()
         );
-        assert!(U64Vec2::try_from(I64Vec2::new(-1, 2)).is_err());
-        assert!(U64Vec2::try_from(I64Vec2::new(1, -2)).is_err());
 
+        #[cfg(feature = "usize")]
         assert_eq!(
             U64Vec2::new(1, 2),
             U64Vec2::try_from(USizeVec2::new(1, 2)).unwrap()
@@ -3291,14 +3957,16 @@ mod u64vec2 {
         );
     });
 
+    #[cfg(feature = "i64")]
     glam_test!(test_checked_add_signed, {
-        assert_eq!(U16Vec2::MAX.checked_add_signed(I16Vec2::ONE), None);
+        assert_eq!(U64Vec2::MAX.checked_add_signed(I64Vec2::ONE), None);
         assert_eq!(
-            U16Vec2::ONE.checked_add_signed(I16Vec2::NEG_ONE),
-            Some(U16Vec2::ZERO)
+            U64Vec2::ONE.checked_add_signed(I64Vec2::NEG_ONE),
+            Some(U64Vec2::ZERO)
         );
     });
 
+    #[cfg(feature = "i64")]
     glam_test!(test_wrapping_add_signed, {
         assert_eq!(
             U64Vec2::new(u64::MAX, u64::MAX).wrapping_add_signed(I64Vec2::new(1, 1)),
@@ -3306,6 +3974,7 @@ mod u64vec2 {
         );
     });
 
+    #[cfg(feature = "i64")]
     glam_test!(test_saturating_add_signed, {
         assert_eq!(
             U64Vec2::new(u64::MAX, u64::MAX).saturating_add_signed(I64Vec2::new(1, 1)),
@@ -3323,11 +3992,226 @@ mod u64vec2 {
     impl_vec2_bit_op_tests!(U64Vec2, 0, 2);
 }
 
+#[cfg(all(feature = "isize", not(target_arch = "wasm32")))]
+mod isizevec2 {
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "u8")]
+    use glam::U8Vec2;
+    #[cfg(feature = "usize")]
+    use glam::USizeVec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{isizevec2, BVec2, ISizeVec2, ISizeVec3};
+
+    glam_test!(test_align, {
+        use core::mem;
+        assert_eq!(16, mem::size_of::<ISizeVec2>());
+        #[cfg(not(feature = "cuda"))]
+        assert_eq!(8, mem::align_of::<ISizeVec2>());
+        #[cfg(feature = "cuda")]
+        assert_eq!(16, mem::align_of::<ISizeVec2>());
+    });
+
+    glam_test!(test_try_from, {
+        #[cfg(feature = "i8")]
+        assert_eq!(ISizeVec2::new(1, 2), ISizeVec2::from(I8Vec2::new(1, 2)));
+        #[cfg(feature = "u8")]
+        assert_eq!(ISizeVec2::new(1, 2), ISizeVec2::from(U8Vec2::new(1, 2)));
+        #[cfg(feature = "i16")]
+        assert_eq!(ISizeVec2::new(1, 2), ISizeVec2::from(I16Vec2::new(1, 2)));
+        #[cfg(feature = "u16")]
+        assert_eq!(
+            ISizeVec2::new(1, 2),
+            ISizeVec2::try_from(U16Vec2::new(1, 2)).unwrap()
+        );
+        #[cfg(feature = "i32")]
+        assert_eq!(
+            ISizeVec2::new(1, 2),
+            ISizeVec2::try_from(IVec2::new(1, 2)).unwrap()
+        );
+        #[cfg(feature = "u32")]
+        assert_eq!(
+            ISizeVec2::new(1, 2),
+            ISizeVec2::try_from(UVec2::new(1, 2)).unwrap()
+        );
+
+        #[cfg(feature = "u64")]
+        {
+            assert_eq!(
+                ISizeVec2::new(1, 2),
+                ISizeVec2::try_from(U64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(ISizeVec2::try_from(U64Vec2::new(u64::MAX, 2)).is_err());
+            assert!(ISizeVec2::try_from(U64Vec2::new(1, u64::MAX)).is_err());
+        }
+
+        #[cfg(feature = "i64")]
+        assert_eq!(
+            ISizeVec2::new(1, 2),
+            ISizeVec2::try_from(I64Vec2::new(1, 2)).unwrap()
+        );
+
+        #[cfg(feature = "usize")]
+        {
+            assert_eq!(
+                ISizeVec2::new(1, 2),
+                ISizeVec2::try_from(USizeVec2::new(1, 2)).unwrap()
+            );
+            if core::mem::size_of::<usize>() > 4 {
+                assert!(ISizeVec2::try_from(USizeVec2::new(usize::MAX, 2)).is_err());
+                assert!(ISizeVec2::try_from(USizeVec2::new(1, usize::MAX)).is_err());
+            }
+        }
+    });
+
+    glam_test!(test_wrapping_add, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, 5).wrapping_add(ISizeVec2::new(1, 3)),
+            ISizeVec2::new(isize::MIN, 8),
+        );
+    });
+
+    glam_test!(test_wrapping_sub, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, 5).wrapping_sub(ISizeVec2::new(1, 3)),
+            ISizeVec2::new(9223372036854775806, 2)
+        );
+    });
+
+    glam_test!(test_wrapping_mul, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, 5).wrapping_mul(ISizeVec2::new(3, 3)),
+            ISizeVec2::new(9223372036854775805, 15)
+        );
+    });
+
+    glam_test!(test_wrapping_div, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, 5).wrapping_div(ISizeVec2::new(3, 3)),
+            ISizeVec2::new(3074457345618258602, 1)
+        );
+    });
+
+    glam_test!(test_saturating_add, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, isize::MIN).saturating_add(ISizeVec2::new(1, -1)),
+            ISizeVec2::new(isize::MAX, isize::MIN)
+        );
+    });
+
+    glam_test!(test_saturating_sub, {
+        assert_eq!(
+            ISizeVec2::new(isize::MIN, isize::MAX).saturating_sub(ISizeVec2::new(1, -1)),
+            ISizeVec2::new(isize::MIN, isize::MAX)
+        );
+    });
+
+    glam_test!(test_saturating_mul, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, isize::MIN).saturating_mul(ISizeVec2::new(2, 2)),
+            ISizeVec2::new(isize::MAX, isize::MIN)
+        );
+    });
+
+    glam_test!(test_saturating_div, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, isize::MIN).saturating_div(ISizeVec2::new(2, 2)),
+            ISizeVec2::new(4611686018427387903, -4611686018427387904)
+        );
+    });
+
+    #[cfg(feature = "usize")]
+    glam_test!(test_checked_add_unsigned, {
+        assert_eq!(ISizeVec2::MAX.checked_add_unsigned(USizeVec2::ONE), None);
+        assert_eq!(
+            ISizeVec2::NEG_ONE.checked_add_unsigned(USizeVec2::ONE),
+            Some(ISizeVec2::ZERO)
+        );
+    });
+
+    #[cfg(feature = "usize")]
+    glam_test!(test_checked_sub_unsigned, {
+        assert_eq!(ISizeVec2::MIN.checked_sub_unsigned(USizeVec2::ONE), None);
+        assert_eq!(
+            ISizeVec2::ZERO.checked_sub_unsigned(USizeVec2::ONE),
+            Some(ISizeVec2::NEG_ONE)
+        );
+    });
+
+    #[cfg(feature = "usize")]
+    glam_test!(test_wrapping_add_unsigned, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, isize::MAX).wrapping_add_unsigned(USizeVec2::new(1, 1)),
+            ISizeVec2::new(isize::MIN, isize::MIN)
+        );
+    });
+
+    #[cfg(feature = "usize")]
+    glam_test!(test_wrapping_sub_unsigned, {
+        assert_eq!(
+            ISizeVec2::new(isize::MIN, isize::MIN).wrapping_sub_unsigned(USizeVec2::new(1, 1)),
+            ISizeVec2::new(isize::MAX, isize::MAX)
+        );
+    });
+
+    #[cfg(feature = "usize")]
+    glam_test!(test_saturating_add_unsigned, {
+        assert_eq!(
+            ISizeVec2::new(isize::MAX, isize::MAX).saturating_add_unsigned(USizeVec2::new(1, 1)),
+            ISizeVec2::new(isize::MAX, isize::MAX)
+        );
+    });
+
+    #[cfg(feature = "usize")]
+    glam_test!(test_saturating_sub_unsigned, {
+        assert_eq!(
+            ISizeVec2::new(isize::MIN, isize::MIN).saturating_sub_unsigned(USizeVec2::new(1, 1)),
+            ISizeVec2::new(isize::MIN, isize::MIN)
+        );
+    });
+
+    impl_vec2_signed_integer_tests!(isize, isizevec2, ISizeVec2, ISizeVec3, BVec2);
+    impl_vec2_eq_hash_tests!(isize, isizevec2);
+
+    impl_vec2_scalar_shift_op_tests!(ISizeVec2, -2, 2);
+    impl_vec2_shift_op_tests!(ISizeVec2);
+
+    impl_vec2_scalar_bit_op_tests!(ISizeVec2, -2, 2);
+    impl_vec2_bit_op_tests!(ISizeVec2, -2, 2);
+}
+
+#[cfg(feature = "usize")]
 mod usizevec2 {
-    use glam::{
-        usizevec2, BVec2, I16Vec2, I64Vec2, I8Vec2, IVec2, U16Vec2, U64Vec2, U8Vec2, USizeVec2,
-        USizeVec3, UVec2,
-    };
+    #[cfg(feature = "i16")]
+    use glam::I16Vec2;
+    #[cfg(feature = "i64")]
+    use glam::I64Vec2;
+    #[cfg(feature = "i8")]
+    use glam::I8Vec2;
+    #[cfg(feature = "isize")]
+    use glam::ISizeVec2;
+    #[cfg(feature = "i32")]
+    use glam::IVec2;
+    #[cfg(feature = "u16")]
+    use glam::U16Vec2;
+    #[cfg(feature = "u64")]
+    use glam::U64Vec2;
+    #[cfg(feature = "u8")]
+    use glam::U8Vec2;
+    #[cfg(feature = "u32")]
+    use glam::UVec2;
+    use glam::{usizevec2, BVec2, USizeVec2, USizeVec3};
 
     glam_test!(test_align, {
         use core::mem;
@@ -3339,46 +4223,73 @@ mod usizevec2 {
     });
 
     glam_test!(test_try_from, {
-        assert_eq!(
-            USizeVec2::new(1, 2),
-            USizeVec2::try_from(I8Vec2::new(1, 2)).unwrap()
-        );
-        assert!(USizeVec2::try_from(I8Vec2::new(-1, 2)).is_err());
-        assert!(USizeVec2::try_from(I8Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i8")]
+        {
+            assert_eq!(
+                USizeVec2::new(1, 2),
+                USizeVec2::try_from(I8Vec2::new(1, 2)).unwrap()
+            );
+            assert!(USizeVec2::try_from(I8Vec2::new(-1, 2)).is_err());
+            assert!(USizeVec2::try_from(I8Vec2::new(1, -2)).is_err());
+        }
 
+        #[cfg(feature = "u8")]
         assert_eq!(USizeVec2::new(1, 2), USizeVec2::from(U8Vec2::new(1, 2)));
 
-        assert_eq!(
-            USizeVec2::new(1, 2),
-            USizeVec2::try_from(I16Vec2::new(1, 2)).unwrap()
-        );
-        assert!(USizeVec2::try_from(I16Vec2::new(-1, 2)).is_err());
-        assert!(USizeVec2::try_from(I16Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i16")]
+        {
+            assert_eq!(
+                USizeVec2::new(1, 2),
+                USizeVec2::try_from(I16Vec2::new(1, 2)).unwrap()
+            );
+            assert!(USizeVec2::try_from(I16Vec2::new(-1, 2)).is_err());
+            assert!(USizeVec2::try_from(I16Vec2::new(1, -2)).is_err());
+        }
 
+        #[cfg(feature = "u16")]
         assert_eq!(USizeVec2::new(1, 2), USizeVec2::from(U16Vec2::new(1, 2)));
 
-        assert_eq!(
-            USizeVec2::new(1, 2),
-            USizeVec2::try_from(IVec2::new(1, 2)).unwrap()
-        );
-        assert!(USizeVec2::try_from(IVec2::new(-1, 2)).is_err());
-        assert!(USizeVec2::try_from(IVec2::new(1, -2)).is_err());
+        #[cfg(feature = "i32")]
+        {
+            assert_eq!(
+                USizeVec2::new(1, 2),
+                USizeVec2::try_from(IVec2::new(1, 2)).unwrap()
+            );
+            assert!(USizeVec2::try_from(IVec2::new(-1, 2)).is_err());
+            assert!(USizeVec2::try_from(IVec2::new(1, -2)).is_err());
+        }
 
+        #[cfg(feature = "u32")]
         assert_eq!(
             USizeVec2::new(1, 2),
             USizeVec2::try_from(UVec2::new(1, 2)).unwrap()
         );
+
+        #[cfg(feature = "u64")]
         assert_eq!(
             USizeVec2::new(1, 2),
             USizeVec2::try_from(U64Vec2::new(1, 2)).unwrap()
         );
 
-        assert_eq!(
-            USizeVec2::new(1, 2),
-            USizeVec2::try_from(I64Vec2::new(1, 2)).unwrap()
-        );
-        assert!(USizeVec2::try_from(I64Vec2::new(-1, 2)).is_err());
-        assert!(USizeVec2::try_from(I64Vec2::new(1, -2)).is_err());
+        #[cfg(feature = "i64")]
+        {
+            assert_eq!(
+                USizeVec2::new(1, 2),
+                USizeVec2::try_from(I64Vec2::new(1, 2)).unwrap()
+            );
+            assert!(USizeVec2::try_from(I64Vec2::new(-1, 2)).is_err());
+            assert!(USizeVec2::try_from(I64Vec2::new(1, -2)).is_err());
+        }
+
+        #[cfg(feature = "isize")]
+        {
+            assert_eq!(
+                USizeVec2::new(1, 2),
+                USizeVec2::try_from(ISizeVec2::new(1, 2)).unwrap()
+            );
+            assert!(USizeVec2::try_from(ISizeVec2::new(-1, 2)).is_err());
+            assert!(USizeVec2::try_from(ISizeVec2::new(1, -2)).is_err());
+        }
     });
 
     glam_test!(test_wrapping_add, {
@@ -3434,6 +4345,31 @@ mod usizevec2 {
         assert_eq!(
             USizeVec2::new(usize::MAX, usize::MAX).saturating_div(USizeVec2::new(2, usize::MAX)),
             USizeVec2::new(usize::MAX.saturating_div(2), 1)
+        );
+    });
+
+    #[cfg(feature = "isize")]
+    glam_test!(test_checked_add_signed, {
+        assert_eq!(USizeVec2::MAX.checked_add_signed(ISizeVec2::ONE), None);
+        assert_eq!(
+            USizeVec2::ONE.checked_add_signed(ISizeVec2::NEG_ONE),
+            Some(USizeVec2::ZERO)
+        );
+    });
+
+    #[cfg(feature = "isize")]
+    glam_test!(test_wrapping_add_signed, {
+        assert_eq!(
+            USizeVec2::new(usize::MAX, usize::MAX).wrapping_add_signed(ISizeVec2::new(1, 1)),
+            USizeVec2::new(usize::MIN, usize::MIN)
+        );
+    });
+
+    #[cfg(feature = "isize")]
+    glam_test!(test_saturating_add_signed, {
+        assert_eq!(
+            USizeVec2::new(usize::MAX, usize::MAX).saturating_add_signed(ISizeVec2::new(1, 1)),
+            USizeVec2::new(usize::MAX, usize::MAX)
         );
     });
 

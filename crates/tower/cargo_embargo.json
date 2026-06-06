@@ -1,9 +1,5 @@
 {
-  "module_name_overrides": {
-    "librand": "librand-0.8"
-  },
   "features":[
-    "__common",
     "balance",
     "buffer",
     "discover",
@@ -12,11 +8,10 @@
     "indexmap",
     "limit",
     "load",
+    "load-shed",
     "make",
-    "pin-project",
-    "pin-project-lite",
-    "rand",
     "ready-cache",
+    "retry",
     "slab",
     "timeout",
     "tokio",

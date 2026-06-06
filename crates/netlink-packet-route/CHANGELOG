@@ -1,4 +1,142 @@
 # Changelog
+## [0.30.0] - 2026-04-15
+### Breaking changes
+ - API break: Change `In6AddrGenMode::StablePrivacy` display to
+   `stable_privacy`. (900e42c)
+ - API break: Change `NeighbourAttribute::LinkLocalAddress` to
+   `LinkLayerAddress`. (2442c1d)
+
+### New features
+ - route: Add default for Seg6Header. (ffb7a4c)
+ - link: Add DEVCONF_FORCE_FORWARDING to Inet6DevConf (kernel 6.17+). (7fa59a8)
+ - link: Add support of `IFLA_PARENT_DEV_NAME` and etc. (a21e273)
+ - link: Add support of `IFLA_DEVLINK_PORT`. (e223320)
+ - link: Add support of `IFLA_NETNS_IMMUTABLE`. (609d4a1)
+ - link: Add support of `IFLA_GSO_IPV4_MAX_SIZE` and `IFLA_GRO_IPV4_MAX_SIZE`.
+   (4c39988)
+
+### Bug fixes
+ - link: Fix typo in IFLA_PROTO_DOWN_REASON_VALUE process. (372d94a)
+ - link: Use std::cmp::Ordering instead manual compare. (1b149f4)
+
+## [0.29.0] - 2026-02-19
+### Breaking changes
+ - link bond: Change `InfoBond::AdSelect` from u8 to enum. (1a16af8)
+ - link bridge: Change `NeighVlanSupress` to `NeighVlanSuppress`. (420d181)
+
+### New features
+ - link: add vxcan support. (dcd3afb)
+ - link: AF_SPEC(MCTP): Add physical binding type attribute. (cfba8ea)
+ - tc: add TC filter for BPF/TC_BPF_*. (890416d)
+ - link: Add MCTP definitions for IFLA_AF_SPEC. (301a0a1)
+ - link: Add definitons for ARPHRD_MCTP. (e8250a6)
+ - link: Add initial support of `IFLA_WIRELESS`. (80b2e54)
+
+### Bug fixes
+ - LinkHeader: zero padding explicitly. (f0ae7c5)
+ - tc: parse error message to correct kind. (6241e51)
+ - link: downgrade `warn` to `debug`. (caec633)
+ - Remove unused rich_nlas feat. (33580ca)
+
+## [0.28.0] - 2026-01-01
+### Breaking changes
+ - link: Changed `InfoIpoib::Mode` from u16 to enum. (b1b8ef4)
+ - macvlan, macvtap: Changed `MacAddrMode` from u32 to enum. (3badfa0)
+ - macvlan, macvtap: Change `Flags` from u16 to bitflags. (12da3db)
+
+### New features
+ - N/A
+
+### Bug fixes
+ - N/A
+
+## [0.27.0] - 2025-12-24
+### Breaking changes
+ - link: Remove support of IFLA_WIRELESS. (3283c84)
+ - link bridge: Changed `InfoBridge::NfCallArpTables` from u8 to bool.
+   (55bc622)
+ - link bridge: Changed `InfoBridge::NfCallIp6Tables` from u8 to bool.
+   (17f3650)
+ - link bridge: Changed `InfoBridge::NfCallIpTables` from u8 to bool. (3b37a0e)
+ - link bridge: Changed `InfoBridge::MulticastStatsEnabled` from u8 to bool.
+   (fc1e02d)
+ - link bridge: Changed `InfoBridge::MulticastQuerier` from u8 to bool.
+   (6758931)
+ - link bridge: Changed `InfoBridge::MulticastQueryUseIfaddr` from u8 to bool.
+   (4418dd9)
+ - link bridge: Unify `InfoBridge::MulticastRouter` and
+   `InfoBridgePort::MulticastRouter`. (86dfb5e)
+ - link bridge: Changed `InfoBridge::MulticastSnooping` from u8 to bool.
+   (635019b)
+ - link bridge: Changed `InfoBridge::VlanStatsPerHost(u8)` to
+   `VlanStatsPerPort(bool)`. (883daf6)
+ - link bridge: Changed `InfoBridge::VlanStatsEnabled` from u8 to bool.
+   (58e65af)
+ - link bridge: Changed `InfoBridge::VlanProtocol` from u16 to enum. (759073b)
+ - link: Changed `InfoBridge::MultiBoolOpt` from u64 to struct. (2c53f22)
+ - link: Changed `InfoBridge::StpState` from u32 to enum. (ed4c981)
+ - bond: Changed `InfoBond::UseCarrier` from u8 to bool. (fc1ba75)
+ - bond: Changed `InfoBond::AdLacpActive` from u8 to bool. (0bedb4c)
+ - bond: Changed `InfoBond::TlbDynamicLb` from u8 to bool. (ab4a6ac)
+ - bond: Changed `InfoBond::AdLacpRate` from u8 to enum. (5d943ad)
+ - bond: Changed `InfoBond::AllPortsActive` from u8 to `enum`. (d73b2a1)
+
+### New features
+ - link bridge: Support `IFLA_BR_FDB_N_LEARNED` and `IFLA_BR_FDB_MAX_LEARNED`.
+   (7cdb880)
+ - link bridge: Support `BR_BOOLOPT_FDB_LOCAL_VLAN_0`. (61ff86b)
+
+### Bug fixes
+ - N/A
+## [0.26.0] - 2025-12-09
+### Breaking changes
+ - link: Change `InfoVlan::Flags` from u32 to VlanFlags. (4e8e1c5)
+ - link: Add support of iptunnel.(a83f6ae, 1775849, 9771024, 0048dd7, cee37d1)
+ - ip: Replace `as u8` casts with explicit From conversions for IpProtocol. (582454c)
+
+### New features
+ - address: Handle `IFA_RT_PRIORITY` `IFA_TARGET_NETNSID` and `IFA_PROTO`. (a804545)
+ - link: Add netkit support. (bcd7a1f, 8523980)
+ - hsr: Add support for interlink attribute. (e088bff)
+ - link: Add support of iptunnel.(a83f6ae, 1775849, 9771024, 0048dd7, cee37d1,
+   84989e2)
+ - neighbour: impl From<IpAddr> for NeighbourAddress. (a25d26f)
+ - address_family: impl From<IpAddr> for AddressFamily. (2812ba1)
+ - neighbour: Support `NDA_FLAGS_EXT`. (0bd7abd)
+ - prefix: export PrefixAttribute and CacheInfo. (37674f5)
+
+### Bug fixes
+ - Fix MIT license file. (7a51870)
+ - Remove execution bit of `src/tc/actions/tunnel_key.rs`. (1d4709a)
+
+## [0.25.1] - 2025-08-29
+### Breaking changes
+ - Set minimum supported rust version to 1.77. (6bd5418)
+
+### New features
+ - N/A
+
+### Bug fixes
+ - Fix compiling error on rust 1.77. (6bd5418)
+
+## [0.25.0] - 2025-08-27
+### Breaking changes
+ - Drop the dependency on `netlink-packet-utils`. (e09acbd)
+ - Add `non_exhaustive` to these bond options: (eacf67f)
+    * `BondArpValidate`
+    * `BondPrimaryReselect`
+    * `BondXmitHashPolicy`
+    * `BondArpAllTargets`
+    * `BondFailOverMac`
+ - Changed `AfSpecInet6::AddrGenMode` to enum. (7daf895)
+ - Changed `LinkAttribute::Mode` to enum. (be2796c)
+
+### New features
+ - Support `LWTUNNEL_ENCAP_IP6`. (0e49453)
+
+### Bug fixes
+ - Expose In6AddrGenMode. (faf9d39)
+
 ## [0.24.0] - 2025-05-21
 ### Breaking changes
  - Changed `InfoBond::PrimaryReselect` from u8 to enum. (7be1634)

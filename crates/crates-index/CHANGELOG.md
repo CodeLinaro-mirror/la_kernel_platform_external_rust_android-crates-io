@@ -5,17 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 3.10.0 (2025-04-27)
+## 3.14.0 (2026-05-07)
 
-### New Features
+### Bug Fixes
 
- - <csr-id-52c2d2db47da0b016c800a6700d8eda9223fdcbf/> update `gix` to v0.72.1.
+ - <csr-id-a446be3d0bacb82993f971f20c5eff681e120f2e/> upgrade gix for security advisory
 
 ### Commit Statistics
 
 <csr-read-only-do-not-edit/>
 
- - 1 commit contributed to the release.
+ - 3 commits contributed to the release.
  - 1 commit was understood as [conventional](https://www.conventionalcommits.org).
  - 0 issues like '(#ID)' were seen in commit messages
 
@@ -26,6 +26,154 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <details><summary>view details</summary>
 
  * **Uncategorized**
+    - Merge pull request #198 from DCjanus/fix/gix-0-83-security-update ([`242df70`](https://github.com/frewsxcv/rust-crates-index/commit/242df7091248e0f9b4fb2a23d7dc78cdf3a8b03d))
+    - Upgrade gix for security advisory ([`a446be3`](https://github.com/frewsxcv/rust-crates-index/commit/a446be3d0bacb82993f971f20c5eff681e120f2e))
+    - Merge pull request #197 from DCjanus/chore/upgrade-gix-0.79 ([`38ab750`](https://github.com/frewsxcv/rust-crates-index/commit/38ab75057052102d59d45046f5106fa79602b6bc))
+</details>
+
+## 3.13.0 (2026-02-14)
+
+<csr-id-71771472d6ae56ff3a9c3868f22583881cd9f0e6/>
+
+### Chore
+
+ - <csr-id-71771472d6ae56ff3a9c3868f22583881cd9f0e6/> upgrade gix and toml
+
+### Commit Statistics
+
+<csr-read-only-do-not-edit/>
+
+ - 2 commits contributed to the release.
+ - 40 days passed between releases.
+ - 1 commit was understood as [conventional](https://www.conventionalcommits.org).
+ - 0 issues like '(#ID)' were seen in commit messages
+
+### Commit Details
+
+<csr-read-only-do-not-edit/>
+
+<details><summary>view details</summary>
+
+ * **Uncategorized**
+    - Release crates-index v3.13.0 ([`973eb5c`](https://github.com/frewsxcv/rust-crates-index/commit/973eb5c618cd757210fd3d3c518c14caec8b6f69))
+    - Upgrade gix and toml ([`7177147`](https://github.com/frewsxcv/rust-crates-index/commit/71771472d6ae56ff3a9c3868f22583881cd9f0e6))
+</details>
+
+## 3.12.1 (2026-01-05)
+
+Fix docs.rs documentation.
+
+### Commit Statistics
+
+<csr-read-only-do-not-edit/>
+
+ - 5 commits contributed to the release.
+ - 0 commits were understood as [conventional](https://www.conventionalcommits.org).
+ - 0 issues like '(#ID)' were seen in commit messages
+
+### Commit Details
+
+<csr-read-only-do-not-edit/>
+
+<details><summary>view details</summary>
+
+ * **Uncategorized**
+    - Release crates-index v3.12.1 ([`04c8db5`](https://github.com/frewsxcv/rust-crates-index/commit/04c8db58001595e43ed3b97a104d7a093fa85ec8))
+    - Fix docs.rs documentation generation ([`5f55edd`](https://github.com/frewsxcv/rust-crates-index/commit/5f55eddcafbaf379ae97cf4d88ba867a5a3bff22))
+    - Merge pull request #196 from syphar/fix-docs ([`ca33e03`](https://github.com/frewsxcv/rust-crates-index/commit/ca33e034652c1b6dda385710e452cb2a47fb458f))
+    - Add testing docs to CI ([`04c733b`](https://github.com/frewsxcv/rust-crates-index/commit/04c733bff2d972a5e6c6461ba010e350409fa090))
+    - Remove obsolete doc_auto_cfg feature ([`1b149f9`](https://github.com/frewsxcv/rust-crates-index/commit/1b149f99c536b4a20925d7b829325dc9a7655fdc))
+</details>
+
+## 3.12.0 (2026-01-05)
+
+Update dependencies, including `gix` to v0.77.
+
+### Commit Statistics
+
+<csr-read-only-do-not-edit/>
+
+ - 9 commits contributed to the release.
+ - 0 commits were understood as [conventional](https://www.conventionalcommits.org).
+ - 0 issues like '(#ID)' were seen in commit messages
+
+### Commit Details
+
+<csr-read-only-do-not-edit/>
+
+<details><summary>view details</summary>
+
+ * **Uncategorized**
+    - Release crates-index v3.12.0 ([`cd6a407`](https://github.com/frewsxcv/rust-crates-index/commit/cd6a407f2019db4f39bec21eab8715f7f49e50c6))
+    - Update gix to v.0.77 ([`91aa246`](https://github.com/frewsxcv/rust-crates-index/commit/91aa246092f1e824039213b77f1ca86e8153f8c0))
+    - Merge pull request #195 from syphar/upgrades ([`e0f29d3`](https://github.com/frewsxcv/rust-crates-index/commit/e0f29d33550a78adc528703f7831f326bf161609))
+    - Upgrade reqwest to 0.13 ([`b7c91e5`](https://github.com/frewsxcv/rust-crates-index/commit/b7c91e564f57e3ac0e48d659dbf5e5d2456a19cd))
+    - Upgrade gix to 0.77 ([`86083f2`](https://github.com/frewsxcv/rust-crates-index/commit/86083f2156ac9cad207d567f29a355b0637e76e4))
+    - Upgrade bytesize to 2.1.0 ([`a95a6d6`](https://github.com/frewsxcv/rust-crates-index/commit/a95a6d6b0ffee4ca623cb47feced271de29b7d96))
+    - Upgrade gix to 0.74.1 ([`e87de83`](https://github.com/frewsxcv/rust-crates-index/commit/e87de8322af53f16c533f1170aa8f90cbf2314ff))
+    - Fix some clippy errors ([`88b9148`](https://github.com/frewsxcv/rust-crates-index/commit/88b9148c26d170905e29f47271b8269180ec86f0))
+    - Merge pull request #194 from Byron/new-release ([`c67857d`](https://github.com/frewsxcv/rust-crates-index/commit/c67857da3caf1975939a7902c5dfba568fa0fd22))
+</details>
+
+## 3.11.0 (2025-07-30)
+
+<csr-id-d99121572056cceacd8f90c976de4bd2aaf26c63/>
+<csr-id-55fedf14e184043c9098c84872ae8d94e5de31e3/>
+
+Update depndencies, notably `gix` to v0.73.
+
+### Other
+
+ - <csr-id-d99121572056cceacd8f90c976de4bd2aaf26c63/> upgrade gix to v0.73
+ - <csr-id-55fedf14e184043c9098c84872ae8d94e5de31e3/> upgrade toml to v0.9
+
+### Commit Statistics
+
+<csr-read-only-do-not-edit/>
+
+ - 7 commits contributed to the release over the course of 93 calendar days.
+ - 93 days passed between releases.
+ - 2 commits were understood as [conventional](https://www.conventionalcommits.org).
+ - 0 issues like '(#ID)' were seen in commit messages
+
+### Commit Details
+
+<csr-read-only-do-not-edit/>
+
+<details><summary>view details</summary>
+
+ * **Uncategorized**
+    - Release crates-index v3.11.0 ([`e3428db`](https://github.com/frewsxcv/rust-crates-index/commit/e3428db80461754f9bd8325e488ed15542109da6))
+    - Bump minor version ([`704d849`](https://github.com/frewsxcv/rust-crates-index/commit/704d8491f42083936cf5fb8135daf54417602d99))
+    - Merge pull request #193 from paolobarbolini/gix-0.73 ([`a1dbd05`](https://github.com/frewsxcv/rust-crates-index/commit/a1dbd053505b412a4be050fc04667ec390c17fcf))
+    - Merge pull request #192 from paolobarbolini/toml-0.9 ([`97a11b2`](https://github.com/frewsxcv/rust-crates-index/commit/97a11b2c9a48812caf775725fd0c00b757240e8a))
+    - Upgrade gix to v0.73 ([`d991215`](https://github.com/frewsxcv/rust-crates-index/commit/d99121572056cceacd8f90c976de4bd2aaf26c63))
+    - Upgrade toml to v0.9 ([`55fedf1`](https://github.com/frewsxcv/rust-crates-index/commit/55fedf14e184043c9098c84872ae8d94e5de31e3))
+    - Merge pull request #191 from frewsxcv/update-deps ([`21d927a`](https://github.com/frewsxcv/rust-crates-index/commit/21d927ad9dffd1c502646a010c9ef235f2310ead))
+</details>
+
+## 3.10.0 (2025-04-27)
+
+### New Features
+
+ - <csr-id-52c2d2db47da0b016c800a6700d8eda9223fdcbf/> update `gix` to v0.72.1.
+
+### Commit Statistics
+
+<csr-read-only-do-not-edit/>
+
+ - 2 commits contributed to the release.
+ - 1 commit was understood as [conventional](https://www.conventionalcommits.org).
+ - 0 issues like '(#ID)' were seen in commit messages
+
+### Commit Details
+
+<csr-read-only-do-not-edit/>
+
+<details><summary>view details</summary>
+
+ * **Uncategorized**
+    - Release crates-index v3.10.0 ([`96dd0d6`](https://github.com/frewsxcv/rust-crates-index/commit/96dd0d6400581e49d2f55a0564dd284e686fced0))
     - Update `gix` to v0.72.1. ([`52c2d2d`](https://github.com/frewsxcv/rust-crates-index/commit/52c2d2db47da0b016c800a6700d8eda9223fdcbf))
 </details>
 

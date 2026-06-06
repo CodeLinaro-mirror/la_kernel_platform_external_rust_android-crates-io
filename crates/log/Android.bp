@@ -15,13 +15,19 @@ license {
 
 rust_library {
     name: "liblog_rust",
+    defaults: ["rust_baremetal_nostd_defaults"],
     host_supported: true,
     crate_name: "log",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.4.27",
+    cargo_pkg_version: "0.4.31",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: ["std"],
+    target: {
+        windows: {
+            enabled: true,
+        },
+    },
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
@@ -30,23 +36,10 @@ rust_library {
     recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
-    srcs: [":android_logger_srcs"],
-    target: {
-        android: {
-            cfgs: ["default_log_impl"],
-            rustlibs: [
-                "libandroid_log_sys",
-                "libonce_cell",
-            ],
-            shared_libs: [
-                "liblog",
-            ],
-        },
-        windows: {
-            enabled: true,
-        },
+    no_std: {
+        features: [],
+        enabled: true,
     },
-
 }
 
 rust_library {
@@ -54,7 +47,7 @@ rust_library {
     host_supported: true,
     crate_name: "log",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.4.27",
+    cargo_pkg_version: "0.4.31",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -62,6 +55,11 @@ rust_library {
         "release_max_level_info",
         "std",
     ],
+    target: {
+        windows: {
+            enabled: true,
+        },
+    },
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
@@ -70,23 +68,6 @@ rust_library {
     recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
-    srcs: [":android_logger_srcs"],
-    target: {
-        android: {
-            cfgs: ["default_log_impl"],
-            rustlibs: [
-                "libandroid_log_sys",
-                "libonce_cell",
-            ],
-            shared_libs: [
-                "liblog",
-            ],
-        },
-        windows: {
-            enabled: true,
-        },
-    },
-
 }
 
 rust_library {
@@ -94,7 +75,7 @@ rust_library {
     host_supported: true,
     crate_name: "log",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.4.27",
+    cargo_pkg_version: "0.4.31",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -102,50 +83,14 @@ rust_library {
         "release_max_level_off",
         "std",
     ],
-    apex_available: [
-        "//apex_available:platform",
-        "//apex_available:anyapex",
-    ],
-    product_available: true,
-    recovery_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
-    srcs: [":android_logger_srcs"],
     target: {
-        android: {
-            cfgs: ["default_log_impl"],
-            rustlibs: [
-                "libandroid_log_sys",
-                "libonce_cell",
-            ],
-            shared_libs: [
-                "liblog",
-            ],
-        },
         windows: {
             enabled: true,
         },
     },
-
-}
-
-rust_library_rlib {
-    name: "liblog_rust_nostd",
-    defaults: ["rust_baremetal_defaults"],
-    crate_name: "log",
-    cargo_env_compat: true,
-    cargo_pkg_version: "0.4.27",
-    crate_root: "src/lib.rs",
-    edition: "2021",
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
-    ],
-    prefer_rlib: true,
-    no_stdlibs: true,
-    stdlibs: [
-        "libcompiler_builtins.rust_sysroot",
-        "libcore.rust_sysroot",
     ],
     product_available: true,
     recovery_available: true,

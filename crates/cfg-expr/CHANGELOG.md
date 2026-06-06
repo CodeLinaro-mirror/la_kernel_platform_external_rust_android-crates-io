@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- next-header -->
 ## [Unreleased] - ReleaseDate
+## [0.20.8] - 2026-05-29
+### Changed
+- [PR#89](https://github.com/EmbarkStudios/cfg-expr/pull/89) updated the builtin target list to 1.96.0, 1.95.0 was skipped as it had zero changes to the target list.
+
+## [0.20.7] - 2026-03-06
+### Changed
+- [PR#87](https://github.com/EmbarkStudios/cfg-expr/pull/87) updated the builtin target list to 1.94.0.
+
+## [0.20.6] - 2026-01-22
+### Changed
+- [PR#86](https://github.com/EmbarkStudios/cfg-expr/pull/86) updated the builtin target list to 1.93.0.
+
+## [0.20.5] - 2025-12-12
+### Changed
+- [PR#85](https://github.com/EmbarkStudios/cfg-expr/pull/85) updated the builtin target list to 1.92.0.
+
+## [0.20.4] - 2025-10-31
+### Changed
+- [PR#83](https://github.com/EmbarkStudios/cfg-expr/pull/83) updated the builtin target list to 1.91.0.
+
+## [0.20.3] - 2025-09-18
+### Changed
+- [PR#82](https://github.com/EmbarkStudios/cfg-expr/pull/82) updated the builtin target list to 1.90.0.
+
 ## [0.20.2] - 2025-08-07
 ### Changed
 - [PR#81](https://github.com/EmbarkStudios/cfg-expr/pull/81) updated the builtin target list to 1.89.0.
@@ -207,7 +231,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial add of all the things
 
 <!-- next-url -->
-[Unreleased]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.2...HEAD
+[Unreleased]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.8...HEAD
+[0.20.8]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.7...0.20.8
+[0.20.7]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.6...0.20.7
+[0.20.6]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.5...0.20.6
+[0.20.5]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.4...0.20.5
+[0.20.4]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.3...0.20.4
+[0.20.3]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.2...0.20.3
 [0.20.2]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.1...0.20.2
 [0.20.1]: https://github.com/EmbarkStudios/cfg-expr/compare/0.20.0...0.20.1
 [0.20.0]: https://github.com/EmbarkStudios/cfg-expr/compare/0.19.0...0.20.0

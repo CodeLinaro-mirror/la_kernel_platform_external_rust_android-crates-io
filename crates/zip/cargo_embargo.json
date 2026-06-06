@@ -1,6 +1,8 @@
 {
   "apex_available": [
     "//apex_available:platform",
+    "com.android.configinfrastructure",
+    "com.android.compos",
     "com.android.virt"
   ],
   "features": [
@@ -8,7 +10,7 @@
   ],
   "package": {
     "zip": {
-      "patch": "patches/Android.bp.diff"
+        "add_module_block": "cargo2android_target.bp.fragment"
     }
   },
   "run_cargo": false,

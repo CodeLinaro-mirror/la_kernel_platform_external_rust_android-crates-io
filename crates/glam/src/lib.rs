@@ -9,7 +9,7 @@
   * vectors: [`Vec2`], [`Vec3`], [`Vec3A`] and [`Vec4`]
   * square matrices: [`Mat2`], [`Mat3`], [`Mat3A`] and [`Mat4`]
   * a quaternion type: [`Quat`]
-  * affine transformation types: [`Affine2`] and [`Affine3A`]
+  * affine transformation types: [`Affine2`], [`Affine3`] and [`Affine3A`]
 * [`f64`](mod@f64) types
   * vectors: [`DVec2`], [`DVec3`] and [`DVec4`]
   * square matrices: [`DMat2`], [`DMat3`] and [`DMat4`]
@@ -31,10 +31,16 @@
   * vectors: [`I64Vec2`], [`I64Vec3`] and [`I64Vec4`]
 * [`u64`](mod@u64) types
   * vectors: [`U64Vec2`], [`U64Vec3`] and [`U64Vec4`]
+* [`isize`](mod@isize) types
+  * vectors: [`ISizeVec2`], [`ISizeVec3`] and [`ISizeVec4`]
 * [`usize`](mod@usize) types
   * vectors: [`USizeVec2`], [`USizeVec3`] and [`USizeVec4`]
 * [`bool`](mod@bool) types
   * vectors: [`BVec2`], [`BVec3`] and [`BVec4`]
+
+All types are enabled by default. Only `f32` and `bool` types are built-in.
+All other types are optional and can be disabled if not needed for faster
+compile times.
 
 ## SIMD
 
@@ -95,10 +101,14 @@ let v3a = Vec3A::from(v3);
 assert_eq!(Vec3A::new(1.0, 2.0, 3.0), v3a);
 ```
 
-## Affine2 and Affine3A
+## Affine2, Affine3 and Affine3A
 
-`Affine2` and `Affine3A` are composed of a linear transform matrix and a vector translation. The
-represent 2D and 3D affine transformations which are commonly used in games.
+`Affine2`, `Affine3` and `Affine3A` are composed of a linear transform matrix and a vector
+translation. The represent 2D and 3D affine transformations which are commonly used in games.
+
+`Affine3` is composed from `Vec3` and `Mat3` whereas `Affine3A` is composed from `Mat3A` and
+`Vec3A`. `Affine3A` will generally be faster but is 16 byte aligned and 64 btyes verses `Affine3`
+which is 48 bytes.
 
 The table below shows the performance advantage of `Affine2` over `Mat3A` and `Mat3A` over `Mat3`.
 
@@ -220,17 +230,39 @@ use glam::Vec4;
 let a = Vec4::new(1.0, 2.0, 3.0, 4.0);
 assert_eq!(format!("{}", a), "[1, 2, 3, 4]");
 ```
-
 ## Feature gates
+
+* `std` - the default feature, has no dependencies.
+* `all-types` - a default feature, enables `float-types`, `integer-types` and `size-types`
+* `float-types` - enables `f64` types
+* `integer-types` - enables `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32` and `u64` types
+* `size-types` - enables `isize` and `usize` types
+* `f64`, `i8`, `i16`, `i32`, `i64`, `isize`, `u8`, `u16`, `u32`, `u64`, `usize` - enables glam types
+  for the given intrinsic type
+* `nostd-libm` - uses `libm` math functions if `std` is not available
+* `scalar-math` - disables SIMD support and uses native alignment for all types.
+* `debug-glam-assert` - adds assertions in debug builds which check the validity of parameters
+  passed to `glam` to help catch runtime errors.
+* `glam-assert` - adds assertions to all builds which check the validity of parameters passed to
+  `glam` to help catch runtime errors.
+* `cuda` - forces `glam` types to match expected cuda alignment
+* `fast-math` - By default, glam attempts to provide bit-for-bit identical results on all platforms.
+  Using this feature will enable platform specific optimizations that may not be identical to other
+  platforms. **Intermediate libraries should not use this feature and defer the decision to the
+  final binary build**.
+* `core-simd` - enables SIMD support via the portable simd module. This is an unstable feature which
+  requires a nightly Rust toolchain and `std` support.
+
+## Optional features
 
 All `glam` dependencies are optional, however some are required for tests
 and benchmarks.
 
-* `std` - the default feature, has no dependencies.
 * `approx` - traits and macros for approximate float comparisons
+* `arbitrary` - implementations of `Arbitrary` trait for all `glam` types.
 * `bytemuck` - for casting into slices of bytes
+* `encase` - `encase` trait implementations for `glam` types.
 * `libm` - uses `libm` math functions instead of `std`
-* `nostd-libm` - uses `libm` math functions if `std` is not available
 * `mint` - for interoperating with other 3D math libraries
 * `rand` - implementations of `Distribution` trait for all `glam` types.
 * `rkyv` - implementations of `Archive`, `Serialize` and `Deserialize` for all
@@ -241,28 +273,17 @@ and benchmarks.
 * `serde` - implementations of `Serialize` and `Deserialize` for all `glam`
   types. Note that serialization should work between builds of `glam` with and without SIMD enabled
 * `speedy` - implementations of `speedy`'s `Readable` and `Writable` for all `glam` types.
-* `scalar-math` - disables SIMD support and uses native alignment for all types.
-* `debug-glam-assert` - adds assertions in debug builds which check the validity of parameters
-  passed to `glam` to help catch runtime errors.
-* `glam-assert` - adds assertions to all builds which check the validity of parameters passed to
-  `glam` to help catch runtime errors.
-* `cuda` - forces `glam` types to match expected cuda alignment
-* `fast-math` - By default, glam attempts to provide bit-for-bit identical
-  results on all platforms. Using this feature will enable platform specific
-  optimizations that may not be identical to other platforms. **Intermediate
-  libraries should not use this feature and defer the decision to the final
-  binary build**.
-* `core-simd` - enables SIMD support via the portable simd module. This is an
-  unstable feature which requires a nightly Rust toolchain and `std` support.
+* `zerocopy` - implementations of zerocopy traits for safe transmutes.
 
 ## Minimum Supported Rust Version (MSRV)
 
 The minimum supported Rust version is `1.68.2`.
 
 */
-#![doc(html_root_url = "https://docs.rs/glam/0.30.5")]
+#![doc(html_root_url = "https://docs.rs/glam/0.33.0")]
 #![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(target_arch = "spirv", feature(repr_simd))]
+#![cfg_attr(target_arch = "wasm64", feature(simd_wasm64))]
 #![deny(
     rust_2018_compatibility,
     rust_2018_idioms,
@@ -312,7 +333,7 @@ mod sse2;
     target_feature = "simd128",
     not(any(feature = "core-simd", feature = "scalar-math"))
 ))]
-mod wasm32;
+mod wasm;
 
 #[cfg(all(feature = "core-simd", not(feature = "scalar-math")))]
 mod coresimd;
@@ -332,44 +353,70 @@ pub mod f32;
 pub use self::f32::*;
 
 /** `f64` vector, quaternion and matrix types. */
+#[cfg(feature = "f64")]
 pub mod f64;
+#[cfg(feature = "f64")]
 pub use self::f64::*;
 
 /** `i8` vector types. */
+#[cfg(feature = "i8")]
 pub mod i8;
+#[cfg(feature = "i8")]
 pub use self::i8::*;
 
 /** `u8` vector types. */
+#[cfg(feature = "u8")]
 pub mod u8;
+#[cfg(feature = "u8")]
 pub use self::u8::*;
 
 /** `i16` vector types. */
+#[cfg(feature = "i16")]
 pub mod i16;
+#[cfg(feature = "i16")]
 pub use self::i16::*;
 
 /** `u16` vector types. */
+#[cfg(feature = "u16")]
 pub mod u16;
+#[cfg(feature = "u16")]
 pub use self::u16::*;
 
 /** `i32` vector types. */
+#[cfg(feature = "i32")]
 pub mod i32;
+#[cfg(feature = "i32")]
 pub use self::i32::*;
 
 /** `u32` vector types. */
+#[cfg(feature = "u32")]
 pub mod u32;
+#[cfg(feature = "u32")]
 pub use self::u32::*;
 
 /** `i64` vector types. */
+#[cfg(feature = "i64")]
 pub mod i64;
+#[cfg(feature = "i64")]
 pub use self::i64::*;
 
 /** `u64` vector types. */
+#[cfg(feature = "u64")]
 pub mod u64;
+#[cfg(feature = "u64")]
 pub use self::u64::*;
 
 /** `usize` vector types. */
+#[cfg(feature = "usize")]
 pub mod usize;
+#[cfg(feature = "usize")]
 pub use self::usize::*;
+
+/** `isize` vector types. */
+#[cfg(feature = "isize")]
+pub mod isize;
+#[cfg(feature = "isize")]
+pub use self::isize::*;
 
 /** Traits adding swizzle methods to all vector types. */
 pub mod swizzles;

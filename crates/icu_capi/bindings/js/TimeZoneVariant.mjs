@@ -4,8 +4,12 @@ import * as diplomatRuntime from "./diplomat-runtime.mjs";
 
 
 
+/**
+ * See the [Rust documentation for `TimeZoneVariant`](https://docs.rs/icu/2.2.0/icu/time/zone/enum.TimeZoneVariant.html) for more information.
+ *
+ * @deprecated type not needed anymore
+ */
 export class TimeZoneVariant {
-    
     #value = undefined;
 
     static #values = new Map([
@@ -16,7 +20,7 @@ export class TimeZoneVariant {
     static getAllEntries() {
         return TimeZoneVariant.#values.entries();
     }
-    
+
     #internalConstructor(value) {
         if (arguments.length > 1 && arguments[0] === diplomatRuntime.internalConstructor) {
             // We pass in two internalConstructor arguments to create *new*
@@ -42,15 +46,17 @@ export class TimeZoneVariant {
         throw TypeError(value + " is not a TimeZoneVariant and does not correspond to any of its enumerator values.");
     }
 
+    /** @internal */
     static fromValue(value) {
         return new TimeZoneVariant(value);
     }
 
-    get value() {
+    get value(){
         return [...TimeZoneVariant.#values.keys()][this.#value];
     }
 
-    get ffiValue() {
+    /** @internal */
+    get ffiValue(){
         return this.#value;
     }
     static #objectValues = [
@@ -61,14 +67,25 @@ export class TimeZoneVariant {
     static Standard = TimeZoneVariant.#objectValues[0];
     static Daylight = TimeZoneVariant.#objectValues[1];
 
-    fromRearguardIsdst(isdst) {
-        const result = wasm.icu4x_TimeZoneVariant_from_rearguard_isdst_mv1(this.ffiValue, isdst);
-    
+
+    /**
+     * See the [Rust documentation for `from_rearguard_isdst`](https://docs.rs/icu/2.2.0/icu/time/zone/enum.TimeZoneVariant.html#method.from_rearguard_isdst) for more information.
+     *
+     * See the [Rust documentation for `with_variant`](https://docs.rs/icu/2.2.0/icu/time/struct.TimeZoneInfo.html#method.with_variant) for more information.
+     *
+     * @deprecated type not needed anymore
+     */
+    static fromRearguardIsdst(isdst) {
+
+        const result = wasm.icu4x_TimeZoneVariant_from_rearguard_isdst_mv1(isdst);
+
         try {
             return new TimeZoneVariant(diplomatRuntime.internalConstructor, result);
         }
-        
-        finally {}
+
+        finally {
+            diplomatRuntime.FUNCTION_PARAM_ALLOC.clean();
+        }
     }
 
     constructor(value) {

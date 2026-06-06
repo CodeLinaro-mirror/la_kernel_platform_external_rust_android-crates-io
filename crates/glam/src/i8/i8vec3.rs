@@ -1,13 +1,40 @@
 // Generated from vec.rs.tera template. Edit the template, not the generated file.
 
-use crate::{
-    BVec3, BVec3A, I16Vec3, I64Vec3, I8Vec2, I8Vec4, IVec3, U16Vec3, U64Vec3, U8Vec3, USizeVec3,
-    UVec3,
-};
+use crate::{BVec3, BVec3A, I8Vec2, I8Vec4};
+
+#[cfg(feature = "u8")]
+use crate::U8Vec3;
+
+#[cfg(feature = "i16")]
+use crate::I16Vec3;
+
+#[cfg(feature = "u16")]
+use crate::U16Vec3;
+
+#[cfg(feature = "i32")]
+use crate::IVec3;
+
+#[cfg(feature = "u32")]
+use crate::UVec3;
+
+#[cfg(feature = "i64")]
+use crate::I64Vec3;
+
+#[cfg(feature = "u64")]
+use crate::U64Vec3;
+
+#[cfg(feature = "isize")]
+use crate::ISizeVec3;
+
+#[cfg(feature = "usize")]
+use crate::USizeVec3;
 
 use core::fmt;
 use core::iter::{Product, Sum};
 use core::{f32, ops::*};
+
+#[cfg(feature = "zerocopy")]
+use zerocopy_derive::*;
 
 /// Creates a 3-dimensional vector.
 #[inline(always)]
@@ -17,14 +44,14 @@ pub const fn i8vec3(x: i8, y: i8, z: i8) -> I8Vec3 {
 }
 
 /// A 3-dimensional vector.
-#[cfg_attr(not(target_arch = "spirv"), derive(Hash))]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
 #[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::Pod, bytemuck::Zeroable)
+    feature = "zerocopy",
+    derive(FromBytes, Immutable, IntoBytes, KnownLayout)
 )]
-#[cfg_attr(not(target_arch = "spirv"), repr(C))]
-#[cfg_attr(target_arch = "spirv", repr(simd))]
+#[repr(C)]
+#[cfg_attr(target_arch = "spirv", rust_gpu::vector::v1)]
 pub struct I8Vec3 {
     pub x: i8,
     pub y: i8,
@@ -532,77 +559,94 @@ impl I8Vec3 {
     /// Casts all elements of `self` to `f32`.
     #[inline]
     #[must_use]
-    pub fn as_vec3(&self) -> crate::Vec3 {
+    pub fn as_vec3(self) -> crate::Vec3 {
         crate::Vec3::new(self.x as f32, self.y as f32, self.z as f32)
     }
 
     /// Casts all elements of `self` to `f32`.
     #[inline]
     #[must_use]
-    pub fn as_vec3a(&self) -> crate::Vec3A {
+    pub fn as_vec3a(self) -> crate::Vec3A {
         crate::Vec3A::new(self.x as f32, self.y as f32, self.z as f32)
     }
 
     /// Casts all elements of `self` to `f64`.
+    #[cfg(feature = "f64")]
     #[inline]
     #[must_use]
-    pub fn as_dvec3(&self) -> crate::DVec3 {
+    pub fn as_dvec3(self) -> crate::DVec3 {
         crate::DVec3::new(self.x as f64, self.y as f64, self.z as f64)
     }
 
     /// Casts all elements of `self` to `u8`.
+    #[cfg(feature = "u8")]
     #[inline]
     #[must_use]
-    pub fn as_u8vec3(&self) -> crate::U8Vec3 {
+    pub fn as_u8vec3(self) -> crate::U8Vec3 {
         crate::U8Vec3::new(self.x as u8, self.y as u8, self.z as u8)
     }
 
     /// Casts all elements of `self` to `i16`.
+    #[cfg(feature = "i16")]
     #[inline]
     #[must_use]
-    pub fn as_i16vec3(&self) -> crate::I16Vec3 {
+    pub fn as_i16vec3(self) -> crate::I16Vec3 {
         crate::I16Vec3::new(self.x as i16, self.y as i16, self.z as i16)
     }
 
     /// Casts all elements of `self` to `u16`.
+    #[cfg(feature = "u16")]
     #[inline]
     #[must_use]
-    pub fn as_u16vec3(&self) -> crate::U16Vec3 {
+    pub fn as_u16vec3(self) -> crate::U16Vec3 {
         crate::U16Vec3::new(self.x as u16, self.y as u16, self.z as u16)
     }
 
     /// Casts all elements of `self` to `i32`.
+    #[cfg(feature = "i32")]
     #[inline]
     #[must_use]
-    pub fn as_ivec3(&self) -> crate::IVec3 {
+    pub fn as_ivec3(self) -> crate::IVec3 {
         crate::IVec3::new(self.x as i32, self.y as i32, self.z as i32)
     }
 
     /// Casts all elements of `self` to `u32`.
+    #[cfg(feature = "u32")]
     #[inline]
     #[must_use]
-    pub fn as_uvec3(&self) -> crate::UVec3 {
+    pub fn as_uvec3(self) -> crate::UVec3 {
         crate::UVec3::new(self.x as u32, self.y as u32, self.z as u32)
     }
 
     /// Casts all elements of `self` to `i64`.
+    #[cfg(feature = "i64")]
     #[inline]
     #[must_use]
-    pub fn as_i64vec3(&self) -> crate::I64Vec3 {
+    pub fn as_i64vec3(self) -> crate::I64Vec3 {
         crate::I64Vec3::new(self.x as i64, self.y as i64, self.z as i64)
     }
 
     /// Casts all elements of `self` to `u64`.
+    #[cfg(feature = "u64")]
     #[inline]
     #[must_use]
-    pub fn as_u64vec3(&self) -> crate::U64Vec3 {
+    pub fn as_u64vec3(self) -> crate::U64Vec3 {
         crate::U64Vec3::new(self.x as u64, self.y as u64, self.z as u64)
     }
 
-    /// Casts all elements of `self` to `usize`.
+    /// Casts all elements of `self` to `isize`.
+    #[cfg(feature = "isize")]
     #[inline]
     #[must_use]
-    pub fn as_usizevec3(&self) -> crate::USizeVec3 {
+    pub fn as_isizevec3(self) -> crate::ISizeVec3 {
+        crate::ISizeVec3::new(self.x as isize, self.y as isize, self.z as isize)
+    }
+
+    /// Casts all elements of `self` to `usize`.
+    #[cfg(feature = "usize")]
+    #[inline]
+    #[must_use]
+    pub fn as_usizevec3(self) -> crate::USizeVec3 {
         crate::USizeVec3::new(self.x as usize, self.y as usize, self.z as usize)
     }
 
@@ -801,6 +845,7 @@ impl I8Vec3 {
     /// Returns a vector containing the wrapping addition of `self` and unsigned vector `rhs`.
     ///
     /// In other words this computes `Some([self.x + rhs.x, self.y + rhs.y, ..])` but returns `None` on any overflow.
+    #[cfg(feature = "u8")]
     #[inline]
     #[must_use]
     pub const fn checked_add_unsigned(self, rhs: U8Vec3) -> Option<Self> {
@@ -823,6 +868,7 @@ impl I8Vec3 {
     /// Returns a vector containing the wrapping subtraction of `self` and unsigned vector `rhs`.
     ///
     /// In other words this computes `Some([self.x - rhs.x, self.y - rhs.y, ..])` but returns `None` on any overflow.
+    #[cfg(feature = "u8")]
     #[inline]
     #[must_use]
     pub const fn checked_sub_unsigned(self, rhs: U8Vec3) -> Option<Self> {
@@ -845,6 +891,7 @@ impl I8Vec3 {
     /// Returns a vector containing the wrapping addition of `self` and unsigned vector `rhs`.
     ///
     /// In other words this computes `[self.x.wrapping_add_unsigned(rhs.x), self.y.wrapping_add_unsigned(rhs.y), ..]`.
+    #[cfg(feature = "u8")]
     #[inline]
     #[must_use]
     pub const fn wrapping_add_unsigned(self, rhs: U8Vec3) -> Self {
@@ -858,6 +905,7 @@ impl I8Vec3 {
     /// Returns a vector containing the wrapping subtraction of `self` and unsigned vector `rhs`.
     ///
     /// In other words this computes `[self.x.wrapping_sub_unsigned(rhs.x), self.y.wrapping_sub_unsigned(rhs.y), ..]`.
+    #[cfg(feature = "u8")]
     #[inline]
     #[must_use]
     pub const fn wrapping_sub_unsigned(self, rhs: U8Vec3) -> Self {
@@ -871,6 +919,7 @@ impl I8Vec3 {
     // Returns a vector containing the saturating addition of `self` and unsigned vector `rhs`.
     ///
     /// In other words this computes `[self.x.saturating_add_unsigned(rhs.x), self.y.saturating_add_unsigned(rhs.y), ..]`.
+    #[cfg(feature = "u8")]
     #[inline]
     #[must_use]
     pub const fn saturating_add_unsigned(self, rhs: U8Vec3) -> Self {
@@ -884,6 +933,7 @@ impl I8Vec3 {
     /// Returns a vector containing the saturating subtraction of `self` and unsigned vector `rhs`.
     ///
     /// In other words this computes `[self.x.saturating_sub_unsigned(rhs.x), self.y.saturating_sub_unsigned(rhs.y), ..]`.
+    #[cfg(feature = "u8")]
     #[inline]
     #[must_use]
     pub const fn saturating_sub_unsigned(self, rhs: U8Vec3) -> Self {
@@ -1602,7 +1652,6 @@ impl Rem<I8Vec3> for &i8 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsRef<[i8; 3]> for I8Vec3 {
     #[inline]
     fn as_ref(&self) -> &[i8; 3] {
@@ -1610,7 +1659,6 @@ impl AsRef<[i8; 3]> for I8Vec3 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsMut<[i8; 3]> for I8Vec3 {
     #[inline]
     fn as_mut(&mut self) -> &mut [i8; 3] {
@@ -2798,6 +2846,7 @@ impl ShrAssign<&u64> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl Shl<IVec3> for I8Vec3 {
     type Output = Self;
     #[inline]
@@ -2810,6 +2859,7 @@ impl Shl<IVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl Shl<&IVec3> for I8Vec3 {
     type Output = Self;
     #[inline]
@@ -2818,6 +2868,7 @@ impl Shl<&IVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl Shl<&IVec3> for &I8Vec3 {
     type Output = I8Vec3;
     #[inline]
@@ -2826,6 +2877,7 @@ impl Shl<&IVec3> for &I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl Shl<IVec3> for &I8Vec3 {
     type Output = I8Vec3;
     #[inline]
@@ -2834,6 +2886,7 @@ impl Shl<IVec3> for &I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl Shr<IVec3> for I8Vec3 {
     type Output = Self;
     #[inline]
@@ -2846,6 +2899,7 @@ impl Shr<IVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl Shr<&IVec3> for I8Vec3 {
     type Output = Self;
     #[inline]
@@ -2854,6 +2908,7 @@ impl Shr<&IVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl Shr<&IVec3> for &I8Vec3 {
     type Output = I8Vec3;
     #[inline]
@@ -2862,6 +2917,7 @@ impl Shr<&IVec3> for &I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl Shr<IVec3> for &I8Vec3 {
     type Output = I8Vec3;
     #[inline]
@@ -2870,6 +2926,7 @@ impl Shr<IVec3> for &I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl Shl<UVec3> for I8Vec3 {
     type Output = Self;
     #[inline]
@@ -2882,6 +2939,7 @@ impl Shl<UVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl Shl<&UVec3> for I8Vec3 {
     type Output = Self;
     #[inline]
@@ -2890,6 +2948,7 @@ impl Shl<&UVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl Shl<&UVec3> for &I8Vec3 {
     type Output = I8Vec3;
     #[inline]
@@ -2898,6 +2957,7 @@ impl Shl<&UVec3> for &I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl Shl<UVec3> for &I8Vec3 {
     type Output = I8Vec3;
     #[inline]
@@ -2906,6 +2966,7 @@ impl Shl<UVec3> for &I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl Shr<UVec3> for I8Vec3 {
     type Output = Self;
     #[inline]
@@ -2918,6 +2979,7 @@ impl Shr<UVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl Shr<&UVec3> for I8Vec3 {
     type Output = Self;
     #[inline]
@@ -2926,6 +2988,7 @@ impl Shr<&UVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl Shr<&UVec3> for &I8Vec3 {
     type Output = I8Vec3;
     #[inline]
@@ -2934,6 +2997,7 @@ impl Shr<&UVec3> for &I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl Shr<UVec3> for &I8Vec3 {
     type Output = I8Vec3;
     #[inline]
@@ -3018,6 +3082,7 @@ impl From<(I8Vec2, i8)> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "u8")]
 impl TryFrom<U8Vec3> for I8Vec3 {
     type Error = core::num::TryFromIntError;
 
@@ -3031,6 +3096,7 @@ impl TryFrom<U8Vec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "i16")]
 impl TryFrom<I16Vec3> for I8Vec3 {
     type Error = core::num::TryFromIntError;
 
@@ -3044,6 +3110,7 @@ impl TryFrom<I16Vec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "u16")]
 impl TryFrom<U16Vec3> for I8Vec3 {
     type Error = core::num::TryFromIntError;
 
@@ -3057,6 +3124,7 @@ impl TryFrom<U16Vec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "i32")]
 impl TryFrom<IVec3> for I8Vec3 {
     type Error = core::num::TryFromIntError;
 
@@ -3070,6 +3138,7 @@ impl TryFrom<IVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "u32")]
 impl TryFrom<UVec3> for I8Vec3 {
     type Error = core::num::TryFromIntError;
 
@@ -3083,6 +3152,7 @@ impl TryFrom<UVec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "i64")]
 impl TryFrom<I64Vec3> for I8Vec3 {
     type Error = core::num::TryFromIntError;
 
@@ -3096,6 +3166,7 @@ impl TryFrom<I64Vec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "u64")]
 impl TryFrom<U64Vec3> for I8Vec3 {
     type Error = core::num::TryFromIntError;
 
@@ -3109,6 +3180,21 @@ impl TryFrom<U64Vec3> for I8Vec3 {
     }
 }
 
+#[cfg(feature = "isize")]
+impl TryFrom<ISizeVec3> for I8Vec3 {
+    type Error = core::num::TryFromIntError;
+
+    #[inline]
+    fn try_from(v: ISizeVec3) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            i8::try_from(v.x)?,
+            i8::try_from(v.y)?,
+            i8::try_from(v.z)?,
+        ))
+    }
+}
+
+#[cfg(feature = "usize")]
 impl TryFrom<USizeVec3> for I8Vec3 {
     type Error = core::num::TryFromIntError;
 

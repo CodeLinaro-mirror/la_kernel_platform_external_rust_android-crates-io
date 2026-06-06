@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 
-use netlink_packet_utils::{Emitable, Parseable};
+use netlink_packet_core::{Emitable, Parseable};
 
-use crate::link::link_flag::LinkFlags;
-use crate::link::{
-    BondArpAllTargets, BondArpValidate, BondFailOverMac, BondMode,
-    BondPortState, BondPrimaryReselect, BondXmitHashPolicy, InfoBond,
-    InfoBondPort, InfoData, InfoKind, InfoPortData, InfoPortKind,
-    LinkAttribute, LinkHeader, LinkInfo, LinkLayerType, LinkMessage,
-    LinkMessageBuffer, Map, MiiStatus, State,
+use crate::{
+    link::{
+        BondAdSelect, BondAllPortActive, BondArpAllTargets, BondArpValidate,
+        BondFailOverMac, BondLacpRate, BondMode, BondPortState,
+        BondPrimaryReselect, BondXmitHashPolicy, InfoBond, InfoBondPort,
+        InfoData, InfoKind, InfoPortData, InfoPortKind, LinkAttribute,
+        LinkFlags, LinkHeader, LinkInfo, LinkLayerType, LinkMessage,
+        LinkMessageBuffer, LinkMode, Map, MiiStatus, State,
+    },
+    AddressFamily, RouteNetlinkMessage,
 };
-use crate::{AddressFamily, RouteNetlinkMessage};
 
 #[test]
 fn test_bond_link_info() {
@@ -63,7 +65,7 @@ fn test_bond_link_info() {
                 InfoBond::UpDelay(0),
                 InfoBond::DownDelay(0),
                 InfoBond::PeerNotifDelay(0),
-                InfoBond::UseCarrier(1),
+                InfoBond::UseCarrier(true),
                 InfoBond::ArpInterval(0),
                 InfoBond::ArpValidate(BondArpValidate::None),
                 InfoBond::ArpAllTargets(BondArpAllTargets::Any),
@@ -72,14 +74,14 @@ fn test_bond_link_info() {
                 InfoBond::XmitHashPolicy(BondXmitHashPolicy::Layer2),
                 InfoBond::ResendIgmp(1),
                 InfoBond::NumPeerNotif(1),
-                InfoBond::AllPortsActive(0),
+                InfoBond::AllPortsActive(BondAllPortActive::Dropped),
                 InfoBond::MinLinks(0),
                 InfoBond::LpInterval(1),
                 InfoBond::PacketsPerPort(1),
-                InfoBond::AdLacpActive(1),
-                InfoBond::AdLacpRate(0),
-                InfoBond::AdSelect(0),
-                InfoBond::TlbDynamicLb(1),
+                InfoBond::AdLacpActive(true),
+                InfoBond::AdLacpRate(BondLacpRate::Slow),
+                InfoBond::AdSelect(BondAdSelect::Stable),
+                InfoBond::TlbDynamicLb(true),
                 InfoBond::MissedMax(2),
             ])),
         ])],
@@ -190,7 +192,7 @@ fn test_bond_arp_validate() {
             LinkAttribute::IfName("bond0".into()),
             LinkAttribute::TxQueueLen(1000),
             LinkAttribute::OperState(State::Down),
-            LinkAttribute::Mode(0),
+            LinkAttribute::Mode(LinkMode::Default),
             LinkAttribute::Mtu(1500),
             LinkAttribute::MinMtu(68),
             LinkAttribute::MaxMtu(65535),

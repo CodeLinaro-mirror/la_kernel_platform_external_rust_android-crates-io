@@ -13,59 +13,44 @@ license {
     license_text: ["LICENSE"],
 }
 
+genrule {
+    name: "copy_thiserror_build_out",
+    srcs: ["out/*"],
+    cmd: "cp $(in) $(genDir)",
+    out: ["private.rs"],
+}
+
 rust_library {
     name: "libthiserror",
+    defaults: ["rust_baremetal_nostd_defaults"],
     host_supported: true,
     crate_name: "thiserror",
     cargo_env_compat: true,
-    cargo_pkg_version: "2.0.12",
+    cargo_pkg_version: "2.0.18",
     crate_root: "src/lib.rs",
+    srcs: [":copy_thiserror_build_out"],
     edition: "2021",
     features: ["std"],
+    cfgs: ["error_generic_member_access"],
     proc_macros: ["libthiserror_impl"],
-    apex_available: [
-        "//apex_available:anyapex",
-        "//apex_available:platform",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
     target: {
         windows: {
             enabled: true,
         },
     },
-
-}
-
-rust_library_rlib {
-    name: "libthiserror_nostd",
-    defaults: ["rust_baremetal_defaults"],
-    crate_name: "thiserror",
-    cargo_env_compat: true,
-    cargo_pkg_version: "2.0.12",
-    crate_root: "src/lib.rs",
-    edition: "2021",
-    proc_macros: ["libthiserror_impl"],
     apex_available: [
         "//apex_available:anyapex",
         "//apex_available:platform",
     ],
-    prefer_rlib: true,
-    no_stdlibs: true,
-    stdlibs: [
-        "libcompiler_builtins.rust_sysroot",
-        "libcore.rust_sysroot",
-    ],
     product_available: true,
+    recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
-    target: {
-        windows: {
-            enabled: true,
-        },
+    sdk_version: "current",
+    no_std: {
+        features: [],
+        enabled: true,
     },
-
 }
 
 dirgroup {

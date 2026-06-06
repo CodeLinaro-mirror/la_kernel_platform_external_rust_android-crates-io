@@ -4,12 +4,11 @@
 
 #[diplomat::bridge]
 #[diplomat::abi_rename = "icu4x_{0}_mv1"]
-#[diplomat::attr(auto, namespace = "icu4x")]
 pub mod ffi {
     use alloc::boxed::Box;
 
     #[cfg(feature = "buffer_provider")]
-    use crate::{errors::ffi::DataError, provider::ffi::DataProvider};
+    use crate::unstable::{errors::ffi::DataError, provider::ffi::DataProvider};
 
     #[diplomat::opaque]
     #[diplomat::rust_link(icu::normalizer::ComposingNormalizer, Struct)]
@@ -17,7 +16,7 @@ pub mod ffi {
     pub struct ComposingNormalizer(pub icu_normalizer::ComposingNormalizer);
 
     impl ComposingNormalizer {
-        /// Construct a new ComposingNormalizer instance for NFC using compiled data.
+        /// Construct a new `ComposingNormalizer` instance for NFC using compiled data.
         #[diplomat::rust_link(icu::normalizer::ComposingNormalizer::new_nfc, FnInStruct)]
         #[diplomat::rust_link(
             icu::normalizer::ComposingNormalizerBorrowed::new_nfc,
@@ -32,7 +31,7 @@ pub mod ffi {
                 icu_normalizer::ComposingNormalizer::new_nfc().static_to_owned(),
             ))
         }
-        /// Construct a new ComposingNormalizer instance for NFC using a particular data source.
+        /// Construct a new `ComposingNormalizer` instance for NFC using a particular data source.
         #[diplomat::rust_link(icu::normalizer::ComposingNormalizer::new_nfc, FnInStruct)]
         #[diplomat::rust_link(
             icu::normalizer::ComposingNormalizerBorrowed::new_nfc,
@@ -50,7 +49,7 @@ pub mod ffi {
                 )?,
             )))
         }
-        /// Construct a new ComposingNormalizer instance for NFKC using compiled data.
+        /// Construct a new `ComposingNormalizer` instance for NFKC using compiled data.
         #[diplomat::rust_link(icu::normalizer::ComposingNormalizer::new_nfkc, FnInStruct)]
         #[diplomat::rust_link(
             icu::normalizer::ComposingNormalizerBorrowed::new_nfkc,
@@ -64,7 +63,7 @@ pub mod ffi {
                 icu_normalizer::ComposingNormalizer::new_nfkc().static_to_owned(),
             ))
         }
-        /// Construct a new ComposingNormalizer instance for NFKC using a particular data source.
+        /// Construct a new `ComposingNormalizer` instance for NFKC using a particular data source.
         #[diplomat::rust_link(icu::normalizer::ComposingNormalizer::new_nfkc, FnInStruct)]
         #[diplomat::rust_link(
             icu::normalizer::ComposingNormalizerBorrowed::new_nfkc,
@@ -148,17 +147,8 @@ pub mod ffi {
             FnInStruct
         )]
         #[diplomat::rust_link(
-            icu::normalizer::ComposingNormalizerBorrowed::is_normalized_utf8_up_to,
-            FnInStruct
-        )]
-        #[diplomat::rust_link(
             icu::normalizer::ComposingNormalizerBorrowed::split_normalized,
             FnInStruct
-        )]
-        #[diplomat::rust_link(
-            icu::normalizer::ComposingNormalizerBorrowed::is_normalized_up_to,
-            FnInStruct,
-            hidden
         )]
         #[diplomat::attr(not(supports = utf8_strings), disable)]
         #[diplomat::attr(*, rename = "is_normalized_up_to")]
@@ -169,10 +159,6 @@ pub mod ffi {
         /// Return the index a slice of potentially-invalid UTF-16 is normalized up to
         #[diplomat::rust_link(
             icu::normalizer::ComposingNormalizerBorrowed::split_normalized_utf16,
-            FnInStruct
-        )]
-        #[diplomat::rust_link(
-            icu::normalizer::ComposingNormalizerBorrowed::is_normalized_utf16_up_to,
             FnInStruct
         )]
         #[diplomat::attr(not(supports = utf8_strings), rename = "is_normalized_up_to")]
@@ -188,7 +174,7 @@ pub mod ffi {
     pub struct DecomposingNormalizer(pub icu_normalizer::DecomposingNormalizer);
 
     impl DecomposingNormalizer {
-        /// Construct a new DecomposingNormalizer instance for NFD using compiled data.
+        /// Construct a new `DecomposingNormalizer` instance for NFD using compiled data.
         #[diplomat::rust_link(icu::normalizer::DecomposingNormalizer::new_nfd, FnInStruct)]
         #[diplomat::rust_link(
             icu::normalizer::DecomposingNormalizerBorrowed::new_nfd,
@@ -204,7 +190,7 @@ pub mod ffi {
             ))
         }
 
-        /// Construct a new DecomposingNormalizer instance for NFD using a particular data source.
+        /// Construct a new `DecomposingNormalizer` instance for NFD using a particular data source.
         #[diplomat::rust_link(icu::normalizer::DecomposingNormalizer::new_nfd, FnInStruct)]
         #[diplomat::rust_link(
             icu::normalizer::DecomposingNormalizerBorrowed::new_nfd,
@@ -223,7 +209,7 @@ pub mod ffi {
             )))
         }
 
-        /// Construct a new DecomposingNormalizer instance for NFKD using compiled data.
+        /// Construct a new `DecomposingNormalizer` instance for NFKD using compiled data.
         #[diplomat::rust_link(icu::normalizer::DecomposingNormalizer::new_nfkd, FnInStruct)]
         #[diplomat::rust_link(
             icu::normalizer::DecomposingNormalizerBorrowed::new_nfkd,
@@ -238,7 +224,7 @@ pub mod ffi {
             ))
         }
 
-        /// Construct a new DecomposingNormalizer instance for NFKD using a particular data source.
+        /// Construct a new `DecomposingNormalizer` instance for NFKD using a particular data source.
         #[diplomat::rust_link(icu::normalizer::DecomposingNormalizer::new_nfkd, FnInStruct)]
         #[diplomat::rust_link(
             icu::normalizer::DecomposingNormalizerBorrowed::new_nfkd,
@@ -297,7 +283,10 @@ pub mod ffi {
             FnInStruct,
             hidden
         )]
-        pub fn is_normalized(&self, s: &DiplomatStr) -> bool {
+        #[diplomat::attr(not(supports = utf8_strings), disable)]
+        #[diplomat::attr(*, rename = "is_normalized")]
+        #[diplomat::abi_rename = "icu4x_DecomposingNormalizer_is_normalized_mv1"] // TODO(3.0): remove
+        pub fn is_normalized_utf8(&self, s: &DiplomatStr) -> bool {
             self.0.as_borrowed().is_normalized_utf8(s)
         }
 
@@ -309,6 +298,8 @@ pub mod ffi {
             icu::normalizer::DecomposingNormalizerBorrowed::is_normalized_utf16,
             FnInStruct
         )]
+        #[diplomat::attr(not(supports = utf8_strings), rename = "is_normalized")]
+        #[diplomat::attr(supports = utf8_strings, rename = "is_normalized16")]
         pub fn is_normalized_utf16(&self, s: &DiplomatStr16) -> bool {
             self.0.as_borrowed().is_normalized_utf16(s)
         }
@@ -319,19 +310,13 @@ pub mod ffi {
             FnInStruct
         )]
         #[diplomat::rust_link(
-            icu::normalizer::DecomposingNormalizerBorrowed::is_normalized_utf8_up_to,
-            FnInStruct
-        )]
-        #[diplomat::rust_link(
             icu::normalizer::DecomposingNormalizerBorrowed::split_normalized,
             FnInStruct
         )]
-        #[diplomat::rust_link(
-            icu::normalizer::DecomposingNormalizerBorrowed::is_normalized_up_to,
-            FnInStruct,
-            hidden
-        )]
-        pub fn is_normalized_up_to(&self, s: &DiplomatStr) -> usize {
+        #[diplomat::attr(not(supports = utf8_strings), disable)]
+        #[diplomat::attr(*, rename = "is_normalized_up_to")]
+        #[diplomat::abi_rename = "icu4x_DecomposingNormalizer_is_normalized_up_to_mv1"] // TODO(3.0): remove
+        pub fn is_normalized_utf8_up_to(&self, s: &DiplomatStr) -> usize {
             self.0.as_borrowed().split_normalized_utf8(s).0.len()
         }
 
@@ -340,10 +325,8 @@ pub mod ffi {
             icu::normalizer::DecomposingNormalizerBorrowed::split_normalized_utf16,
             FnInStruct
         )]
-        #[diplomat::rust_link(
-            icu::normalizer::DecomposingNormalizerBorrowed::is_normalized_utf16_up_to,
-            FnInStruct
-        )]
+        #[diplomat::attr(not(supports = utf8_strings), rename = "is_normalized_up_to")]
+        #[diplomat::attr(supports = utf8_strings, rename = "is_normalized16_up_to")]
         pub fn is_normalized_utf16_up_to(&self, s: &DiplomatStr16) -> usize {
             self.0.as_borrowed().split_normalized_utf16(s).0.len()
         }

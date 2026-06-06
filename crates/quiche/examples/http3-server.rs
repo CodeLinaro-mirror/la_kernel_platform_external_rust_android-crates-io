@@ -149,11 +149,11 @@ fn main() {
                         break 'read;
                     }
 
-                    panic!("recv() failed: {:?}", e);
+                    panic!("recv() failed: {e:?}");
                 },
             };
 
-            debug!("got {} bytes", len);
+            debug!("got {len} bytes");
 
             let pkt_buf = &mut buf[..len];
 
@@ -165,12 +165,12 @@ fn main() {
                 Ok(v) => v,
 
                 Err(e) => {
-                    error!("Parsing packet header failed: {:?}", e);
+                    error!("Parsing packet header failed: {e:?}");
                     continue 'read;
                 },
             };
 
-            trace!("got packet {:?}", hdr);
+            trace!("got packet {hdr:?}");
 
             let conn_id = ring::hmac::sign(&conn_id_seed, &hdr.dcid);
             let conn_id = &conn_id.as_ref()[..quiche::MAX_CONN_ID_LEN];
@@ -201,7 +201,7 @@ fn main() {
                             break;
                         }
 
-                        panic!("send() failed: {:?}", e);
+                        panic!("send() failed: {e:?}");
                     }
                     continue 'read;
                 }
@@ -238,7 +238,7 @@ fn main() {
                             break;
                         }
 
-                        panic!("send() failed: {:?}", e);
+                        panic!("send() failed: {e:?}");
                     }
                     continue 'read;
                 }
@@ -323,7 +323,7 @@ fn main() {
                     Ok(v) => v,
 
                     Err(e) => {
-                        error!("failed to create HTTP/3 connection: {}", e);
+                        error!("failed to create HTTP/3 connection: {e}");
                         continue 'read;
                     },
                 };
@@ -337,20 +337,22 @@ fn main() {
                 for stream_id in client.conn.writable() {
                     handle_writable(client, stream_id);
                 }
+            }
 
+            if let Some(http3_conn) = client.http3_conn.as_mut() {
                 // Process HTTP/3 events.
                 loop {
-                    let http3_conn = client.http3_conn.as_mut().unwrap();
-
                     match http3_conn.poll(&mut client.conn) {
                         Ok((
                             stream_id,
                             quiche::h3::Event::Headers { list, .. },
                         )) => {
                             handle_request(
-                                client,
+                                &mut client.conn,
+                                http3_conn,
                                 stream_id,
                                 &list,
+                                &mut client.partial_responses,
                                 "examples/root",
                             );
                         },
@@ -366,8 +368,6 @@ fn main() {
                         Ok((_stream_id, quiche::h3::Event::Finished)) => (),
 
                         Ok((_stream_id, quiche::h3::Event::Reset { .. })) => (),
-
-                        Ok((_flow_id, quiche::h3::Event::Datagram)) => (),
 
                         Ok((
                             _prioritized_element_id,
@@ -421,7 +421,7 @@ fn main() {
                         break;
                     }
 
-                    panic!("send() failed: {:?}", e);
+                    panic!("send() failed: {e:?}");
                 }
 
                 debug!("{} written {} bytes", client.conn.trace_id(), write);
@@ -503,12 +503,10 @@ fn validate_token<'a>(
 
 /// Handles incoming HTTP/3 requests.
 fn handle_request(
-    client: &mut Client, stream_id: u64, headers: &[quiche::h3::Header],
-    root: &str,
+    conn: &mut quiche::Connection, http3_conn: &mut quiche::h3::Connection,
+    stream_id: u64, headers: &[quiche::h3::Header],
+    partial_responses: &mut HashMap<u64, PartialResponse>, root: &str,
 ) {
-    let conn = &mut client.conn;
-    let http3_conn = &mut client.http3_conn.as_mut().unwrap();
-
     info!(
         "{} got request {:?} on stream id {}",
         conn.trace_id(),
@@ -534,7 +532,7 @@ fn handle_request(
                 written: 0,
             };
 
-            client.partial_responses.insert(stream_id, response);
+            partial_responses.insert(stream_id, response);
             return;
         },
 
@@ -562,7 +560,7 @@ fn handle_request(
             written,
         };
 
-        client.partial_responses.insert(stream_id, response);
+        partial_responses.insert(stream_id, response);
     }
 }
 

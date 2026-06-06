@@ -4,9 +4,15 @@
 
 {% if scalar_t == "f32" %}
     {% if dim == 3 %}
-        {% set self_t = "Affine3A" %}
-        {% set col_t = "Vec3A" %}
-        {% set mat_t = "Mat3A" %}
+        {% if is_align %}
+            {% set self_t = "Affine3A" %}
+            {% set col_t = "Vec3A" %}
+            {% set mat_t = "Mat3A" %}
+        {% else %}
+            {% set self_t = "Affine3" %}
+            {% set col_t = "Vec3" %}
+            {% set mat_t = "Mat3" %}
+        {% endif %}
     {% else %}
         {% set self_t = "Affine2" %}
         {% set col_t = "Vec2" %}
@@ -44,8 +50,10 @@
 use crate::{
 {% if self_t == "Affine2" %}
     Mat3A, Vec3A,
+{% elif self_t == "Affine3" %}
+    Affine3A,
 {% elif self_t == "Affine3A" %}
-    Vec3, Mat3,
+    Affine3, Vec3, Mat3,
 {% endif %}
 {% if dim == 2 %}
     {{ mat_t }}, {{ col_t }}, {{ mat3_t }},
@@ -55,6 +63,15 @@ use crate::{
 };
 use core::ops::{Deref, DerefMut, Mul, MulAssign};
 
+#[cfg(
+    {% if scalar_t != "f64" %}
+        all(feature = "zerocopy", not(feature = "core-simd"))
+    {% else %}
+        feature = "zerocopy"
+    {% endif %}
+    )]
+use zerocopy_derive::*;
+
 /// A {{ dim }}D affine transform, which can represent translation, rotation, scaling and shear.
 {%- if is_align %}
 ///
@@ -62,12 +79,30 @@ use core::ops::{Deref, DerefMut, Mul, MulAssign};
 {%- endif %}
 #[derive(Copy, Clone)]
 {%- if self_t == "Affine2" %}
-#[cfg_attr(all(feature = "bytemuck", not(any(feature = "scalar-math", target_arch = "spirv"))), derive(bytemuck::AnyBitPattern))]
-#[cfg_attr(all(feature = "bytemuck", feature = "scalar-math", not(target_arch = "spirv")), derive(bytemuck::Pod, bytemuck::Zeroable))]
+#[cfg_attr(all(feature = "bytemuck", not(feature = "scalar-math")), derive(bytemuck::AnyBitPattern))]
+#[cfg_attr(all(feature = "bytemuck", feature = "scalar-math"), derive(bytemuck::Pod, bytemuck::Zeroable))]
+#[cfg_attr(
+    {% if scalar_t != "f64" %}
+    all(feature = "zerocopy", not(feature = "core-simd")),
+    {% else %}
+    feature = "zerocopy",
+    {% endif %}
+    derive(FromBytes, Immutable, KnownLayout))
+]
 {%- elif self_t == "Affine3A" and is_scalar %}
-#[cfg_attr(all(feature = "bytemuck", not(target_arch = "spirv")), derive(bytemuck::AnyBitPattern))]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::AnyBitPattern))]
+#[cfg_attr(all(feature = "zerocopy", not(feature = "core-simd")), derive(FromBytes, Immutable, KnownLayout))]
+#[cfg_attr(all(feature = "zerocopy", any(target_arch = "aarch64", target_feature = "sse2", target_feature = "simd128"), not(any(feature = "core-simd", feature = "scalar-math"))), derive(IntoBytes))]
 {%- else %}
-#[cfg_attr(all(feature = "bytemuck", not(target_arch = "spirv")), derive(bytemuck::Pod, bytemuck::Zeroable))]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
+#[cfg_attr(
+    {% if scalar_t != "f64" %}
+    all(feature = "zerocopy", not(feature = "core-simd")),
+    {% else %}
+    feature = "zerocopy",
+    {% endif %}
+    derive(FromBytes, Immutable, IntoBytes, KnownLayout))
+]
 {%- endif %}
 #[repr(C)]
 pub struct {{ self_t }} {
@@ -203,7 +238,7 @@ impl {{ self_t }} {
     ///
     /// Panics if `slice` is less than {{ size }} elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [{{ scalar_t }}]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [{{ scalar_t }}]) {
         self.matrix{{ dim }}.write_cols_to_slice(&mut slice[0..{{ dim * dim }}]);
         self.translation.write_to_slice(&mut slice[{{ dim * dim }}..{{ size }}]);
     }
@@ -334,7 +369,7 @@ impl {{ self_t }} {
     /// vector contains any zero elements when `glam_assert` is enabled.
     #[inline]
     #[must_use]
-    pub fn to_scale_angle_translation(self) -> ({{ vec2_t }}, {{ scalar_t }}, {{ vec2_t }}) {
+    pub fn to_scale_angle_translation(&self) -> ({{ vec2_t }}, {{ scalar_t }}, {{ vec2_t }}) {
         use crate::{{ scalar_t }}::math;
         let det = self.matrix2.determinant();
         glam_assert!(det != 0.0);
@@ -725,6 +760,13 @@ impl {{ self_t }} {
     /// Casts all elements of `self` to `f32`.
     #[inline]
     #[must_use]
+    pub fn as_affine3(&self) -> crate::Affine3 {
+        crate::Affine3::from_mat3_translation(self.matrix3.as_mat3(), self.translation.as_vec3())
+    }
+
+    /// Casts all elements of `self` to `f32`.
+    #[inline]
+    #[must_use]
     pub fn as_affine3a(&self) -> crate::Affine3A {
         crate::Affine3A::from_mat3_translation(self.matrix3.as_mat3(), self.translation.as_vec3())
     }
@@ -734,6 +776,7 @@ impl {{ self_t }} {
 {% if scalar_t == "f32" %}
     {% if dim == 2 %}
     /// Casts all elements of `self` to `f64`.
+    #[cfg(feature = "f64")]
     #[inline]
     #[must_use]
     pub fn as_daffine2(&self) -> crate::DAffine2 {
@@ -741,6 +784,7 @@ impl {{ self_t }} {
     }
     {% elif dim == 3 %}
     /// Casts all elements of `self` to `f64`.
+    #[cfg(feature = "f64")]
     #[inline]
     #[must_use]
     pub fn as_daffine3(&self) -> crate::DAffine3 {
@@ -912,6 +956,32 @@ impl From<{{ self_t }}> for {{ mat4_t }} {
         )
     }
 }
+
+{% if self_t == "Affine3" %}
+impl From<Affine3A> for Affine3 {
+    #[inline]
+    fn from(a: Affine3A) -> Self {
+        Self::from_cols(
+            a.matrix3.x_axis.into(),
+            a.matrix3.y_axis.into(),
+            a.matrix3.z_axis.into(),
+            a.translation.into(),
+        )
+    }
+}
+{% elif self_t == "Affine3A" %}
+impl From<Affine3> for Affine3A {
+    #[inline]
+    fn from(a: Affine3) -> Self {
+        Self::from_cols(
+            a.matrix3.x_axis.into(),
+            a.matrix3.y_axis.into(),
+            a.matrix3.z_axis.into(),
+            a.translation.into(),
+        )
+    }
+}
+{% endif %}
 
 {% endif %}
 

@@ -1,16 +1,16 @@
 #[cfg(test)]
 pub mod fake;
 
-use crate::{Error, Result, PAGE_SIZE};
+use crate::{Error, PAGE_SIZE, Result};
 use core::{marker::PhantomData, ptr::NonNull};
 
 /// A physical address as used for virtio.
-pub type PhysAddr = usize;
+pub type PhysAddr = u64;
 
 /// A region of contiguous physical memory used for DMA.
 #[derive(Debug)]
 pub struct Dma<H: Hal> {
-    paddr: usize,
+    paddr: PhysAddr,
     vaddr: NonNull<u8>,
     pages: usize,
     _hal: PhantomData<H>,
@@ -42,7 +42,7 @@ impl<H: Hal> Dma<H> {
     }
 
     /// Returns the physical address of the start of the DMA region, as seen by devices.
-    pub fn paddr(&self) -> usize {
+    pub fn paddr(&self) -> PhysAddr {
         self.paddr
     }
 
@@ -62,8 +62,8 @@ impl<H: Hal> Dma<H> {
 
 impl<H: Hal> Drop for Dma<H> {
     fn drop(&mut self) {
-        // Safe because the memory was previously allocated by `dma_alloc` in `Dma::new`, not yet
-        // deallocated, and we are passing the values from then.
+        // SAFETY: The memory was previously allocated by `dma_alloc` in `Dma::new`,
+        // not yet deallocated, and we are passing the values from then.
         let err = unsafe { H::dma_dealloc(self.paddr, self.vaddr, self.pages) };
         assert_eq!(err, 0, "failed to deallocate DMA");
     }

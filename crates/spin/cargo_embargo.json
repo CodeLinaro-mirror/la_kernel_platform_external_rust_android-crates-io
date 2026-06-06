@@ -1,5 +1,6 @@
 {
   "min_sdk_version": "29",
+  "recovery_available": true,
   "run_cargo": false,
   "variants": [
     {
@@ -17,9 +18,6 @@
         "mutex",
         "spin_mutex"
       ],
-      "module_name_overrides": {
-        "libspin": "libspin_nostd"
-      },
       "package": {
         "spin": {
           "force_rlib": true,

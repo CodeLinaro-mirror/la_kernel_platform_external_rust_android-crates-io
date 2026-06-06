@@ -18,28 +18,29 @@ rust_test {
     host_supported: true,
     crate_name: "anyhow",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "src/lib.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -47,29 +48,61 @@ rust_test {
     host_supported: true,
     crate_name: "test_autotrait",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_autotrait.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
+}
 
+rust_test {
+    name: "anyhow_test_tests_test_backtrace",
+    host_supported: true,
+    crate_name: "test_backtrace",
+    cargo_env_compat: true,
+    cargo_pkg_version: "1.0.102",
+    crate_root: "tests/test_backtrace.rs",
+    test_suites: ["general-tests"],
+    auto_gen_config: true,
+    test_options: {
+        unit_test: true,
+    },
+    edition: "2021",
+    features: [
+        "default",
+        "std",
+    ],
+    cfgs: ["error_generic_member_access"],
+    rustlibs: [
+        "libanyhow",
+        "libfutures",
+        "libthiserror",
+    ],
+    proc_macros: ["librustversion"],
+    target: {
+        windows: {
+            enabled: true,
+        },
+    },
 }
 
 rust_test {
@@ -77,29 +110,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_boxed",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_boxed.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -107,29 +141,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_chain",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_chain.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -137,29 +172,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_context",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_context.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -167,29 +203,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_convert",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_convert.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -197,29 +234,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_downcast",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_downcast.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -227,29 +265,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_fmt",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_fmt.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -257,29 +296,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_macros",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_macros.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -287,29 +327,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_repr",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_repr.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_test {
@@ -317,29 +358,30 @@ rust_test {
     host_supported: true,
     crate_name: "test_source",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "tests/test_source.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
         unit_test: true,
     },
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
+    cfgs: ["error_generic_member_access"],
     rustlibs: [
         "libanyhow",
         "libfutures",
         "libthiserror",
     ],
+    proc_macros: ["librustversion"],
     target: {
         windows: {
             enabled: true,
         },
     },
-
 }
 
 rust_library {
@@ -347,24 +389,32 @@ rust_library {
     host_supported: true,
     crate_name: "anyhow",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.99",
+    cargo_pkg_version: "1.0.102",
     crate_root: "src/lib.rs",
-    edition: "2018",
+    edition: "2021",
     features: [
         "default",
         "std",
     ],
-    apex_available: [
-        "//apex_available:platform",
-        "//apex_available:anyapex",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
+    cfgs: ["error_generic_member_access"],
     target: {
         windows: {
             enabled: true,
         },
     },
+    apex_available: [
+        "//apex_available:platform",
+        "//apex_available:anyapex",
+    ],
+    product_available: true,
+    recovery_available: true,
+    vendor_available: true,
+    min_sdk_version: "29",
+    sdk_version: "current",
+}
 
+dirgroup {
+    name: "trusty_dirgroup_external_rust_crates_anyhow",
+    visibility: ["//trusty/vendor/google/aosp/scripts"],
+    dirs: ["."],
 }

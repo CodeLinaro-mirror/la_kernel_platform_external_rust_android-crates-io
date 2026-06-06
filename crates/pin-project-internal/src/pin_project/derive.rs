@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use proc_macro2::{Delimiter, Group, Span, TokenStream};
-use quote::{format_ident, quote, quote_spanned, ToTokens};
+use quote::{ToTokens as _, format_ident, quote, quote_spanned};
 use syn::{
-    parse_quote, punctuated::Punctuated, token, visit_mut::VisitMut, Attribute, Error, Field,
-    Fields, FieldsNamed, FieldsUnnamed, Generics, Ident, Index, Item, Lifetime, LifetimeParam,
-    Meta, Result, Token, Type, Variant, Visibility, WhereClause,
+    Attribute, Error, Field, Fields, FieldsNamed, FieldsUnnamed, Generics, Ident, Index, Item,
+    Lifetime, LifetimeParam, Meta, Result, Token, Type, Variant, Visibility, WhereClause,
+    parse_quote, punctuated::Punctuated, token, visit_mut::VisitMut as _,
 };
 
 use super::{
-    args::{parse_args, Args, ProjReplace, UnpinImpl},
     PIN,
+    args::{Args, ProjReplace, UnpinImpl, parse_args},
 };
 use crate::utils::{
-    determine_lifetime_name, determine_visibility, insert_lifetime_and_bound, ReplaceReceiver,
-    SliceExt, Variants,
+    ReplaceReceiver, SliceExt as _, Variants, determine_lifetime_name, determine_visibility,
+    insert_lifetime_and_bound,
 };
 
 pub(super) fn parse_derive(input: TokenStream) -> Result<TokenStream> {
@@ -89,6 +89,8 @@ impl GenerateTokens {
             #[allow(
                 unused_qualifications,
                 #allowed_lints
+                clippy::elidable_lifetime_names,
+                clippy::missing_const_for_fn,
                 clippy::needless_lifetimes,
                 clippy::semicolon_if_nothing_returned,
                 clippy::use_self,
@@ -250,7 +252,7 @@ impl<'a> Context<'a> {
     }
 }
 
-#[derive(Copy, Clone, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum TypeKind {
     Enum,
     Struct,
@@ -848,6 +850,7 @@ fn make_unpin_impl(cx: &Context<'_>) -> TokenStream {
     }
 }
 
+#[allow(clippy::doc_overindented_list_items)]
 /// Creates `Drop` implementation for the original type.
 ///
 /// The kind of `Drop` impl generated depends on `pinned_drop` field:
@@ -863,6 +866,7 @@ fn make_drop_impl(cx: &Context<'_>) -> TokenStream {
         // call-site span.
         let unsafety = <Token![unsafe]>::default();
         quote_spanned! { span =>
+            #[allow(clippy::missing_trait_methods)]
             impl #impl_generics _pin_project::__private::Drop for #ident #ty_generics
             #where_clause
             {
@@ -971,7 +975,6 @@ fn make_proj_impl(
     });
     let mut project_ref = Some(quote! {
         #allow_dead_code
-        #[allow(clippy::missing_const_for_fn)]
         #[inline]
         #vis fn project_ref<#lifetime>(
             self: _pin_project::__private::Pin<&#lifetime Self>,
@@ -1063,10 +1066,7 @@ fn ensure_not_packed(orig: &OriginalType<'_>, fields: Option<&Fields>) -> Result
         }
     }
 
-    let fields = match fields {
-        Some(fields) => fields,
-        None => return Ok(TokenStream::new()),
-    };
+    let Some(fields) = fields else { return Ok(TokenStream::new()) };
 
     // Workaround for https://github.com/taiki-e/pin-project/issues/32
     // Through the tricky use of proc macros, it's possible to bypass
@@ -1109,6 +1109,8 @@ fn ensure_not_packed(orig: &OriginalType<'_>, fields: Option<&Fields>) -> Result
     // Note:
     // - Lint-based tricks aren't perfect, but they're much better than nothing:
     //   https://github.com/taiki-e/pin-project-lite/issues/26
+    //   Since Rust 1.69, unaligned_references is a hard error, so this issue only
+    //   affects projects that using only very old compilers.
     //
     // - Enable both unaligned_references and safe_packed_borrows lints
     //   because unaligned_references lint does not exist in older compilers:

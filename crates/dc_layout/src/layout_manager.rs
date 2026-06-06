@@ -66,6 +66,7 @@ pub struct LayoutManager {
 
     // A "measure" function that the layout engine calls to consult on the
     // size of an item.
+    #[allow(clippy::type_complexity)]
     measure_func: Box<
         dyn FnMut(
                 Size<Option<f32>>,
@@ -89,8 +90,8 @@ impl LayoutManager {
                                         _style: &taffy::Style|
               -> Size<f32> {
             let layout_id = if let Some(&mut id) = layout_id { id } else { return Size::ZERO };
-            let width = if let Some(w) = size.width { w } else { 0.0 };
-            let height = if let Some(h) = size.height { h } else { 0.0 };
+            let width = size.width.unwrap_or(0.0);
+            let height = size.height.unwrap_or(0.0);
             let available_width = match available_size.width {
                 AvailableSpace::Definite(w) => w,
                 AvailableSpace::MaxContent => f32::MAX,
@@ -146,12 +147,14 @@ impl LayoutManager {
                 if layout_changed {
                     changed.insert(layout_id, layout.clone());
                     if parent_layout_id >= 0 {
-                        if !changed.contains_key(&parent_layout_id) {
+                        if let std::collections::hash_map::Entry::Vacant(e) =
+                            changed.entry(parent_layout_id)
+                        {
                             let parent_node = self.layout_id_to_taffy_node.get(&parent_layout_id);
                             if let Some(parent_node) = parent_node {
                                 let parent_layout = self.layouts.get(parent_node);
                                 if let Some(parent_layout) = parent_layout {
-                                    changed.insert(parent_layout_id, parent_layout.clone());
+                                    e.insert(parent_layout.clone());
                                 }
                             }
                         }
@@ -197,7 +200,7 @@ impl LayoutManager {
         None
     }
 
-    pub fn update_children(&mut self, parent_layout_id: i32, children: &Vec<i32>) {
+    pub fn update_children(&mut self, parent_layout_id: i32, children: &[i32]) {
         if let Some(parent_node) = self.layout_id_to_taffy_node.get(&parent_layout_id) {
             let child_nodes: Vec<_> = children
                 .iter()
@@ -209,6 +212,7 @@ impl LayoutManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn add_style(
         &mut self,
         layout_id: i32,
@@ -427,7 +431,7 @@ impl LayoutManager {
         }
 
         let changed_layouts = self.update_layout(layout_id);
-        self.layout_state = self.layout_state + 1;
+        self.layout_state += 1;
 
         LayoutChangedResponse {
             layout_state: self.layout_state,
@@ -478,5 +482,775 @@ impl LayoutManager {
             return;
         };
         crate::debug::print_tree_as_html(&self.taffy, root_node_id, print_func);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dc_bundle::geometry::{DimensionProto, DimensionRect, Size as GeoSize};
+    use dc_bundle::positioning::{
+        item_spacing, AlignContent, AlignItems, AlignSelf, FlexDirection, ItemSpacing,
+        JustifyContent, PositionType,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::sync::Mutex;
+
+    fn create_valid_layout_style() -> LayoutStyle {
+        let mut style = LayoutStyle::default();
+        let rect = DimensionRect {
+            start: DimensionProto::new_points(0.0),
+            end: DimensionProto::new_points(0.0),
+            top: DimensionProto::new_points(0.0),
+            bottom: DimensionProto::new_points(0.0),
+            ..Default::default()
+        };
+        style.padding = Some(rect.clone()).into();
+        style.margin = Some(rect).into();
+
+        style.width = DimensionProto::new_auto();
+        style.height = DimensionProto::new_auto();
+        style.min_width = DimensionProto::new_auto();
+        style.min_height = DimensionProto::new_auto();
+        style.max_width = DimensionProto::new_auto();
+        style.max_height = DimensionProto::new_auto();
+
+        style.left = DimensionProto::new_auto();
+        style.right = DimensionProto::new_auto();
+        style.top = DimensionProto::new_auto();
+        style.bottom = DimensionProto::new_auto();
+
+        style.flex_basis = DimensionProto::new_auto();
+        style.item_spacing = Some(ItemSpacing {
+            ItemSpacingType: Some(item_spacing::ItemSpacingType::Fixed(0)),
+            ..Default::default()
+        })
+        .into();
+
+        style.align_content = AlignContent::ALIGN_CONTENT_FLEX_START.into();
+        style.justify_content = JustifyContent::JUSTIFY_CONTENT_FLEX_START.into();
+        style.align_items = AlignItems::ALIGN_ITEMS_FLEX_START.into();
+        style.align_self = AlignSelf::ALIGN_SELF_AUTO.into();
+        style.flex_direction = FlexDirection::FLEX_DIRECTION_ROW.into();
+        style.position_type = PositionType::POSITION_TYPE_RELATIVE.into();
+
+        style
+    }
+
+    #[test]
+    fn test_customizations() {
+        let mut customizations = Customizations::new();
+        let layout_id = 1;
+        let width = 100;
+        let height = 200;
+
+        // Test add_size and get_size
+        customizations.add_size(layout_id, width, height);
+        let size = customizations.get_size(layout_id);
+        assert_eq!(size, Some(&Size { width, height }));
+
+        // Test remove
+        customizations.remove(&layout_id);
+        let size = customizations.get_size(layout_id);
+        assert_eq!(size, None);
+    }
+
+    fn create_layout_manager() -> LayoutManager {
+        LayoutManager::new(|_, _, _, _, _| (0.0, 0.0))
+    }
+
+    #[test]
+    fn test_measure_func_called() {
+        let called = Arc::new(AtomicBool::new(false));
+        let called_clone = called.clone();
+        let mut layout_manager = LayoutManager::new(move |_, _, _, _, _| {
+            called_clone.store(true, Ordering::SeqCst);
+            (0.0, 0.0)
+        });
+
+        let layout_id = 1;
+        // Add a style with use_measure_func = true
+        layout_manager
+            .add_style(
+                layout_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "node".to_string(),
+                true,
+                None,
+                None,
+            )
+            .unwrap();
+        layout_manager.compute_node_layout(layout_id);
+
+        assert!(called.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn test_add_style_and_get_layout() {
+        let mut layout_manager = create_layout_manager();
+        let layout_id = 1;
+        let style = create_valid_layout_style();
+        let name = "test_node".to_string();
+
+        layout_manager.add_style(layout_id, -1, 0, style, name, false, None, None).unwrap();
+        layout_manager.compute_node_layout(layout_id);
+
+        let layout = layout_manager.get_node_layout(layout_id);
+        assert!(layout.is_some());
+    }
+
+    #[test]
+    fn test_add_child_node() {
+        let mut layout_manager = create_layout_manager();
+        let parent_id = 1;
+        let child_id = 2;
+
+        layout_manager
+            .add_style(
+                parent_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "parent".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+        layout_manager
+            .add_style(
+                child_id,
+                parent_id,
+                0,
+                create_valid_layout_style(),
+                "child".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+
+        let parent_node = layout_manager.layout_id_to_taffy_node.get(&parent_id).unwrap();
+        let children = layout_manager.taffy.children(*parent_node).unwrap();
+        assert_eq!(children.len(), 1);
+
+        let child_node = layout_manager.layout_id_to_taffy_node.get(&child_id).unwrap();
+        assert_eq!(children[0], *child_node);
+    }
+
+    #[test]
+    fn test_remove_view() {
+        let mut layout_manager = create_layout_manager();
+        let parent_id = 1;
+        let child_id = 2;
+
+        layout_manager
+            .add_style(
+                parent_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "parent".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+        layout_manager
+            .add_style(
+                child_id,
+                parent_id,
+                0,
+                create_valid_layout_style(),
+                "child".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+
+        // Check child exists
+        let parent_node = layout_manager.layout_id_to_taffy_node.get(&parent_id).unwrap();
+        let children_before_remove = layout_manager.taffy.children(*parent_node).unwrap();
+        assert_eq!(children_before_remove.len(), 1);
+
+        layout_manager.remove_view(child_id, parent_id, true);
+
+        // Check child is removed
+        let parent_node_after_remove =
+            layout_manager.layout_id_to_taffy_node.get(&parent_id).unwrap();
+        let children_after_remove =
+            layout_manager.taffy.children(*parent_node_after_remove).unwrap();
+        assert_eq!(children_after_remove.len(), 0);
+
+        assert!(!layout_manager.layout_id_to_taffy_node.contains_key(&child_id));
+    }
+
+    #[test]
+    fn test_set_node_size() {
+        let mut layout_manager = create_layout_manager();
+        let layout_id = 1;
+        let width = 200;
+        let height = 300;
+
+        layout_manager
+            .add_style(
+                layout_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "node".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+        layout_manager.set_node_size(layout_id, layout_id, width, height);
+
+        let layout = layout_manager.get_node_layout(layout_id).unwrap();
+        assert_eq!(layout.width, width as f32);
+        assert_eq!(layout.height, height as f32);
+
+        // Also check customization is saved
+        let custom_size = layout_manager.customizations.get_size(layout_id);
+        assert_eq!(custom_size, Some(&Size { width, height }));
+    }
+
+    #[test]
+    fn test_update_children() {
+        let mut layout_manager = create_layout_manager();
+        let parent_id = 1;
+        let child1_id = 2;
+        let child2_id = 3;
+
+        layout_manager
+            .add_style(
+                parent_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "parent".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+        layout_manager
+            .add_style(
+                child1_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "child1".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+        layout_manager
+            .add_style(
+                child2_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "child2".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+
+        let parent_node = layout_manager.layout_id_to_taffy_node.get(&parent_id).unwrap();
+        let children_before = layout_manager.taffy.children(*parent_node).unwrap();
+        assert_eq!(children_before.len(), 0);
+
+        layout_manager.update_children(parent_id, &[child1_id, child2_id]);
+
+        let parent_node_after = layout_manager.layout_id_to_taffy_node.get(&parent_id).unwrap();
+        let children_after = layout_manager.taffy.children(*parent_node_after).unwrap();
+        assert_eq!(children_after.len(), 2);
+
+        let child1_node = layout_manager.layout_id_to_taffy_node.get(&child1_id).unwrap();
+        let child2_node = layout_manager.layout_id_to_taffy_node.get(&child2_id).unwrap();
+        assert_eq!(children_after[0], *child1_node);
+        assert_eq!(children_after[1], *child2_node);
+    }
+
+    #[test]
+    fn test_mark_dirty() {
+        let mut layout_manager = create_layout_manager();
+        let layout_id = 1;
+        layout_manager
+            .add_style(
+                layout_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "node".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+
+        // Just check that it doesn't crash
+        layout_manager.mark_dirty(layout_id);
+        layout_manager.mark_dirty(999); // non-existent id
+    }
+
+    static PRINT_OUTPUT: std::sync::LazyLock<Mutex<Vec<String>>> =
+        std::sync::LazyLock::new(|| Mutex::new(Vec::new()));
+
+    fn test_print_callback(s: String) {
+        PRINT_OUTPUT.lock().unwrap().push(s);
+    }
+
+    #[test]
+    fn test_print_layout() {
+        let mut layout_manager = create_layout_manager();
+        let parent_id = 1;
+        let child_id = 2;
+
+        layout_manager
+            .add_style(
+                parent_id,
+                -1,
+                0,
+                create_valid_layout_style(),
+                "parent".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+        layout_manager
+            .add_style(
+                child_id,
+                parent_id,
+                0,
+                create_valid_layout_style(),
+                "child".to_string(),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+
+        layout_manager.compute_node_layout(parent_id);
+
+        PRINT_OUTPUT.lock().unwrap().clear();
+        layout_manager.print_layout(parent_id, test_print_callback);
+
+        let output = PRINT_OUTPUT.lock().unwrap();
+        assert_eq!(output.len(), 4);
+        assert_eq!(output[0], "Node parent 1:");
+        assert!(output[1].starts_with("  Layout {"));
+        assert_eq!(output[2], "  Node child 2:");
+        assert!(output[3].starts_with("    Layout {"));
+    }
+
+    // --- Layout behavior tests (Issue #405) ---
+
+    /// Helper: creates a layout style with a fixed size (width x height in points).
+    fn create_sized_style(width: f32, height: f32) -> LayoutStyle {
+        let mut style = create_valid_layout_style();
+        style.width = DimensionProto::new_points(width);
+        style.height = DimensionProto::new_points(height);
+        style.bounding_box = Some(GeoSize { width, height, ..Default::default() }).into();
+        style
+    }
+
+    /// Helper: creates a layout style with fixed size and a flex direction.
+    fn create_container_style(width: f32, height: f32, direction: FlexDirection) -> LayoutStyle {
+        let mut style = create_sized_style(width, height);
+        style.flex_direction = direction.into();
+        style
+    }
+
+    #[test]
+    fn test_horizontal_layout_children_side_by_side() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_container_style(200.0, 100.0, FlexDirection::FLEX_DIRECTION_ROW),
+            "parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        lm.add_style(2, 1, 0, create_sized_style(60.0, 40.0), "a".into(), false, None, None)
+            .unwrap();
+        lm.add_style(3, 1, 1, create_sized_style(80.0, 50.0), "b".into(), false, None, None)
+            .unwrap();
+        lm.compute_node_layout(1);
+        let la = lm.get_node_layout(2).unwrap();
+        let lb = lm.get_node_layout(3).unwrap();
+        assert_eq!(la.left, 0.0);
+        assert_eq!(la.width, 60.0);
+        assert_eq!(lb.left, 60.0);
+        assert_eq!(lb.width, 80.0);
+    }
+
+    #[test]
+    fn test_vertical_layout_children_stacked() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_container_style(100.0, 200.0, FlexDirection::FLEX_DIRECTION_COLUMN),
+            "parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        lm.add_style(2, 1, 0, create_sized_style(50.0, 30.0), "a".into(), false, None, None)
+            .unwrap();
+        lm.add_style(3, 1, 1, create_sized_style(60.0, 40.0), "b".into(), false, None, None)
+            .unwrap();
+        lm.compute_node_layout(1);
+        let la = lm.get_node_layout(2).unwrap();
+        let lb = lm.get_node_layout(3).unwrap();
+        assert_eq!(la.top, 0.0);
+        assert_eq!(la.height, 30.0);
+        assert_eq!(lb.top, 30.0);
+        assert_eq!(lb.height, 40.0);
+    }
+
+    #[test]
+    fn test_absolute_positioning() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_sized_style(200.0, 200.0),
+            "parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        let mut abs_style = create_sized_style(50.0, 50.0);
+        abs_style.position_type = PositionType::POSITION_TYPE_ABSOLUTE.into();
+        abs_style.left = DimensionProto::new_points(10.0);
+        abs_style.top = DimensionProto::new_points(20.0);
+        lm.add_style(2, 1, 0, abs_style, "abs_child".into(), false, None, None).unwrap();
+        lm.compute_node_layout(1);
+        let lc = lm.get_node_layout(2).unwrap();
+        assert_eq!(lc.left, 10.0);
+        assert_eq!(lc.top, 20.0);
+        assert_eq!(lc.width, 50.0);
+        assert_eq!(lc.height, 50.0);
+    }
+
+    #[test]
+    fn test_nested_layout() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_container_style(300.0, 300.0, FlexDirection::FLEX_DIRECTION_ROW),
+            "root".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        lm.add_style(
+            2,
+            1,
+            0,
+            create_container_style(150.0, 200.0, FlexDirection::FLEX_DIRECTION_COLUMN),
+            "col".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        lm.add_style(3, 2, 0, create_sized_style(100.0, 40.0), "gc_a".into(), false, None, None)
+            .unwrap();
+        lm.add_style(4, 2, 1, create_sized_style(100.0, 60.0), "gc_b".into(), false, None, None)
+            .unwrap();
+        lm.compute_node_layout(1);
+        let la = lm.get_node_layout(3).unwrap();
+        let lb = lm.get_node_layout(4).unwrap();
+        assert_eq!(la.top, 0.0);
+        assert_eq!(la.height, 40.0);
+        assert_eq!(lb.top, 40.0);
+        assert_eq!(lb.height, 60.0);
+    }
+
+    #[test]
+    fn test_padding_offsets_children() {
+        let mut lm = create_layout_manager();
+        let mut parent_style = create_sized_style(200.0, 200.0);
+        parent_style.padding = Some(DimensionRect {
+            start: DimensionProto::new_points(10.0),
+            end: DimensionProto::new_points(10.0),
+            top: DimensionProto::new_points(20.0),
+            bottom: DimensionProto::new_points(20.0),
+            ..Default::default()
+        })
+        .into();
+        lm.add_style(1, -1, 0, parent_style, "parent".into(), false, None, None).unwrap();
+        lm.add_style(2, 1, 0, create_sized_style(50.0, 50.0), "child".into(), false, None, None)
+            .unwrap();
+        lm.compute_node_layout(1);
+        let lc = lm.get_node_layout(2).unwrap();
+        assert_eq!(lc.left, 10.0);
+        assert_eq!(lc.top, 20.0);
+    }
+
+    #[test]
+    fn test_flex_grow_distributes_space() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_container_style(300.0, 100.0, FlexDirection::FLEX_DIRECTION_ROW),
+            "parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        let mut sa = create_valid_layout_style();
+        sa.height = DimensionProto::new_points(50.0);
+        sa.bounding_box = Some(GeoSize { width: 0.0, height: 50.0, ..Default::default() }).into();
+        sa.flex_grow = 1.0;
+        let mut sb = create_valid_layout_style();
+        sb.height = DimensionProto::new_points(50.0);
+        sb.bounding_box = Some(GeoSize { width: 0.0, height: 50.0, ..Default::default() }).into();
+        sb.flex_grow = 2.0;
+        lm.add_style(2, 1, 0, sa, "a".into(), false, None, None).unwrap();
+        lm.add_style(3, 1, 1, sb, "b".into(), false, None, None).unwrap();
+        lm.compute_node_layout(1);
+        assert_eq!(lm.get_node_layout(2).unwrap().width, 100.0);
+        assert_eq!(lm.get_node_layout(3).unwrap().width, 200.0);
+    }
+
+    #[test]
+    fn test_removal_relayouts_siblings() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_container_style(300.0, 100.0, FlexDirection::FLEX_DIRECTION_ROW),
+            "parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        lm.add_style(2, 1, 0, create_sized_style(50.0, 50.0), "a".into(), false, None, None)
+            .unwrap();
+        lm.add_style(3, 1, 1, create_sized_style(60.0, 50.0), "b".into(), false, None, None)
+            .unwrap();
+        lm.add_style(4, 1, 2, create_sized_style(70.0, 50.0), "c".into(), false, None, None)
+            .unwrap();
+        lm.compute_node_layout(1);
+        assert_eq!(lm.get_node_layout(4).unwrap().left, 110.0);
+        lm.remove_view(3, 1, true);
+        assert_eq!(lm.get_node_layout(4).unwrap().left, 50.0);
+    }
+
+    #[test]
+    fn test_fixed_size_overrides_style() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_sized_style(100.0, 100.0),
+            "node".into(),
+            false,
+            Some(200),
+            None,
+        )
+        .unwrap();
+        lm.compute_node_layout(1);
+        assert!(lm.get_node_layout(1).unwrap().width >= 200.0);
+    }
+
+    #[test]
+    fn test_percentage_sizing() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_sized_style(400.0, 300.0),
+            "parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        let mut pct = create_valid_layout_style();
+        pct.width = DimensionProto::new_percent(0.5);
+        pct.height = DimensionProto::new_percent(0.25);
+        lm.add_style(2, 1, 0, pct, "child".into(), false, None, None).unwrap();
+        lm.compute_node_layout(1);
+        let lc = lm.get_node_layout(2).unwrap();
+        assert_eq!(lc.width, 200.0);
+        assert_eq!(lc.height, 75.0);
+    }
+
+    #[test]
+    fn test_layout_state_increments() {
+        let mut lm = create_layout_manager();
+        lm.add_style(1, -1, 0, create_sized_style(100.0, 100.0), "node".into(), false, None, None)
+            .unwrap();
+        let s1 = lm.compute_node_layout(1).layout_state;
+        let s2 = lm.compute_node_layout(1).layout_state;
+        assert_eq!(s2, s1 + 1);
+    }
+
+    #[test]
+    fn test_child_ordering_in_column() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_container_style(200.0, 400.0, FlexDirection::FLEX_DIRECTION_COLUMN),
+            "parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        for i in 0..4 {
+            lm.add_style(
+                10 + i,
+                1,
+                i,
+                create_sized_style(100.0, 50.0),
+                format!("child_{}", i),
+                false,
+                None,
+                None,
+            )
+            .unwrap();
+        }
+        lm.compute_node_layout(1);
+        for i in 0..4 {
+            let l = lm.get_node_layout(10 + i).unwrap();
+            assert_eq!(l.top, (i as f32) * 50.0, "child {} top mismatch", i);
+            assert_eq!(l.height, 50.0, "child {} height mismatch", i);
+        }
+    }
+
+    #[test]
+    fn test_update_children_reorders_layout() {
+        let mut lm = create_layout_manager();
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_container_style(200.0, 100.0, FlexDirection::FLEX_DIRECTION_ROW),
+            "parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+        lm.add_style(2, 1, 0, create_sized_style(60.0, 50.0), "a".into(), false, None, None)
+            .unwrap();
+        lm.add_style(3, 1, 1, create_sized_style(80.0, 50.0), "b".into(), false, None, None)
+            .unwrap();
+        lm.compute_node_layout(1);
+        assert_eq!(lm.get_node_layout(2).unwrap().left, 0.0);
+        assert_eq!(lm.get_node_layout(3).unwrap().left, 60.0);
+        lm.update_children(1, &[3, 2]);
+        lm.compute_node_layout(1);
+        assert_eq!(lm.get_node_layout(3).unwrap().left, 0.0);
+        assert_eq!(lm.get_node_layout(2).unwrap().left, 80.0);
+    }
+
+    /// Absolute-positioned child inside a flex (AutoLayout) parent should be
+    /// positioned using its insets (left/top), NOT placed in the flex sequence.
+    #[test]
+    fn test_absolute_position_in_autolayout() {
+        let mut lm = create_layout_manager();
+
+        // Parent is a horizontal AutoLayout (flex row) container
+        lm.add_style(
+            1,
+            -1,
+            0,
+            create_container_style(400.0, 300.0, FlexDirection::FLEX_DIRECTION_ROW),
+            "autolayout_parent".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+
+        // Normal flex child (participates in flow)
+        lm.add_style(
+            2,
+            1,
+            0,
+            create_sized_style(100.0, 50.0),
+            "flex_child".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+
+        // Absolute-positioned child (should NOT participate in flow)
+        let mut abs_style = create_sized_style(80.0, 60.0);
+        abs_style.position_type = PositionType::POSITION_TYPE_ABSOLUTE.into();
+        abs_style.left = DimensionProto::new_points(150.0);
+        abs_style.top = DimensionProto::new_points(100.0);
+        lm.add_style(3, 1, 1, abs_style, "abs_child".into(), false, None, None).unwrap();
+
+        // Another normal flex child
+        lm.add_style(
+            4,
+            1,
+            2,
+            create_sized_style(120.0, 50.0),
+            "flex_child2".into(),
+            false,
+            None,
+            None,
+        )
+        .unwrap();
+
+        lm.compute_node_layout(1);
+
+        // The first flex child should be at left=0 (start of flow)
+        let l_flex1 = lm.get_node_layout(2).unwrap();
+        assert_eq!(l_flex1.left, 0.0, "First flex child should start at left=0");
+
+        // The absolute child should be at its specified inset position,
+        // NOT after the first flex child in the flow
+        let l_abs = lm.get_node_layout(3).unwrap();
+        assert_eq!(l_abs.left, 150.0, "Absolute child should use left inset");
+        assert_eq!(l_abs.top, 100.0, "Absolute child should use top inset");
+        assert_eq!(l_abs.width, 80.0);
+        assert_eq!(l_abs.height, 60.0);
+
+        // The second flex child should be placed right after the first flex child,
+        // as if the absolute child doesn't exist in the flow
+        let l_flex2 = lm.get_node_layout(4).unwrap();
+        assert_eq!(
+            l_flex2.left, 100.0,
+            "Second flex child should be placed after first (at 100.0), ignoring absolute child"
+        );
     }
 }

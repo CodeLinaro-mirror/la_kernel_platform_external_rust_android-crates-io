@@ -3,11 +3,15 @@
 use crate::{DMat3, DMat4, DQuat, DVec3};
 use core::ops::{Deref, DerefMut, Mul, MulAssign};
 
+#[cfg(feature = "zerocopy")]
+use zerocopy_derive::*;
+
 /// A 3D affine transform, which can represent translation, rotation, scaling and shear.
 #[derive(Copy, Clone)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
 #[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::Pod, bytemuck::Zeroable)
+    feature = "zerocopy",
+    derive(FromBytes, Immutable, IntoBytes, KnownLayout)
 )]
 #[repr(C)]
 pub struct DAffine3 {
@@ -119,7 +123,7 @@ impl DAffine3 {
     ///
     /// Panics if `slice` is less than 12 elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [f64]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [f64]) {
         self.matrix3.write_cols_to_slice(&mut slice[0..9]);
         self.translation.write_to_slice(&mut slice[9..12]);
     }
@@ -445,6 +449,13 @@ impl DAffine3 {
             matrix3,
             translation,
         }
+    }
+
+    /// Casts all elements of `self` to `f32`.
+    #[inline]
+    #[must_use]
+    pub fn as_affine3(&self) -> crate::Affine3 {
+        crate::Affine3::from_mat3_translation(self.matrix3.as_mat3(), self.translation.as_vec3())
     }
 
     /// Casts all elements of `self` to `f32`.

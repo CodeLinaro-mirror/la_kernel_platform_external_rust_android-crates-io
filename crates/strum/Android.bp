@@ -18,18 +18,22 @@ rust_library {
     host_supported: true,
     crate_name: "strum",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.27.2",
+    cargo_pkg_version: "0.28.0",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
         "default",
+        "derive",
         "std",
+        "strum_macros",
     ],
+    proc_macros: ["libstrum_macros"],
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
     ],
     product_available: true,
+    recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
 }

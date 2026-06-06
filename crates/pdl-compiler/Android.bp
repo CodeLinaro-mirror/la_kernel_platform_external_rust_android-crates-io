@@ -18,17 +18,22 @@ rust_library_host {
     host_cross_supported: false,
     crate_name: "pdl_compiler",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.3.3",
+    cargo_pkg_version: "0.5.2",
     crate_root: "src/lib.rs",
-    edition: "2021",
+    edition: "2024",
     features: [
         "default",
+        "genco",
+        "java",
+        "once_cell",
         "serde",
     ],
     rustlibs: [
         "libargh",
         "libcodespan_reporting",
+        "libgenco",
         "libheck",
+        "libonce_cell",
         "libpest",
         "libprettyplease",
         "libproc_macro2",
@@ -46,17 +51,22 @@ rust_binary_host {
     host_cross_supported: false,
     crate_name: "pdlc",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.3.3",
+    cargo_pkg_version: "0.5.2",
     crate_root: "src/main.rs",
-    edition: "2021",
+    edition: "2024",
     features: [
         "default",
+        "genco",
+        "java",
+        "once_cell",
         "serde",
     ],
     rustlibs: [
         "libargh",
         "libcodespan_reporting",
+        "libgenco",
         "libheck",
+        "libonce_cell",
         "libpdl_compiler",
         "libpest",
         "libprettyplease",
@@ -82,22 +92,8 @@ genrule_defaults {
         "//packages/modules/Nfc:__subpackages__",
         "//packages/modules/Uwb:__subpackages__",
         "//tools/netsim:__subpackages__",
+        "//tools/rootcanal:__subpackages__",
         "//vendor:__subpackages__",
-    ],
-}
-
-// Defaults for legacy rust backend generation.
-genrule_defaults {
-    name: "pdl_rust_legacy_generator_defaults",
-    cmd: "$(location :pdlc) --output-format rust_legacy $(in) > $(out)",
-    tools: [":pdlc"],
-    defaults_visibility: [
-        "//system/nfc:__subpackages__",
-        "//external/rust/pica",
-        "//packages/modules/Bluetooth:__subpackages__",
-        "//packages/modules/Nfc:__subpackages__",
-        "//packages/modules/Uwb:__subpackages__",
-        "//tools/netsim:__subpackages__",
     ],
 }
 
@@ -129,6 +125,8 @@ filegroup {
 rust_test_host {
     name: "pdl_tests",
     host_cross_supported: false,
+    cargo_env_compat: true,
+    cargo_pkg_version: "0.0.0",
     srcs: ["src/main.rs"],
     rustlibs: [
         "libargh",
@@ -228,7 +226,7 @@ genrule {
         " --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier_" +
         " --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier" +
         " $(location tests/canonical/le_test_file.pdl) > $(out);" +
-        "$(location :pdlc) $(location tests/canonical/le_test_vectors.json) --output-format rust --tests >> $(out)",
+        "$(location :pdlc) $(location tests/canonical/le_test_file.pdl) --test-file $(location tests/canonical/le_test_vectors.json) --output-format rust >> $(out)",
     srcs: [
         "tests/canonical/le_test_file.pdl",
         "tests/canonical/le_test_vectors.json",
@@ -256,7 +254,7 @@ genrule {
         " --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier_" +
         " --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier" +
         " $(location :pdl_be_test_file) > $(out);" +
-        "$(location :pdlc) $(location tests/canonical/be_test_vectors.json) --output-format rust --tests >> $(out)",
+        "$(location :pdlc) $(location :pdl_be_test_file) --test-file $(location tests/canonical/be_test_vectors.json) --output-format rust >> $(out)",
     srcs: [
         ":pdl_be_test_file",
         "tests/canonical/be_test_vectors.json",
@@ -365,11 +363,6 @@ python_test_host {
     ],
     test_options: {
         unit_test: true,
-    },
-    version: {
-        py3: {
-            embedded_launcher: true,
-        },
     },
 }
 

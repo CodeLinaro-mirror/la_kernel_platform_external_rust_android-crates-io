@@ -10,7 +10,7 @@ use super::DEFAULT_RX_BUFFER_SIZE;
 use crate::config::read_config;
 use crate::hal::{DeviceHal, Hal};
 use crate::queue::{owning::OwningQueue, DeviceVirtQueue, VirtQueue};
-use crate::transport::{DeviceTransport, Transport};
+use crate::transport::{DeviceTransport, InterruptStatus, Transport};
 use crate::Result;
 use core::mem::size_of;
 use log::debug;
@@ -21,7 +21,9 @@ pub(crate) const TX_QUEUE_IDX: u16 = 1;
 const EVENT_QUEUE_IDX: u16 = 2;
 
 pub(crate) const QUEUE_SIZE: usize = 8;
-const SUPPORTED_FEATURES: Feature = Feature::RING_EVENT_IDX.union(Feature::RING_INDIRECT_DESC);
+const SUPPORTED_FEATURES: Feature = Feature::RING_EVENT_IDX
+    .union(Feature::RING_INDIRECT_DESC)
+    .union(Feature::VERSION_1);
 
 /// Information about a particular vsock connection.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -247,7 +249,7 @@ impl<H: Hal, T: Transport, const RX_BUFFER_SIZE: usize> VirtIOSocket<H, T, RX_BU
     pub fn new(mut transport: T) -> Result<Self> {
         assert!(RX_BUFFER_SIZE > size_of::<VirtioVsockHdr>());
 
-        let negotiated_features = transport.begin_init(SUPPORTED_FEATURES);
+        let negotiated_features = transport.begin_init(SUPPORTED_FEATURES)?;
 
         let guest_cid = transport.read_consistent(|| {
             Ok(
@@ -382,6 +384,21 @@ impl<H: Hal, T: Transport, const RX_BUFFER_SIZE: usize> VirtIOSocket<H, T, RX_BU
             )?
         };
         Ok(())
+    }
+
+    /// Acknowledges an interrupt using a pointer to the VirtIOSocket.
+    ///
+    /// This is useful when you cannot soundly get a mutable reference to the VirtIOSocket.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` must point to an initialized VirtIOSocket which is ready to acknowledge interrupts.
+    pub unsafe fn ack_interrupt(ptr: *mut Self) -> InterruptStatus {
+        // SAFETY: This function's safety requirements ensure that `ptr` points to a valid
+        // VirtIOSocket so this gives a valid pointer to the field.
+        let transport_ptr = unsafe { &raw mut (*ptr).transport };
+        // SAFETY: delegated to the caller
+        unsafe { T::ack_interrupt_raw(transport_ptr) }
     }
 }
 

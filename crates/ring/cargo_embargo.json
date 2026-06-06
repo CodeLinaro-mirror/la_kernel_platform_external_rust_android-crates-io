@@ -4,7 +4,8 @@
   },
   "apex_available": [
     "//apex_available:platform",
-    "com.android.resolv"
+    "com.android.resolv",
+    "com.android.tethering"
   ],
   "min_sdk_version": "29",
   "package": {
@@ -15,8 +16,8 @@
         "libring-core",
         "libring-test"
       ],
-      "patch": "patches/Android.bp.patch",
-      "extra_srcs": [
+      "srcs": [
+        "src/**/*.rs",
         "src/data/alg-rsa-encryption.der",
         "src/ec/curve25519/ed25519/ed25519_pkcs8_v2_template.der",
         "src/ec/suite_b/ecdsa/ecPublicKey_p256_pkcs8_v1_template.der",
@@ -126,24 +127,6 @@
         "libring_core_0_17_2_test": "libring-test"
       },
       "tests": true
-    },
-    {
-      "features": [
-      ],
-      "module_name_overrides": {
-        "libgetrandom": "libgetrandom-0.2",
-        "libring_core_0_17_2_": "libring-core",
-        "libring_core_0_17_2_test": "libring-test",
-        "libring": "libring_nostd",
-        "libspin": "libspin_nostd"
-      },
-      "package": {
-        "ring": {
-          "force_rlib": true,
-          "host_supported": false,
-          "no_std": true
-        }
-      }
     }
   ]
 }

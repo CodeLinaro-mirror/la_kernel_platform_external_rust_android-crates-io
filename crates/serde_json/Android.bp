@@ -18,7 +18,7 @@ rust_library {
     host_supported: true,
     crate_name: "serde_json",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.142",
+    cargo_pkg_version: "1.0.150",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -29,15 +29,15 @@ rust_library {
     rustlibs: [
         "libitoa",
         "libmemchr",
-        "libryu",
-        "libserde",
+        "libserde_core",
+        "libzmij",
     ],
     apex_available: [
         "//apex_available:platform",
-        "com.android.uprobestats",
-        "com.android.virt",
+        "//apex_available:anyapex",
     ],
     product_available: true,
+    recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
 }
@@ -47,7 +47,7 @@ rust_library {
     host_supported: true,
     crate_name: "serde_json",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.142",
+    cargo_pkg_version: "1.0.150",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -59,15 +59,21 @@ rust_library {
     rustlibs: [
         "libitoa",
         "libmemchr",
-        "libryu",
-        "libserde",
+        "libserde_core",
+        "libzmij",
     ],
     apex_available: [
         "//apex_available:platform",
-        "com.android.uprobestats",
-        "com.android.virt",
+        "//apex_available:anyapex",
     ],
     product_available: true,
+    recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
+}
+
+dirgroup {
+    name: "trusty_dirgroup_external_rust_crates_serde_json",
+    visibility: ["//trusty/vendor/google/aosp/scripts"],
+    dirs: ["."],
 }

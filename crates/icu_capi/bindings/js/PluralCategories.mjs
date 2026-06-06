@@ -4,44 +4,34 @@ import * as diplomatRuntime from "./diplomat-runtime.mjs";
 
 
 
+/**
+ * See the [Rust documentation for `categories`](https://docs.rs/icu/2.2.0/icu/plurals/struct.PluralRules.html#method.categories) for more information.
+ */
 export class PluralCategories {
-    
     #zero;
-    
-    get zero()  {
+    get zero() {
         return this.#zero;
     }
-    
     #one;
-    
-    get one()  {
+    get one() {
         return this.#one;
     }
-    
     #two;
-    
-    get two()  {
+    get two() {
         return this.#two;
     }
-    
     #few;
-    
-    get few()  {
+    get few() {
         return this.#few;
     }
-    
     #many;
-    
-    get many()  {
+    get many() {
         return this.#many;
     }
-    
     #other;
-    
-    get other()  {
+    get other() {
         return this.#other;
     }
-    
     #internalConstructor(structObj, internalConstructor) {
         if (typeof structObj !== "object") {
             throw new Error("PluralCategories's constructor takes an object of PluralCategories's fields.");
@@ -91,12 +81,24 @@ export class PluralCategories {
 
     // Return this struct in FFI function friendly format.
     // Returns an array that can be expanded with spread syntax (...)
-    
     _intoFFI(
+        dst,
         functionCleanupArena,
         appendArrayMap
     ) {
-        return [this.#zero, this.#one, this.#two, this.#few, this.#many, this.#other]
+
+        this._writeToArrayBuffer(wasm.memory.buffer, dst, functionCleanupArena, appendArrayMap);
+
+        return dst;
+    }
+
+    static get _sizeBytes() {
+        return 6;
+    }
+
+    /// Currently unused, we may want to use later on though:
+    static get _sizeAlign() {
+        return 1;
     }
 
     static _fromSuppliedValue(internalConstructor, obj) {
@@ -150,6 +152,7 @@ export class PluralCategories {
 
         return new PluralCategories(structObj, internalConstructor);
     }
+
 
     constructor(structObj, internalConstructor) {
         return this.#internalConstructor(...arguments)

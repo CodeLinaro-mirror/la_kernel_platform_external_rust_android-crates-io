@@ -1,17 +1,17 @@
 name: "crates-index"
 description: "Library for retrieving and interacting with the crates.io index"
 third_party {
-  version: "3.10.0"
+  version: "3.14.0"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
+    year: 2026
     month: 5
-    day: 28
+    day: 9
   }
   homepage: "https://crates.io/crates/crates-index"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/crates-index/crates-index-3.10.0.crate"
-    version: "3.10.0"
+    type: "crates.io"
+    value: "crates-index"
+    version: "3.14.0"
   }
 }

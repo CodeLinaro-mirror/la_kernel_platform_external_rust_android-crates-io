@@ -1,17 +1,17 @@
 name: "inotify"
 description: "Idiomatic wrapper for inotify"
 third_party {
-  version: "0.11.0"
+  version: "0.11.2"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2024
-    month: 11
-    day: 12
+    year: 2026
+    month: 6
+    day: 3
   }
   homepage: "https://crates.io/crates/inotify"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/inotify/inotify-0.11.0.crate"
-    version: "0.11.0"
+    type: "crates.io"
+    value: "inotify"
+    version: "0.11.2"
   }
 }

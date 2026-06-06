@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+//! # `uefi-rs`
+//!
 //! Rusty wrapper for the [Unified Extensible Firmware Interface][UEFI].
 //!
 //! This crate makes it easy to develop Rust software that leverages **safe**,
@@ -96,7 +98,7 @@
 //! Rust string literals are UTF-8 encoded and thus, not compatible with most
 //! UEFI interfaces. We provide [`CStr16`] and [`CString16`] for proper working
 //! with UCS-2 strings, including various transformation functions from standard
-//! Rust strings. You can use [`ctr16!`] to create UCS-2 string literals at
+//! Rust strings. You can use [`cstr16!`] to create UCS-2 string literals at
 //! compile time.
 //!
 //! ## Tables
@@ -120,25 +122,34 @@
 //!
 //! ## Optional Cargo crate features
 //!
+//! A list of recommended default features follows below.
+//!
+//! ### Feature List
+//!
 //! - `alloc`: Enable functionality requiring the [`alloc`] crate from
 //!   the Rust standard library. For example, methods that return a
-//!   `Vec` rather than filling a statically-sized array. This requires
-//!   a global allocator; you can use the `global_allocator` feature or
-//!   provide your own. This is independent of internal direct usages of the
+//!   `Vec` rather than filling a statically-sized array.
+//!   We **highly recommend** activating this feature as more and more
+//!   functionality in `uefi-rs` depends and will depend on `alloc` for
+//!   convenience and good developer experience.
+//!   The `alloc` feature requires a global allocator: you can use the
+//!   `global_allocator` feature or provide your own. The global allocator and
+//!   the `alloc` feature are independent of internal direct usages of the
 //!   UEFI boot service allocator which may happen anyway, where necessary.
 //! - `global_allocator`: Set [`allocator::Allocator`] as the global Rust
 //!   allocator. This is a simple allocator that relies on the UEFI pool
 //!   allocator. You can choose to provide your own allocator instead of
 //!   using this feature, or no allocator at all if you don't need to
-//!   dynamically allocate any memory.
+//!   dynamically allocate any memory. Note that even without that feature,
+//!   some code might use the internal UEFI allocator.
 //! - `logger`: Logging implementation for the standard [`log`] crate
 //!   that prints output to the UEFI console. No buffering is done; this
 //!   is not a high-performance logger.
+//! - `log-debugcon`: Whether the logger set up by `logger` should also log
+//!   to the debugcon device (available in QEMU or Cloud Hypervisor on x86).
 //! - `panic_handler`: Add a default panic handler that logs to `stdout`.
-//! - `unstable`: Enable functionality that depends on [unstable
-//!   features] in the nightly compiler.
-//!   As example, in conjunction with the `alloc`-feature, this gate allows
-//!   the `allocator_api` on certain functions.
+//! - `unstable`: Enable functionality that depends on [unstable features] in
+//!   the Rust compiler (nightly version).
 //! - `qemu`: Enable some code paths to adapt their execution when executed
 //!   in QEMU, such as using the special `qemu-exit` device when the panic
 //!   handler is called.
@@ -146,6 +157,16 @@
 //! Some of these features, such as the `logger` or `panic_handler` features,
 //! only unfold their potential when you invoke `uefi::helpers::init` as soon
 //! as possible in your application.
+//!
+//! ### Recommended Default Features
+//!
+//! In typical use-cases, the following features are useful for you:
+//! - Building a UEFI image:
+//!   - Recommended: `alloc`, `global_allocator`, `logger`, `panic_handler`
+//!   - Optional: `log-debugcon`, `qemu`, `unstable`
+//! - Building another application/library:
+//!   - Recommended: `alloc`
+//!   - Optional: `unstable`
 //!
 //! # Discuss and Contribute
 //!
@@ -189,21 +210,42 @@
 //! Licensed under either of [Apache License, Version 2.0][apache] or
 //! [MIT license][mit] at your option.
 //!
-//! # Terminology
+//! # UEFI and `uefi-rs` Terminology
 //!
-//! Both "EFI" and "UEFI" can be used interchangeably, such as "UEFI image" or
-//! "EFI image". We prefer "UEFI" in our crate and its documentation.
+//! Please look into the [specification][spec] for a comprehensive overview. In
+//! UEFI, both "EFI" and "UEFI" are often used interchangeably, such as
+//! "UEFI image" or "EFI image". We prefer "UEFI" in our crate and its
+//! documentation.
+//!
+//! ## Important UEFI Terms and Abstractions
+//!
+//! - **agent**: The entity (usually a driver or application) performing
+//!   operations on a handle or protocol.
+//! - **controller**: A handle that represents a hardware device managed by
+//!   drivers.
+//! - **device path**: A structured description of a device's location or
+//!   access method, used for booting and device identification.
+//! - **driver binding**: A service that matches drivers to controllers and
+//!   manages their lifecycle.
+//! - **image**: A loaded executable (e.g., UEFI application or driver) with its
+//!   own execution context - an `.efi` file (PE/COFF executable).
+//! - **handle**: An opaque identifier representing a UEFI object to which
+//!   protocols can be attached.
+//! - **protocol**: A standardized set of functions and data structures defining
+//!   an interface for services.
+//! - **(protocol) interface**: A concrete implementation of a protocol attached
+//!   to a handle.
 //!
 //! [Rust UEFI Book]: https://rust-osdev.github.io/uefi-rs/HEAD/
 //! [UEFI]: https://uefi.org/
 //! [Zulip]: https://rust-osdev.zulipchat.com
 //! [`GlobalAlloc`]: alloc::alloc::GlobalAlloc
-//! [`ctr16!`]: crate::cstr16
-//! [`entry-macro`]: uefi_macros::entry
+//! [`cstr16!`]: crate::cstr16
 //! [`r-efi`]: https://crates.io/crates/r-efi
 //! [`unsafe_protocol`]: proto::unsafe_protocol
 //! [apache]: https://github.com/rust-osdev/uefi-rs/blob/main/uefi/LICENSE-APACHE
 //! [contributing]: https://github.com/rust-osdev/uefi-rs/blob/main/CONTRIBUTING.md
+//! [entry-macro]: uefi_macros::entry
 //! [issue tracker]: https://github.com/rust-osdev/uefi-rs/issues
 //! [mit]: https://github.com/rust-osdev/uefi-rs/blob/main/uefi/LICENSE-MIT
 //! [rustc-uefi-std]: https://doc.rust-lang.org/nightly/rustc/platform-support/unknown-uefi.html
@@ -212,8 +254,7 @@
 //! [uefi-std-tr-issue]: https://github.com/rust-lang/rust/issues/100499
 //! [unstable features]: https://doc.rust-lang.org/unstable-book/
 
-#![cfg_attr(all(feature = "unstable", feature = "alloc"), feature(allocator_api))]
-#![cfg_attr(docsrs, feature(doc_auto_cfg))]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![no_std]
 #![deny(
     clippy::all,
@@ -258,7 +299,7 @@ mod util;
 
 #[cfg(feature = "alloc")]
 pub use data_types::CString16;
-pub use data_types::{CStr16, CStr8, Char16, Char8, Event, Guid, Handle, Identify};
+pub use data_types::{CStr8, CStr16, Char8, Char16, Event, Guid, Handle, Identify};
 pub use result::{Error, Result, ResultExt, Status, StatusExt};
 /// Re-export ucs2_cstr so that it can be used in the implementation of the
 /// cstr16 macro. It is hidden since it's not intended to be used directly.

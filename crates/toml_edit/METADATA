@@ -1,17 +1,17 @@
 name: "toml_edit"
 description: "Yet another format-preserving TOML parser."
 third_party {
-  version: "0.22.20"
+  version: "0.25.12+spec-1.1.0"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
-    month: 1
-    day: 14
+    year: 2026
+    month: 5
+    day: 27
   }
   homepage: "https://crates.io/crates/toml_edit"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/toml_edit/toml_edit-0.22.20.crate"
-    version: "0.22.20"
+    type: "crates.io"
+    value: "toml_edit"
+    version: "0.25.12+spec-1.1.0"
   }
 }

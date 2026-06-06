@@ -19,6 +19,8 @@ VirtIO guest drivers in Rust. For **no_std** environment.
 | Console | ✅        |
 | Socket  | ✅        |
 | Sound   | ✅        |
+| RNG     | ✅        |
+| 9P      | ✅        |
 | ...     | ❌        |
 
 ### Transports
@@ -63,6 +65,13 @@ make qemu
 
 ```bash
 cd examples/riscv
+make qemu
+```
+
+### [hexagon](./examples/hexagon)
+
+```bash
+cd examples/hexagon
 make qemu
 ```
 

@@ -4,14 +4,13 @@
 
 #[diplomat::bridge]
 #[diplomat::abi_rename = "icu4x_{0}_mv1"]
-#[diplomat::attr(auto, namespace = "icu4x")]
 pub mod ffi {
     use alloc::boxed::Box;
 
     #[cfg(feature = "buffer_provider")]
-    use crate::provider::ffi::DataProvider;
+    use crate::unstable::provider::ffi::DataProvider;
     #[cfg(any(feature = "compiled_data", feature = "buffer_provider"))]
-    use crate::{errors::ffi::DataError, locale_core::ffi::Locale};
+    use crate::unstable::{errors::ffi::DataError, locale_core::ffi::Locale};
 
     #[diplomat::opaque]
     /// A set of "exemplar characters" for a given locale.
@@ -28,10 +27,7 @@ pub mod ffi {
         )]
         #[diplomat::attr(supports = method_overloading, rename = "contains")]
         pub fn contains_str(&self, s: &DiplomatStr) -> bool {
-            let Ok(s) = core::str::from_utf8(s) else {
-                return false;
-            };
-            self.0.as_borrowed().contains_str(s)
+            self.0.as_borrowed().contains_utf8(s)
         }
         /// Checks whether the code point is in the set.
         #[diplomat::rust_link(
@@ -59,6 +55,7 @@ pub mod ffi {
         )]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor = "main")]
         #[cfg(feature = "compiled_data")]
+        #[diplomat::demo(default_constructor)]
         pub fn create_main(locale: &Locale) -> Result<Box<ExemplarCharacters>, DataError> {
             let locale = locale.to_datalocale();
             Ok(Box::new(ExemplarCharacters(

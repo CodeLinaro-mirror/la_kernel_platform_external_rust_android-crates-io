@@ -1,22 +1,21 @@
 ---
 source: core/src/hir/elision.rs
-assertion_line: 473
 expression: tcx
 ---
 TypeContext {
     out_structs: [
         StructDef {
-            docs: Docs(
-                "",
-                [],
-            ),
+            docs: Docs {
+                lines: "",
+                rust_links: [],
+            },
             name: "OutStruct",
             fields: [
                 StructField {
-                    docs: Docs(
-                        "",
-                        [],
-                    ),
+                    docs: Docs {
+                        lines: "",
+                        rust_links: [],
+                    },
                     name: "inner",
                     ty: Opaque(
                         OpaquePath {
@@ -40,6 +39,7 @@ TypeContext {
                     ),
                     attrs: Attrs {
                         disable: false,
+                        deprecated: None,
                         namespace: None,
                         rename: RenameAttr {
                             pattern: None,
@@ -49,6 +49,7 @@ TypeContext {
                         },
                         special_method: None,
                         custom_errors: false,
+                        default: false,
                         demo_attrs: DemoInfo {
                             generate: false,
                             default_constructor: false,
@@ -59,15 +60,19 @@ TypeContext {
                                 default_value: "",
                             },
                         },
+                        generate_mocking_interface: false,
+                        abi_compatible: false,
+                        custom_extra_code: {},
+                        default_value: None,
                     },
                 },
             ],
             methods: [
                 Method {
-                    docs: Docs(
-                        "",
-                        [],
-                    ),
+                    docs: Docs {
+                        lines: "",
+                        rust_links: [],
+                    },
                     name: "new",
                     abi_name: "OutStruct_new",
                     lifetime_env: LifetimeEnv {
@@ -98,6 +103,7 @@ TypeContext {
                             ),
                             attrs: Attrs {
                                 disable: false,
+                                deprecated: None,
                                 namespace: None,
                                 rename: RenameAttr {
                                     pattern: None,
@@ -107,6 +113,7 @@ TypeContext {
                                 },
                                 special_method: None,
                                 custom_errors: false,
+                                default: false,
                                 demo_attrs: DemoInfo {
                                     generate: false,
                                     default_constructor: false,
@@ -117,6 +124,10 @@ TypeContext {
                                         default_value: "",
                                     },
                                 },
+                                generate_mocking_interface: false,
+                                abi_compatible: false,
+                                custom_extra_code: {},
+                                default_value: None,
                             },
                         },
                     ],
@@ -137,6 +148,7 @@ TypeContext {
                                         tcx_id: OutStructId(
                                             0,
                                         ),
+                                        owner: Own,
                                     },
                                 ),
                             ),
@@ -144,6 +156,7 @@ TypeContext {
                     ),
                     attrs: Attrs {
                         disable: false,
+                        deprecated: None,
                         namespace: None,
                         rename: RenameAttr {
                             pattern: None,
@@ -153,6 +166,7 @@ TypeContext {
                         },
                         special_method: None,
                         custom_errors: false,
+                        default: false,
                         demo_attrs: DemoInfo {
                             generate: false,
                             default_constructor: false,
@@ -163,11 +177,16 @@ TypeContext {
                                 default_value: "",
                             },
                         },
+                        generate_mocking_interface: false,
+                        abi_compatible: false,
+                        custom_extra_code: {},
+                        default_value: None,
                     },
                 },
             ],
             attrs: Attrs {
                 disable: false,
+                deprecated: None,
                 namespace: None,
                 rename: RenameAttr {
                     pattern: None,
@@ -177,6 +196,7 @@ TypeContext {
                 },
                 special_method: None,
                 custom_errors: false,
+                default: false,
                 demo_attrs: DemoInfo {
                     generate: false,
                     default_constructor: false,
@@ -187,6 +207,10 @@ TypeContext {
                         default_value: "",
                     },
                 },
+                generate_mocking_interface: false,
+                abi_compatible: false,
+                custom_extra_code: {},
+                default_value: None,
             },
             lifetimes: LifetimeEnv {
                 nodes: [
@@ -207,17 +231,17 @@ TypeContext {
     ],
     structs: [
         StructDef {
-            docs: Docs(
-                "",
-                [],
-            ),
+            docs: Docs {
+                lines: "",
+                rust_links: [],
+            },
             name: "Struct",
             fields: [
                 StructField {
-                    docs: Docs(
-                        "",
-                        [],
-                    ),
+                    docs: Docs {
+                        lines: "",
+                        rust_links: [],
+                    },
                     name: "s",
                     ty: Slice(
                         Str(
@@ -233,6 +257,7 @@ TypeContext {
                     ),
                     attrs: Attrs {
                         disable: false,
+                        deprecated: None,
                         namespace: None,
                         rename: RenameAttr {
                             pattern: None,
@@ -242,6 +267,7 @@ TypeContext {
                         },
                         special_method: None,
                         custom_errors: false,
+                        default: false,
                         demo_attrs: DemoInfo {
                             generate: false,
                             default_constructor: false,
@@ -252,15 +278,19 @@ TypeContext {
                                 default_value: "",
                             },
                         },
+                        generate_mocking_interface: false,
+                        abi_compatible: false,
+                        custom_extra_code: {},
+                        default_value: None,
                     },
                 },
             ],
             methods: [
                 Method {
-                    docs: Docs(
-                        "",
-                        [],
-                    ),
+                    docs: Docs {
+                        lines: "",
+                        rust_links: [],
+                    },
                     name: "rustc_elision",
                     abi_name: "Struct_rustc_elision",
                     lifetime_env: LifetimeEnv {
@@ -289,10 +319,12 @@ TypeContext {
                                     tcx_id: StructId(
                                         0,
                                     ),
+                                    owner: Own,
                                 },
                             ),
                             attrs: Attrs {
                                 disable: false,
+                                deprecated: None,
                                 namespace: None,
                                 rename: RenameAttr {
                                     pattern: None,
@@ -302,6 +334,7 @@ TypeContext {
                                 },
                                 special_method: None,
                                 custom_errors: false,
+                                default: false,
                                 demo_attrs: DemoInfo {
                                     generate: false,
                                     default_constructor: false,
@@ -312,6 +345,10 @@ TypeContext {
                                         default_value: "",
                                     },
                                 },
+                                generate_mocking_interface: false,
+                                abi_compatible: false,
+                                custom_extra_code: {},
+                                default_value: None,
                             },
                         },
                     ),
@@ -332,6 +369,7 @@ TypeContext {
                             ),
                             attrs: Attrs {
                                 disable: false,
+                                deprecated: None,
                                 namespace: None,
                                 rename: RenameAttr {
                                     pattern: None,
@@ -341,6 +379,7 @@ TypeContext {
                                 },
                                 special_method: None,
                                 custom_errors: false,
+                                default: false,
                                 demo_attrs: DemoInfo {
                                     generate: false,
                                     default_constructor: false,
@@ -351,6 +390,10 @@ TypeContext {
                                         default_value: "",
                                     },
                                 },
+                                generate_mocking_interface: false,
+                                abi_compatible: false,
+                                custom_extra_code: {},
+                                default_value: None,
                             },
                         },
                     ],
@@ -372,6 +415,7 @@ TypeContext {
                     ),
                     attrs: Attrs {
                         disable: false,
+                        deprecated: None,
                         namespace: None,
                         rename: RenameAttr {
                             pattern: None,
@@ -381,6 +425,7 @@ TypeContext {
                         },
                         special_method: None,
                         custom_errors: false,
+                        default: false,
                         demo_attrs: DemoInfo {
                             generate: false,
                             default_constructor: false,
@@ -391,11 +436,16 @@ TypeContext {
                                 default_value: "",
                             },
                         },
+                        generate_mocking_interface: false,
+                        abi_compatible: false,
+                        custom_extra_code: {},
+                        default_value: None,
                     },
                 },
             ],
             attrs: Attrs {
                 disable: false,
+                deprecated: None,
                 namespace: None,
                 rename: RenameAttr {
                     pattern: None,
@@ -405,6 +455,7 @@ TypeContext {
                 },
                 special_method: None,
                 custom_errors: false,
+                default: false,
                 demo_attrs: DemoInfo {
                     generate: false,
                     default_constructor: false,
@@ -415,6 +466,10 @@ TypeContext {
                         default_value: "",
                     },
                 },
+                generate_mocking_interface: false,
+                abi_compatible: false,
+                custom_extra_code: {},
+                default_value: None,
             },
             lifetimes: LifetimeEnv {
                 nodes: [
@@ -435,14 +490,15 @@ TypeContext {
     ],
     opaques: [
         OpaqueDef {
-            docs: Docs(
-                "",
-                [],
-            ),
+            docs: Docs {
+                lines: "",
+                rust_links: [],
+            },
             name: "Opaque",
             methods: [],
             attrs: Attrs {
                 disable: false,
+                deprecated: None,
                 namespace: None,
                 rename: RenameAttr {
                     pattern: None,
@@ -452,6 +508,7 @@ TypeContext {
                 },
                 special_method: None,
                 custom_errors: false,
+                default: false,
                 demo_attrs: DemoInfo {
                     generate: false,
                     default_constructor: false,
@@ -462,6 +519,10 @@ TypeContext {
                         default_value: "",
                     },
                 },
+                generate_mocking_interface: false,
+                abi_compatible: false,
+                custom_extra_code: {},
+                default_value: None,
             },
             lifetimes: LifetimeEnv {
                 nodes: [
@@ -483,4 +544,5 @@ TypeContext {
     ],
     enums: [],
     traits: [],
+    functions: [],
 }

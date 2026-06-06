@@ -35,7 +35,7 @@ icu_provider::data_struct!(
 );
 
 impl CaseMapUnfold<'_> {
-    /// Creates a new CaseMapUnfold using data exported by the `icuexportdata` tool in ICU4C.
+    /// Creates a new [`CaseMapUnfold`] using data exported by the `icuexportdata` tool in ICU4C.
     ///
     /// Unfold data is exported by ICU as an array of 16-bit values, representing a short
     /// header followed by a two-column key/value table. The header indicates:
@@ -51,7 +51,7 @@ impl CaseMapUnfold<'_> {
     /// Rust strings are UTF8 by default. To avoid the cost of converting from UTF16 on access,
     /// we convert the ICU data into a more convenient format during construction.
     #[cfg(feature = "datagen")]
-    #[allow(clippy::indexing_slicing)] // panics are ok in datagen
+    #[expect(clippy::indexing_slicing)] // panics are ok in datagen
     pub fn try_from_icu(raw: &[u16]) -> Result<Self, DataError> {
         const ROWS_INDEX: usize = 0;
         const ROW_WIDTH_INDEX: usize = 1;

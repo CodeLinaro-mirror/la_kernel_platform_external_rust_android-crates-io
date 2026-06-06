@@ -1,17 +1,17 @@
 name: "criterion"
 description: "Statistics-driven micro-benchmarking library"
 third_party {
-  version: "0.4.0"
+  version: "0.8.2"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2023
+    year: 2026
     month: 2
-    day: 15
+    day: 27
   }
   homepage: "https://crates.io/crates/criterion"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/criterion/criterion-0.4.0.crate"
-    version: "0.4.0"
+    type: "crates.io"
+    value: "criterion"
+    version: "0.8.2"
   }
 }

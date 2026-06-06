@@ -18,7 +18,7 @@ rust_test {
     host_supported: true,
     crate_name: "env_logger",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.10.2",
+    cargo_pkg_version: "0.11.2",
     crate_root: "src/lib.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
@@ -26,7 +26,10 @@ rust_test {
         unit_test: true,
     },
     edition: "2021",
-    rustlibs: ["liblog_rust"],
+    rustlibs: [
+        "libenv_filter",
+        "liblog_rust",
+    ],
     target: {
         windows: {
             enabled: true,
@@ -39,20 +42,51 @@ rust_library {
     host_supported: true,
     crate_name: "env_logger",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.10.2",
+    cargo_pkg_version: "0.11.2",
     crate_root: "src/lib.rs",
     edition: "2021",
-    rustlibs: ["liblog_rust"],
-    apex_available: [
-        "//apex_available:platform",
-        "//apex_available:anyapex",
+    rustlibs: [
+        "libenv_filter",
+        "liblog_rust",
     ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
     target: {
         windows: {
             enabled: true,
         },
     },
+    apex_available: [
+        "//apex_available:platform",
+        "//apex_available:anyapex",
+    ],
+    product_available: true,
+    recovery_available: true,
+    vendor_available: true,
+    min_sdk_version: "29",
+}
+
+rust_library {
+    name: "libenv_logger_max_level_info",
+    host_supported: true,
+    crate_name: "env_logger",
+    cargo_env_compat: true,
+    cargo_pkg_version: "0.11.2",
+    crate_root: "src/lib.rs",
+    edition: "2021",
+    rustlibs: [
+        "libenv_filter_max_level_info",
+        "liblog_rust_max_level_info",
+    ],
+    target: {
+        windows: {
+            enabled: true,
+        },
+    },
+    apex_available: [
+        "//apex_available:platform",
+        "//apex_available:anyapex",
+    ],
+    product_available: true,
+    recovery_available: true,
+    vendor_available: true,
+    min_sdk_version: "29",
 }

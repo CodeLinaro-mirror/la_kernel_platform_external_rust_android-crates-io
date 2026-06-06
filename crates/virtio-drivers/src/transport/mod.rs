@@ -8,11 +8,15 @@ mod some;
 #[cfg(target_arch = "x86_64")]
 pub mod x86_64;
 
-use crate::{PhysAddr, Result, PAGE_SIZE};
-use bitflags::{bitflags, Flags};
-use core::{fmt::Debug, ops::BitAnd};
+use crate::{PAGE_SIZE, PhysAddr, Result};
+use bitflags::{Flags, bitflags};
+use core::{
+    fmt::{self, Debug, Formatter},
+    ops::BitAnd,
+};
 use log::debug;
 pub use some::SomeTransport;
+use thiserror::Error;
 use zerocopy::{FromBytes, Immutable, IntoBytes};
 
 /// A VirtIO transport layer.
@@ -65,7 +69,7 @@ pub trait Transport {
     /// Acknowledges an interrupt.
     ///
     /// Returns true on success.
-    fn ack_interrupt(&mut self) -> bool;
+    fn ack_interrupt(&mut self) -> InterruptStatus;
 
     /// Begins initializing the device.
     ///
@@ -79,9 +83,22 @@ pub trait Transport {
         self.set_status(DeviceStatus::empty());
         self.set_status(DeviceStatus::ACKNOWLEDGE | DeviceStatus::DRIVER);
 
-        let device_features = F::from_bits_truncate(self.read_device_features());
+        let device_feature_bits = self.read_device_features();
+        let device_features = F::from_bits_truncate(device_feature_bits);
         debug!("Device features: {:?}", device_features);
         let negotiated_features = device_features & supported_features;
+        if cfg!(debug_assertions) {
+            use crate::device::common::Feature;
+
+            if device_feature_bits & Feature::VERSION_1.bits() > 0 {
+                // > 6.1 Driver Requirements: Reserved Feature Bits
+                // > A driver MUST accept VIRTIO_F_VERSION_1 if it is offered.
+                debug_assert!(
+                    negotiated_features.bits() & Feature::VERSION_1.bits() > 0,
+                    "Driver must accept VIRTIO_F_VERSION_1 in supported features because it is offered by the device."
+                );
+            }
+        }
         self.write_driver_features(negotiated_features.bits());
 
         self.set_status(
@@ -107,7 +124,7 @@ pub trait Transport {
     fn read_config_generation(&self) -> u32;
 
     /// Reads a value from the device config space.
-    fn read_config_space<T: FromBytes>(&self, offset: usize) -> Result<T>;
+    fn read_config_space<T: FromBytes + IntoBytes>(&self, offset: usize) -> Result<T>;
 
     /// Writes a value to the device config space.
     fn write_config_space<T: IntoBytes + Immutable>(
@@ -130,10 +147,21 @@ pub trait Transport {
     }
 }
 
+/// The device status field. Writing 0 into this field resets the device.
+#[derive(Copy, Clone, Default, Eq, FromBytes, Immutable, IntoBytes, PartialEq)]
+pub struct DeviceStatus(u32);
+
+impl Debug for DeviceStatus {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "DeviceStatus(")?;
+        bitflags::parser::to_writer(self, &mut *f)?;
+        write!(f, ")")?;
+        Ok(())
+    }
+}
+
 bitflags! {
-    /// The device status field. Writing 0 into this field resets the device.
-    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-    pub struct DeviceStatus: u32 {
+    impl DeviceStatus: u32 {
         /// Indicates that the guest OS has found the device and recognized it
         /// as a valid virtio device.
         const ACKNOWLEDGE = 1;
@@ -160,12 +188,27 @@ bitflags! {
     }
 }
 
+/// The set of interrupts which were pending
+///
+/// Ref: 4.1.4.5 ISR status capability
+#[derive(Copy, Clone, Default, Eq, FromBytes, PartialEq)]
+pub struct InterruptStatus(u32);
+
+bitflags! {
+    impl InterruptStatus: u32 {
+        /// Indicates that a virtqueue buffer was used
+        const QUEUE_INTERRUPT = 1 << 0;
+
+        /// Indicates that a virtio device changed its configuration state
+        const DEVICE_CONFIGURATION_INTERRUPT = 1 << 1;
+    }
+}
+
 /// Types of virtio devices.
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 #[allow(missing_docs)]
 pub enum DeviceType {
-    Invalid = 0,
     Network = 1,
     Block = 2,
     Console = 3,
@@ -191,45 +234,73 @@ pub enum DeviceType {
     Sound = 25,
 }
 
-impl From<u32> for DeviceType {
-    fn from(virtio_device_id: u32) -> Self {
+/// Errors converting a number to a virtio device type.
+#[derive(Copy, Clone, Debug, Eq, Error, PartialEq)]
+pub enum DeviceTypeError {
+    /// Invalid or unknown virtio device type.
+    #[error("Invalid or unknown virtio device type {0}")]
+    InvalidDeviceType(u32),
+}
+
+impl TryFrom<u32> for DeviceType {
+    type Error = DeviceTypeError;
+
+    fn try_from(virtio_device_id: u32) -> core::result::Result<Self, Self::Error> {
         match virtio_device_id {
-            1 => DeviceType::Network,
-            2 => DeviceType::Block,
-            3 => DeviceType::Console,
-            4 => DeviceType::EntropySource,
-            5 => DeviceType::MemoryBalloon,
-            6 => DeviceType::IoMemory,
-            7 => DeviceType::Rpmsg,
-            8 => DeviceType::ScsiHost,
-            9 => DeviceType::_9P,
-            10 => DeviceType::Mac80211,
-            11 => DeviceType::RprocSerial,
-            12 => DeviceType::VirtioCAIF,
-            13 => DeviceType::MemoryBalloon,
-            16 => DeviceType::GPU,
-            17 => DeviceType::Timer,
-            18 => DeviceType::Input,
-            19 => DeviceType::Socket,
-            20 => DeviceType::Crypto,
-            21 => DeviceType::SignalDistributionModule,
-            22 => DeviceType::Pstore,
-            23 => DeviceType::IOMMU,
-            24 => DeviceType::Memory,
-            25 => DeviceType::Sound,
-            _ => DeviceType::Invalid,
+            1 => Ok(DeviceType::Network),
+            2 => Ok(DeviceType::Block),
+            3 => Ok(DeviceType::Console),
+            4 => Ok(DeviceType::EntropySource),
+            5 => Ok(DeviceType::MemoryBalloon),
+            6 => Ok(DeviceType::IoMemory),
+            7 => Ok(DeviceType::Rpmsg),
+            8 => Ok(DeviceType::ScsiHost),
+            9 => Ok(DeviceType::_9P),
+            10 => Ok(DeviceType::Mac80211),
+            11 => Ok(DeviceType::RprocSerial),
+            12 => Ok(DeviceType::VirtioCAIF),
+            13 => Ok(DeviceType::MemoryBalloon),
+            16 => Ok(DeviceType::GPU),
+            17 => Ok(DeviceType::Timer),
+            18 => Ok(DeviceType::Input),
+            19 => Ok(DeviceType::Socket),
+            20 => Ok(DeviceType::Crypto),
+            21 => Ok(DeviceType::SignalDistributionModule),
+            22 => Ok(DeviceType::Pstore),
+            23 => Ok(DeviceType::IOMMU),
+            24 => Ok(DeviceType::Memory),
+            25 => Ok(DeviceType::Sound),
+            _ => Err(DeviceTypeError::InvalidDeviceType(virtio_device_id)),
         }
     }
 }
 
-impl From<u16> for DeviceType {
-    fn from(virtio_device_id: u16) -> Self {
-        u32::from(virtio_device_id).into()
+impl TryFrom<u16> for DeviceType {
+    type Error = DeviceTypeError;
+
+    fn try_from(virtio_device_id: u16) -> core::result::Result<Self, Self::Error> {
+        u32::from(virtio_device_id).try_into()
     }
 }
 
-impl From<u8> for DeviceType {
-    fn from(virtio_device_id: u8) -> Self {
-        u32::from(virtio_device_id).into()
+impl TryFrom<u8> for DeviceType {
+    type Error = DeviceTypeError;
+
+    fn try_from(virtio_device_id: u8) -> core::result::Result<Self, Self::Error> {
+        u32::from(virtio_device_id).try_into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_device_status() {
+        let status = DeviceStatus::from_bits_retain(0x23);
+        assert_eq!(
+            format!("{:?}", status),
+            "DeviceStatus(ACKNOWLEDGE | DRIVER | 0x20)"
+        );
     }
 }

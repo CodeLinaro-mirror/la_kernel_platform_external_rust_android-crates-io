@@ -1,5 +1,7 @@
 {
-  "features": ["std"],
+  "features": [
+    "std"
+  ],
   "apex_available": [
     "//apex_available:platform",
     "com.android.runtime",
@@ -15,9 +17,22 @@
   "vendor_ramdisk_available": true,
   "package": {
     "rustc-demangle": {
-      "extra_srcs": [
+      "srcs": [
+        "src/**/*.rs",
         "src/v0-large-test-symbols/early-recursion-limit"
       ]
-    } 
-  }
+    }
+  },
+  "variants": [
+    {},
+    {
+      "features": [],
+      "tests": false,
+      "package": {
+        "rustc-demangle": {
+          "no_std": true
+        }
+      }
+    }
+  ]
 }

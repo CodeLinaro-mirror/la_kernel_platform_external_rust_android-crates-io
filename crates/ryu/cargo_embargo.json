@@ -1,13 +1,11 @@
 {
-  "module_name_overrides": {
-    "librand": "librand-0.8",
-    "librand_xorshift": "librand_xorshift-0.3"
-  },
+  "generate_rulesmk" : true,
   "apex_available": [
     "//apex_available:platform",
     "com.android.uprobestats",
     "com.android.virt"
   ],
   "tests": true,
-  "min_sdk_version": "29"
+  "min_sdk_version": "29",
+  "recovery_available": true
 }

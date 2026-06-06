@@ -11,11 +11,11 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 use quote::quote_spanned;
-use syn::{spanned::Spanned, Data, DeriveInput, Fields, Ident, Variant};
+use syn::{Data, DeriveInput, Fields, Ident, Variant, spanned::Spanned};
 
 use crate::item::{Item, Kind, Name};
 
-pub fn derive_value_enum(input: &DeriveInput) -> Result<TokenStream, syn::Error> {
+pub(crate) fn derive_value_enum(input: &DeriveInput) -> Result<TokenStream, syn::Error> {
     let ident = &input.ident;
 
     match input.data {
@@ -34,14 +34,14 @@ pub fn derive_value_enum(input: &DeriveInput) -> Result<TokenStream, syn::Error>
     }
 }
 
-pub fn gen_for_enum(
+pub(crate) fn gen_for_enum(
     item: &Item,
     item_name: &Ident,
     variants: &[(&Variant, Item)],
 ) -> Result<TokenStream, syn::Error> {
     if !matches!(&*item.kind(), Kind::Value) {
         abort! { item.kind().span(),
-            "`{}` cannot be used with `value`",
+            "`{}` cannot be used with `#[value]`",
             item.kind().name(),
         }
     }
@@ -86,7 +86,10 @@ fn lits(variants: &[(&Variant, Item)]) -> Result<Vec<(TokenStream, Ident)>, syn:
             continue;
         }
         if !matches!(variant.fields, Fields::Unit) {
-            abort!(variant.span(), "`#[derive(ValueEnum)]` only supports unit variants. Non-unit variants must be skipped");
+            abort!(
+                variant.span(),
+                "`#[derive(ValueEnum)]` only supports unit variants. Non-unit variants must be skipped"
+            );
         }
         let fields = item.field_methods();
         let deprecations = item.deprecations();

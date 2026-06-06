@@ -3,11 +3,14 @@
   "package": {
     "libbpf-rs": {
       "host_supported": false,
-      "patch": "patches/Android.bp.patch"
+      "add_module_block": "cargo2android_target.bp.fragment",
+      "add_toplevel_block": "android/uprobestats.bp.fragment"
     }
   },
   "module_visibility": {
     "liblibbpf_rs": [
+      "//frameworks/native/libs/cpucycleperuid",
+      "//packages/modules/UprobeStats:__subpackages__",
       "//system/bpf/loader"
     ]
   },

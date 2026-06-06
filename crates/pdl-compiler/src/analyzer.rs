@@ -17,6 +17,7 @@ use codespan_reporting::files;
 use codespan_reporting::term;
 use codespan_reporting::term::termcolor;
 use std::collections::HashMap;
+use std::fmt;
 
 use crate::ast::*;
 
@@ -31,6 +32,34 @@ pub enum Size {
     Dynamic,
     /// The size cannot be determined statically or at runtime.
     /// The packet assumes the largest possible size.
+    Unknown,
+}
+
+/// Represent the width of an array element.
+#[derive(Debug, Clone, Copy)]
+#[allow(unused)]
+pub enum ElementSize {
+    /// Static size in octets.
+    Static(usize),
+    /// Dynamic size in octets given by an element size field.
+    Dynamic,
+    /// The element size is unspecified and varies for each element
+    /// (e.g. TLV array).
+    Unknown,
+}
+
+/// Represent the dimension of an array field, i.e., the number of elements
+/// given via a static count, a count field, a size field, or unknown.
+#[derive(Debug, Clone, Copy)]
+#[allow(unused)]
+pub enum ArraySize {
+    /// The array has a fixed number of elements.
+    StaticCount(usize),
+    /// The number of elements in the array is given by a count field.
+    DynamicCount,
+    /// The size of the array in octets is given by a count field.
+    DynamicSize,
+    /// The array size is unspecified and varies based on remaining bytes
     Unknown,
 }
 
@@ -87,6 +116,7 @@ impl Size {
 
 /// List of unique errors reported as analyzer diagnostics.
 #[repr(u16)]
+#[derive(Copy, Clone)]
 pub enum ErrorCode {
     DuplicateDeclIdentifier = 1,
     RecursiveDecl = 2,
@@ -142,9 +172,15 @@ pub enum ErrorCode {
     InvalidPacketSize = 53,
 }
 
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "E{}", *self as u16)
+    }
+}
+
 impl From<ErrorCode> for String {
     fn from(code: ErrorCode) -> Self {
-        format!("E{}", code as u16)
+        format!("{}", code)
     }
 }
 
@@ -184,11 +220,7 @@ impl Diagnostics {
     }
 
     fn err_or<T>(self, value: T) -> Result<T, Diagnostics> {
-        if self.is_empty() {
-            Ok(value)
-        } else {
-            Err(self)
-        }
+        if self.is_empty() { Ok(value) } else { Err(self) }
     }
 
     pub fn emit(
@@ -198,7 +230,7 @@ impl Diagnostics {
     ) -> Result<(), files::Error> {
         let config = term::Config::default();
         for d in self.diagnostics.iter() {
-            term::emit(writer, &config, sources, d)?;
+            term::emit_to_write_style(writer, &config, sources, d)?;
         }
         Ok(())
     }
@@ -224,7 +256,7 @@ impl<'d> Scope<'d> {
                                 decl.loc.primary(),
                                 prev.loc
                                     .secondary()
-                                    .with_message(format!("`{}` is first declared here", id)),
+                                    .with_message(format!("`{id}` is first declared here")),
                             ]),
                     )
                 }
@@ -232,11 +264,7 @@ impl<'d> Scope<'d> {
         }
 
         // Return failure if any diagnostic is raised.
-        if diagnostics.is_empty() {
-            Ok(scope)
-        } else {
-            Err(diagnostics)
-        }
+        if diagnostics.is_empty() { Ok(scope) } else { Err(diagnostics) }
     }
 
     /// Iterate over the child declarations of the selected declaration.
@@ -411,11 +439,7 @@ impl Schema {
                         }
                         _ => false,
                     });
-                    if has_payload_size {
-                        Size::Dynamic
-                    } else {
-                        Size::Unknown
-                    }
+                    if has_payload_size { Size::Dynamic } else { Size::Unknown }
                 }
                 FieldDesc::Typedef { type_id, .. }
                 | FieldDesc::FixedEnum { enum_id: type_id, .. }
@@ -442,11 +466,7 @@ impl Schema {
                         }
                         _ => false,
                     });
-                    if has_array_size {
-                        Size::Dynamic
-                    } else {
-                        Size::Unknown
-                    }
+                    if has_array_size { Size::Dynamic } else { Size::Unknown }
                 }
                 FieldDesc::Array { .. } => unreachable!(),
             };
@@ -502,6 +522,37 @@ impl Schema {
     }
 }
 
+/// Compute the element size of an array field.
+pub fn element_size(scope: &Scope<'_>, schema: &Schema, decl: &Decl, field: &Field) -> ElementSize {
+    match &field.desc {
+        FieldDesc::Array { width: Some(width), .. } => ElementSize::Static(width / 8),
+        FieldDesc::Array { id, type_id: Some(type_id), .. } => {
+            let element_decl = scope.typedef.get(type_id).unwrap();
+            if let Some(width) = schema.total_size(element_decl.key).static_() {
+                ElementSize::Static(width / 8)
+            } else if decl.element_size(id).is_some() {
+                ElementSize::Dynamic
+            } else {
+                ElementSize::Unknown
+            }
+        }
+        _ => ElementSize::Unknown,
+    }
+}
+
+/// Compute the size of an array field.
+pub fn array_size(decl: &Decl, field: &Field) -> ArraySize {
+    match &field.desc {
+        FieldDesc::Array { size: Some(count), .. } => ArraySize::StaticCount(*count),
+        FieldDesc::Array { id, .. } => match decl.array_size(id) {
+            Some(Field { desc: FieldDesc::Count { .. }, .. }) => ArraySize::DynamicCount,
+            Some(Field { desc: FieldDesc::Size { .. }, .. }) => ArraySize::DynamicSize,
+            _ => ArraySize::Unknown,
+        },
+        _ => ArraySize::Unknown,
+    }
+}
+
 /// Return the bit-width of a scalar value.
 fn bit_width(value: usize) -> usize {
     usize::BITS as usize - value.leading_zeros() as usize
@@ -509,11 +560,7 @@ fn bit_width(value: usize) -> usize {
 
 /// Return the maximum value for a scalar value.
 fn scalar_max(width: usize) -> usize {
-    if width >= usize::BITS as usize {
-        usize::MAX
-    } else {
-        (1 << width) - 1
-    }
+    if width >= usize::BITS as usize { usize::MAX } else { (1 << width) - 1 }
 }
 
 /// Check declaration identifiers.
@@ -527,13 +574,17 @@ fn scalar_max(width: usize) -> usize {
 ///      - undeclared test identifier
 ///      - invalid test identifier
 ///      - recursive declaration
-fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics> {
+///
+/// Returns a copy of the file where the declarations have been
+/// reordered by topological sort to remove forward references.
+fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<File, Diagnostics> {
     enum Mark {
         Temporary,
         Permanent,
     }
     #[derive(Default)]
     struct Context<'d> {
+        history: Vec<Decl>,
         visited: HashMap<&'d str, Mark>,
     }
 
@@ -574,7 +625,7 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics>
                     None => diagnostics.push(
                         Diagnostic::error()
                             .with_code(ErrorCode::UndeclaredGroupIdentifier)
-                            .with_message(format!("undeclared group identifier `{}`", group_id))
+                            .with_message(format!("undeclared group identifier `{group_id}`"))
                             .with_labels(vec![field.loc.primary()])
                             .with_notes(vec!["hint: expected group identifier".to_owned()]),
                     ),
@@ -584,7 +635,7 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics>
                     Some(_) => diagnostics.push(
                         Diagnostic::error()
                             .with_code(ErrorCode::InvalidGroupIdentifier)
-                            .with_message(format!("invalid group identifier `{}`", group_id))
+                            .with_message(format!("invalid group identifier `{group_id}`"))
                             .with_labels(vec![field.loc.primary()])
                             .with_notes(vec!["hint: expected group identifier".to_owned()]),
                     ),
@@ -637,7 +688,7 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics>
                     .push(
                         Diagnostic::error()
                             .with_code(ErrorCode::UndeclaredParentIdentifier)
-                            .with_message(format!("undeclared parent identifier `{}`", parent_id))
+                            .with_message(format!("undeclared parent identifier `{parent_id}`"))
                             .with_labels(vec![decl.loc.primary()])
                             .with_notes(vec![format!("hint: expected {} identifier", decl.kind())]),
                     ),
@@ -652,7 +703,7 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics>
                 (_, Some(_)) => diagnostics.push(
                     Diagnostic::error()
                         .with_code(ErrorCode::InvalidParentIdentifier)
-                        .with_message(format!("invalid parent identifier `{}`", parent_id))
+                        .with_message(format!("invalid parent identifier `{parent_id}`"))
                         .with_labels(vec![decl.loc.primary()])
                         .with_notes(vec![format!("hint: expected {} identifier", decl.kind())]),
                 ),
@@ -661,6 +712,7 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics>
         }
 
         // Done visiting current declaration.
+        context.history.push(decl.clone());
         context.visited.insert(decl_id, Mark::Permanent);
     }
 
@@ -669,15 +721,17 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics>
     let mut context = Default::default();
     for decl in &file.declarations {
         match &decl.desc {
-            DeclDesc::Checksum { .. } | DeclDesc::CustomField { .. } | DeclDesc::Enum { .. } => (),
-            DeclDesc::Packet { .. } | DeclDesc::Struct { .. } | DeclDesc::Group { .. } => {
-                bfs(decl, &mut context, scope, &mut diagnostics)
-            }
+            DeclDesc::Checksum { .. }
+            | DeclDesc::CustomField { .. }
+            | DeclDesc::Enum { .. }
+            | DeclDesc::Packet { .. }
+            | DeclDesc::Struct { .. }
+            | DeclDesc::Group { .. } => bfs(decl, &mut context, scope, &mut diagnostics),
             DeclDesc::Test { type_id, .. } => match scope.typedef.get(type_id) {
                 None => diagnostics.push(
                     Diagnostic::error()
                         .with_code(ErrorCode::UndeclaredTestIdentifier)
-                        .with_message(format!("undeclared test identifier `{}`", type_id))
+                        .with_message(format!("undeclared test identifier `{type_id}`"))
                         .with_labels(vec![decl.loc.primary()])
                         .with_notes(vec!["hint: expected packet identifier".to_owned()]),
                 ),
@@ -685,7 +739,7 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics>
                 Some(_) => diagnostics.push(
                     Diagnostic::error()
                         .with_code(ErrorCode::InvalidTestIdentifier)
-                        .with_message(format!("invalid test identifier `{}`", type_id))
+                        .with_message(format!("invalid test identifier `{type_id}`"))
                         .with_labels(vec![decl.loc.primary()])
                         .with_notes(vec!["hint: expected packet identifier".to_owned()]),
                 ),
@@ -693,7 +747,14 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<(), Diagnostics>
         }
     }
 
-    diagnostics.err_or(())
+    diagnostics.err_or(File {
+        version: file.version.clone(),
+        file: file.file,
+        comments: file.comments.clone(),
+        endianness: file.endianness,
+        declarations: context.history,
+        max_key: file.max_key,
+    })
 }
 
 /// Check field identifiers.
@@ -718,7 +779,7 @@ fn check_field_identifiers(file: &File) -> Result<(), Diagnostics> {
                                 field.loc.primary(),
                                 prev.loc
                                     .secondary()
-                                    .with_message(format!("`{}` is first declared here", id)),
+                                    .with_message(format!("`{id}` is first declared here")),
                             ]),
                     )
                 }
@@ -1015,8 +1076,7 @@ fn check_constraint(
                     Diagnostic::error()
                         .with_code(ErrorCode::ConstraintValueOutOfRange)
                         .with_message(format!(
-                            "constraint value `{}` is larger than maximum value",
-                            value
+                            "constraint value `{value}` is larger than maximum value"
                         ))
                         .with_labels(vec![constraint.loc.primary(), field.loc.secondary()]),
                 ),
@@ -1047,7 +1107,7 @@ fn check_constraint(
                         None => diagnostics.push(
                             Diagnostic::error()
                                 .with_code(ErrorCode::E20)
-                                .with_message(format!("undeclared enum tag `{}`", tag_id))
+                                .with_message(format!("undeclared enum tag `{tag_id}`"))
                                 .with_labels(vec![
                                     constraint.loc.primary(),
                                     field.loc.secondary().with_message(format!(
@@ -1059,7 +1119,7 @@ fn check_constraint(
                         Some(Tag::Range { .. }) => diagnostics.push(
                             Diagnostic::error()
                                 .with_code(ErrorCode::E42)
-                                .with_message(format!("enum tag `{}` defines a range", tag_id))
+                                .with_message(format!("enum tag `{tag_id}` defines a range"))
                                 .with_labels(vec![
                                     constraint.loc.primary(),
                                     field.loc.secondary().with_message(format!(
@@ -1340,8 +1400,7 @@ fn check_fixed_fields(file: &File, scope: &Scope) -> Result<(), Diagnostics> {
                         Diagnostic::error()
                             .with_code(ErrorCode::FixedValueOutOfRange)
                             .with_message(format!(
-                                "fixed value `{}` is larger than maximum value",
-                                value
+                                "fixed value `{value}` is larger than maximum value"
                             ))
                             .with_labels(vec![field.loc.primary()]),
                     )
@@ -1350,7 +1409,7 @@ fn check_fixed_fields(file: &File, scope: &Scope) -> Result<(), Diagnostics> {
                     None => diagnostics.push(
                         Diagnostic::error()
                             .with_code(ErrorCode::E33)
-                            .with_message(format!("undeclared type identifier `{}`", enum_id))
+                            .with_message(format!("undeclared type identifier `{enum_id}`"))
                             .with_labels(vec![field.loc.primary()])
                             .with_notes(vec!["hint: expected enum identifier".to_owned()]),
                     ),
@@ -1359,7 +1418,7 @@ fn check_fixed_fields(file: &File, scope: &Scope) -> Result<(), Diagnostics> {
                             diagnostics.push(
                                 Diagnostic::error()
                                     .with_code(ErrorCode::E34)
-                                    .with_message(format!("undeclared tag identifier `{}`", tag_id))
+                                    .with_message(format!("undeclared tag identifier `{tag_id}`"))
                                     .with_labels(vec![
                                         field.loc.primary(),
                                         enum_decl.loc.secondary(),
@@ -1370,12 +1429,12 @@ fn check_fixed_fields(file: &File, scope: &Scope) -> Result<(), Diagnostics> {
                     Some(decl) => diagnostics.push(
                         Diagnostic::error()
                             .with_code(ErrorCode::E35)
-                            .with_message(format!("invalid type identifier `{}`", enum_id))
+                            .with_message(format!("invalid type identifier `{enum_id}`"))
                             .with_labels(vec![
                                 field.loc.primary(),
                                 decl.loc
                                     .secondary()
-                                    .with_message(format!("`{}` is declared here", enum_id)),
+                                    .with_message(format!("`{enum_id}` is declared here")),
                             ])
                             .with_notes(vec!["hint: expected enum identifier".to_owned()]),
                     ),
@@ -1469,7 +1528,7 @@ fn check_array_fields(file: &File) -> Result<(), Diagnostics> {
                                 field
                                     .loc
                                     .secondary()
-                                    .with_message(format!("`{}` has constant size {}", id, size)),
+                                    .with_message(format!("`{id}` has constant size {size}")),
                             ]),
                     )
                 }
@@ -1571,7 +1630,7 @@ fn check_optional_fields(file: &File) -> Result<(), Diagnostics> {
                                     )),
                                 ])
                                 .with_notes(vec![
-                                    "note: expected scalar field identifier".to_owned()
+                                    "note: expected scalar field identifier".to_owned(),
                                 ]),
                         ),
                     Some(Field { loc, .. }) => diagnostics.push(
@@ -1839,18 +1898,19 @@ fn desugar_flags(file: &mut File) {
 /// from the analysis.
 pub fn analyze(file: &File) -> Result<File, Diagnostics> {
     let scope = Scope::new(file)?;
-    check_decl_identifiers(file, &scope)?;
-    check_field_identifiers(file)?;
-    check_enum_declarations(file)?;
-    check_size_fields(file)?;
-    check_fixed_fields(file, &scope)?;
-    check_payload_fields(file)?;
-    check_array_fields(file)?;
-    check_padding_fields(file)?;
-    check_checksum_fields(file, &scope)?;
-    check_optional_fields(file)?;
-    check_group_constraints(file, &scope)?;
-    let mut file = inline_groups(file)?;
+    let file = check_decl_identifiers(file, &scope)?;
+    let scope = Scope::new(&file).unwrap();
+    check_field_identifiers(&file)?;
+    check_enum_declarations(&file)?;
+    check_size_fields(&file)?;
+    check_fixed_fields(&file, &scope)?;
+    check_payload_fields(&file)?;
+    check_array_fields(&file)?;
+    check_padding_fields(&file)?;
+    check_checksum_fields(&file, &scope)?;
+    check_optional_fields(&file)?;
+    check_group_constraints(&file, &scope)?;
+    let mut file = inline_groups(&file)?;
     desugar_flags(&mut file);
     let scope = Scope::new(&file)?;
     check_decl_constraints(&file, &scope)?;
@@ -3213,6 +3273,76 @@ mod test {
     }
 
     #[test]
+    fn test_decl_ordering() {
+        valid!(
+            r#"
+        little_endian_packets
+        packet A {
+            b: B,
+        }
+
+        enum B : 8 {
+            X = 0,
+            Y = 1,
+            Z = 127,
+        }
+        "#
+        );
+
+        valid!(
+            r#"
+        little_endian_packets
+        packet A {
+            b: B,
+        }
+
+        struct B {
+            a: 7,
+            b: 9,
+        }
+        "#
+        );
+
+        valid!(
+            r#"
+        little_endian_packets
+        packet A {
+            f: F,
+        }
+
+        custom_field F : 8 "f"
+        "#
+        );
+
+        valid!(
+            r#"
+        little_endian_packets
+        packet A {
+            G,
+        }
+
+        group G {
+            a: 8,
+        }
+        "#
+        );
+
+        valid!(
+            r#"
+        little_endian_packets
+        packet A : B {
+            b: 16,
+        }
+
+        packet B {
+            a: 8,
+            _payload_
+        }
+        "#
+        );
+    }
+
+    #[test]
     fn test_enum_declaration() {
         valid!(
             r#"
@@ -3260,8 +3390,8 @@ mod test {
         );
     }
 
-    use analyzer::Size;
     use Size::*;
+    use analyzer::Size;
 
     #[derive(Debug, PartialEq, Eq)]
     struct Annotations {

@@ -10,7 +10,7 @@
 //! * [`Script`] is an optional field representing the written script used by the locale.
 //! * [`Region`] is the region used by the locale.
 //! * [`Variants`] is a list of optional [`Variant`] subtags containing information about the
-//!                variant adjustments used by the locale.
+//!   variant adjustments used by the locale.
 //!
 //! Subtags can be used in isolation, and all basic operations such as parsing, syntax normalization
 //! and serialization are supported on each individual subtag, but most commonly
@@ -91,7 +91,7 @@ impl_tinystr_subtag!(
     ["f", "toolooong"],
 );
 
-#[allow(clippy::len_without_is_empty)]
+#[expect(clippy::len_without_is_empty)]
 impl Subtag {
     #[allow(dead_code)]
     pub(crate) const fn valid_key(v: &[u8]) -> bool {
@@ -112,7 +112,7 @@ impl Subtag {
     }
 
     #[doc(hidden)]
-    pub fn from_tinystr_unvalidated(input: tinystr::TinyAsciiStr<8>) -> Self {
+    pub const fn from_tinystr_unvalidated(input: tinystr::TinyAsciiStr<8>) -> Self {
         Self(input)
     }
 

@@ -1,15 +1,37 @@
 // SPDX-License-Identifier: MIT
 
-use anyhow::Context;
-use byteorder::{BigEndian, ByteOrder, NativeEndian};
-use netlink_packet_utils::{
-    nla::{DefaultNla, Nla, NlaBuffer, NlasIterator},
-    parsers::{parse_u16, parse_u16_be, parse_u32},
-    traits::{Emitable, Parseable},
-    DecodeError,
+use netlink_packet_core::{
+    emit_u16, emit_u16_be, emit_u32, parse_u16, parse_u16_be, parse_u32,
+    DecodeError, DefaultNla, Emitable, ErrorContext, Nla, NlaBuffer,
+    NlasIterator, Parseable,
 };
 
 use crate::link::VlanProtocol;
+
+const VLAN_FLAG_REORDER_HDR: u32 = 0x1;
+const VLAN_FLAG_GVRP: u32 = 0x2;
+const VLAN_FLAG_LOOSE_BINDING: u32 = 0x4;
+const VLAN_FLAG_MVRP: u32 = 0x8;
+const VLAN_FLAG_BRIDGE_BINDING: u32 = 0x10;
+
+bitflags! {
+    #[non_exhaustive]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct VlanFlags: u32 {
+        /// Ethernet headers are reordered
+        const ReorderHdr = VLAN_FLAG_REORDER_HDR;
+        /// VLAN is registered using GARP VLAN Registration Protocol
+        const Gvrp = VLAN_FLAG_GVRP;
+        /// VLAN device state is bound to the physical device state
+        const LooseBinding = VLAN_FLAG_LOOSE_BINDING;
+        /// VLAN is be registered using Multiple VLAN Registration Protocol
+        const Mvrp = VLAN_FLAG_MVRP;
+        /// VLAN device link state tracks the state of bridge ports that are
+        /// members of the VLAN
+        const BridgeBinding = VLAN_FLAG_BRIDGE_BINDING;
+        const _ = !0;
+    }
+}
 
 const IFLA_VLAN_ID: u16 = 1;
 const IFLA_VLAN_FLAGS: u16 = 2;
@@ -23,7 +45,8 @@ const IFLA_VLAN_QOS_MAPPING: u16 = 1;
 #[non_exhaustive]
 pub enum InfoVlan {
     Id(u16),
-    Flags((u32, u32)),
+    /// Active flags and flags mask
+    Flags((VlanFlags, VlanFlags)),
     EgressQos(Vec<VlanQosMapping>),
     IngressQos(Vec<VlanQosMapping>),
     Protocol(VlanProtocol),
@@ -47,13 +70,13 @@ impl Nla for InfoVlan {
             Self::EgressQos(ref mappings) | Self::IngressQos(ref mappings) => {
                 mappings.as_slice().emit(buffer)
             }
-            Self::Id(value) => NativeEndian::write_u16(buffer, *value),
+            Self::Id(value) => emit_u16(buffer, *value).unwrap(),
             Self::Protocol(value) => {
-                BigEndian::write_u16(buffer, (*value).into())
+                emit_u16_be(buffer, (*value).into()).unwrap()
             }
-            Self::Flags(flags) => {
-                NativeEndian::write_u32(&mut buffer[0..4], flags.0);
-                NativeEndian::write_u32(&mut buffer[4..8], flags.1)
+            Self::Flags((active, mask)) => {
+                emit_u32(&mut buffer[0..4], active.bits()).unwrap();
+                emit_u32(&mut buffer[4..8], mask.bits()).unwrap()
             }
             Self::Other(v) => v.emit_value(buffer),
         }
@@ -98,8 +121,8 @@ impl Nla for VlanQosMapping {
         use VlanQosMapping::*;
         match self {
             Mapping(from, to) => {
-                NativeEndian::write_u32(buffer, *from);
-                NativeEndian::write_u32(&mut buffer[4..], *to);
+                emit_u32(buffer, *from).unwrap();
+                emit_u32(&mut buffer[4..], *to).unwrap();
             }
             Other(nla) => nla.emit_value(buffer),
         }
@@ -156,7 +179,10 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for InfoVlan {
                 }
                 let flags = parse_u32(&payload[0..4]).context(err)?;
                 let mask = parse_u32(&payload[4..]).context(err)?;
-                Flags((flags, mask))
+                Flags((
+                    VlanFlags::from_bits_retain(flags),
+                    VlanFlags::from_bits_retain(mask),
+                ))
             }
             IFLA_VLAN_EGRESS_QOS => EgressQos(
                 parse_mappings(payload)

@@ -23,6 +23,7 @@
 //! [rtnetlink_url]: https://docs.rs/rtnetlink
 
 pub mod address;
+mod address_family;
 pub mod link;
 pub mod neighbour;
 pub mod neighbour_table;
@@ -66,12 +67,13 @@ mod address_family_fallback;
     target_os = "android",
 )))]
 pub use self::address_family_fallback::AddressFamily;
-
-pub use self::ip::IpProtocol;
-pub use self::message::{RouteNetlinkMessage, RouteNetlinkMessageBuffer};
+pub use self::{
+    ip::IpProtocol,
+    message::{RouteNetlinkMessage, RouteNetlinkMessageBuffer},
+};
 
 #[macro_use]
-extern crate netlink_packet_utils;
+extern crate netlink_packet_core;
 
 #[cfg(test)]
 #[macro_use]

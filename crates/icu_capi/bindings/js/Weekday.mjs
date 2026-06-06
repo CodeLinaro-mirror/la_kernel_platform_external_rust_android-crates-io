@@ -4,8 +4,10 @@ import * as diplomatRuntime from "./diplomat-runtime.mjs";
 
 
 
+/**
+ * See the [Rust documentation for `Weekday`](https://docs.rs/icu/2.2.0/icu/calendar/types/enum.Weekday.html) for more information.
+ */
 export class Weekday {
-    
     #value = undefined;
 
     static #values = new Map([
@@ -21,7 +23,7 @@ export class Weekday {
     static getAllEntries() {
         return Weekday.#values.entries();
     }
-    
+
     #internalConstructor(value) {
         if (arguments.length > 1 && arguments[0] === diplomatRuntime.internalConstructor) {
             // We pass in two internalConstructor arguments to create *new*
@@ -47,11 +49,12 @@ export class Weekday {
         throw TypeError(value + " is not a Weekday and does not correspond to any of its enumerator values.");
     }
 
+    /** @internal */
     static fromValue(value) {
         return new Weekday(value);
     }
 
-    get value() {
+    get value(){
         for (let entry of Weekday.#values) {
             if (entry[1] == this.#value) {
                 return entry[0];
@@ -59,7 +62,8 @@ export class Weekday {
         }
     }
 
-    get ffiValue() {
+    /** @internal */
+    get ffiValue(){
         return this.#value;
     }
     static #objectValues = {
@@ -79,6 +83,7 @@ export class Weekday {
     static Friday = Weekday.#objectValues[5];
     static Saturday = Weekday.#objectValues[6];
     static Sunday = Weekday.#objectValues[7];
+
 
     constructor(value) {
         return this.#internalConstructor(...arguments)

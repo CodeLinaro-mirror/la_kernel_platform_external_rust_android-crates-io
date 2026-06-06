@@ -7,7 +7,13 @@
     "os-ext",
     "os-poll"
   ],
+  "package": {
+    "mio": {
+      "target_windows": true
+    }
+  },
   "min_sdk_version": "29",
+  "recovery_available": true,
   "run_cargo": false,
   "tests": true
 }

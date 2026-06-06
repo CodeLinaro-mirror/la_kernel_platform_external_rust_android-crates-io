@@ -36,10 +36,6 @@
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::panic,
-        clippy::exhaustive_structs,
-        clippy::exhaustive_enums,
-        clippy::trivially_copy_pass_by_ref,
-        missing_debug_implementations,
     )
 )]
 #![warn(missing_docs)]
@@ -55,7 +51,7 @@ mod set;
 pub(crate) mod titlecase;
 
 #[doc(hidden)] // testing
-#[allow(clippy::exhaustive_structs, clippy::exhaustive_enums)]
+#[expect(clippy::exhaustive_structs, clippy::exhaustive_enums)]
 pub mod greek_to_me;
 mod internals;
 

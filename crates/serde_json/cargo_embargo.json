@@ -1,9 +1,4 @@
 {
-  "apex_available": [
-    "//apex_available:platform",
-    "com.android.uprobestats",
-    "com.android.virt"
-  ],
   "min_sdk_version": "29",
   "variants": [
     {},
@@ -21,6 +16,14 @@
           "host_supported": true
         }
       }
+    },
+    {
+      "generate_rulesmk" : true,
+      "generate_androidbp" : false,
+      "features": [
+        "alloc"
+      ]
     }
-  ]
+  ],
+  "recovery_available": true
 }

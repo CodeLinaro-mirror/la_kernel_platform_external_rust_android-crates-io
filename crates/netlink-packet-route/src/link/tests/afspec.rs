@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-use netlink_packet_utils::{nla::DefaultNla, Emitable, Parseable};
+use netlink_packet_core::{Emitable, Parseable};
 
 use crate::{
     link::{
-        link_flag::LinkFlags, LinkAttribute, LinkHeader, LinkLayerType,
-        LinkMessage, LinkMessageBuffer, LinkXdp, Map, State, Stats, Stats64,
-        XdpAttached,
+        link_flag::LinkFlags, AfSpecMctp, AfSpecUnspec, LinkAttribute,
+        LinkHeader, LinkLayerType, LinkMessage, LinkMessageBuffer, LinkMode,
+        LinkXdp, Map, MctpPhysBinding, State, Stats, Stats64, XdpAttached,
     },
     AddressFamily,
 };
@@ -95,21 +95,21 @@ fn test_empty_af_spec() {
         attributes: vec![
             LinkAttribute::TxQueueLen(1000),
             LinkAttribute::OperState(State::Down),
-            LinkAttribute::Mode(0),
+            LinkAttribute::Mode(LinkMode::Default),
             LinkAttribute::Mtu(1500),
             LinkAttribute::MinMtu(68),
             LinkAttribute::MaxMtu(1500),
             LinkAttribute::Group(0),
             LinkAttribute::Promiscuity(0),
-            LinkAttribute::Other(DefaultNla::new(61, vec![0, 0, 0, 0])),
+            LinkAttribute::AllMulticast(0),
             LinkAttribute::NumTxQueues(4),
             LinkAttribute::GsoMaxSegs(65535),
             LinkAttribute::GsoMaxSize(65536),
-            LinkAttribute::Other(DefaultNla::new(58, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(63, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(64, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(59, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(60, vec![255, 255, 0, 0])),
+            LinkAttribute::GroMaxSize(65536),
+            LinkAttribute::GsoIpv4MaxSize(65536),
+            LinkAttribute::GroIpv4MaxSize(65536),
+            LinkAttribute::TsoMaxSize(65536),
+            LinkAttribute::TsoMaxSegs(65535),
             LinkAttribute::NumRxQueues(4),
             LinkAttribute::Carrier(0),
             LinkAttribute::CarrierChanges(6),
@@ -181,6 +181,98 @@ fn test_empty_af_spec() {
                 dma: 0,
                 port: 0,
             }),
+        ],
+    };
+
+    assert_eq!(
+        expected,
+        LinkMessage::parse(&LinkMessageBuffer::new(&raw)).unwrap()
+    );
+
+    let mut buf = vec![0; expected.buffer_len()];
+
+    expected.emit(&mut buf);
+
+    assert_eq!(buf, raw);
+}
+
+#[test]
+fn test_af_spec_mctp_net() {
+    #[rustfmt::skip]
+    let raw = vec![
+        0x00, // interface family AF_UNSPEC
+        0x00, // reserved 1
+        0x22, 0x01, // link layer type ARPHDR_MCTP
+        0x01, 0x00, 0x00, 0x00, // interface index = 1
+        0x81, 0x00, 0x01, 0x00, // flags: UP|NOARP|LOWERUP
+        0x00, 0x00, 0x00, 0x00, // reserved 2
+        // attributes
+        0x08, 0x00, 0x03, 0x00, 0x6d, 0x63, 0x30, 0x00, // name: mc0
+        0x10, 0x00, 0x1a, 0x00, // IFLA_AF_SPEC
+            0x0c, 0x00, 0x2d, 0x00, // AF_MCTP
+                0x08, 0x00, 0x01, 0x00, // IFLA_MCTP_NET
+                0x01, 0x00, 0x00, 0x00, //   = 1
+
+    ];
+    let expected = LinkMessage {
+        header: LinkHeader {
+            interface_family: AddressFamily::Unspec,
+            index: 1,
+            link_layer_type: LinkLayerType::Mctp,
+            flags: LinkFlags::Up | LinkFlags::Noarp | LinkFlags::LowerUp,
+            change_mask: LinkFlags::empty(),
+        },
+        attributes: vec![
+            LinkAttribute::IfName(String::from("mc0")),
+            LinkAttribute::AfSpecUnspec(vec![AfSpecUnspec::Mctp(vec![
+                AfSpecMctp::Net(1),
+            ])]),
+        ],
+    };
+
+    assert_eq!(
+        expected,
+        LinkMessage::parse(&LinkMessageBuffer::new(&raw)).unwrap()
+    );
+
+    let mut buf = vec![0; expected.buffer_len()];
+
+    expected.emit(&mut buf);
+
+    assert_eq!(buf, raw);
+}
+
+#[test]
+fn test_af_spec_mctp_binding() {
+    #[rustfmt::skip]
+    let raw = vec![
+        0x00, // interface family AF_UNSPEC
+        0x00, // reserved 1
+        0x22, 0x01, // link layer type ARPHDR_MCTP
+        0x01, 0x00, 0x00, 0x00, // interface index = 1
+        0x81, 0x00, 0x01, 0x00, // flags: UP|NOARP|LOWERUP
+        0x00, 0x00, 0x00, 0x00, // reserved 2
+        // attributes
+        0x08, 0x00, 0x03, 0x00, 0x6d, 0x63, 0x30, 0x00, // name: mc0
+        0x10, 0x00, 0x1a, 0x00, // IFLA_AF_SPEC
+            0x0c, 0x00, 0x2d, 0x00, // AF_MCTP
+                0x05, 0x00, 0x02, 0x00, // IFLA_MCTP_PHYS_BINDING
+                    0x01,               // = SMBus
+                0x00, 0x00, 0x00, // pad
+    ];
+    let expected = LinkMessage {
+        header: LinkHeader {
+            interface_family: AddressFamily::Unspec,
+            index: 1,
+            link_layer_type: LinkLayerType::Mctp,
+            flags: LinkFlags::Up | LinkFlags::Noarp | LinkFlags::LowerUp,
+            change_mask: LinkFlags::empty(),
+        },
+        attributes: vec![
+            LinkAttribute::IfName(String::from("mc0")),
+            LinkAttribute::AfSpecUnspec(vec![AfSpecUnspec::Mctp(vec![
+                AfSpecMctp::PhysBinding(MctpPhysBinding::Smbus),
+            ])]),
         ],
     };
 

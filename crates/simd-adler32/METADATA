@@ -1,17 +1,17 @@
 name: "simd-adler32"
 description: "A SIMD-accelerated Adler-32 hash algorithm implementation."
 third_party {
-  version: "0.3.7"
+  version: "0.3.9"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
+    year: 2026
     month: 3
-    day: 4
+    day: 31
   }
   homepage: "https://crates.io/crates/simd-adler32"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/simd-adler32/simd-adler32-0.3.7.crate"
-    version: "0.3.7"
+    type: "crates.io"
+    value: "simd-adler32"
+    version: "0.3.9"
   }
 }

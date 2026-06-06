@@ -20,7 +20,7 @@ use alloc::borrow::Cow;
 /// multiple possible orderings. Depending on your use case, two orderings are available:
 ///
 /// 1. A string ordering, suitable for stable serialization: [`LanguageIdentifier::strict_cmp`]
-/// 2. A struct ordering, suitable for use with a BTreeSet: [`LanguageIdentifier::total_cmp`]
+/// 2. A struct ordering, suitable for use with a `BTreeSet`: [`LanguageIdentifier::total_cmp`]
 ///
 /// See issue: <https://github.com/unicode-org/icu4x/issues/1215>
 ///
@@ -39,6 +39,14 @@ use alloc::borrow::Cow;
 ///
 /// This operation normalizes syntax to be well-formed. No legacy subtag replacements is performed.
 /// For validation and canonicalization, see `LocaleCanonicalizer`.
+///
+/// # Serde
+///
+/// This type implements `serde::Serialize` and `serde::Deserialize` if the
+/// `"serde"` Cargo feature is enabled on the crate.
+///
+/// The value will be serialized as a string and parsed when deserialized.
+/// For tips on efficient storage and retrieval of locales, see [`crate::zerovec`].
 ///
 /// # Examples
 ///
@@ -71,11 +79,11 @@ use alloc::borrow::Cow;
 /// assert_eq!(li.language, language!("en"));
 /// assert_eq!(li.script, Some(script!("Latn")));
 /// assert_eq!(li.region, Some(region!("US")));
-/// assert_eq!(li.variants.get(0), Some(&variant!("valencia")));
+/// assert_eq!(li.variants.first(), Some(&variant!("valencia")));
 /// ```
 ///
 /// [`Unicode BCP47 Language Identifier`]: https://unicode.org/reports/tr35/tr35.html#Unicode_language_identifier
-#[derive(Default, PartialEq, Eq, Clone, Hash)] // no Ord or PartialOrd: see docs
+#[derive(PartialEq, Eq, Clone, Hash)] // no Ord or PartialOrd: see docs
 #[allow(clippy::exhaustive_structs)] // This struct is stable (and invoked by a macro)
 pub struct LanguageIdentifier {
     /// Language subtag of the language identifier.
@@ -89,8 +97,13 @@ pub struct LanguageIdentifier {
 }
 
 impl LanguageIdentifier {
+    /// The unknown language identifier "und".
+    pub const UNKNOWN: Self = crate::langid!("und");
+
     /// A constructor which takes a utf8 slice, parses it and
     /// produces a well-formed [`LanguageIdentifier`].
+    ///
+    /// ✨ *Enabled with the `alloc` Cargo feature.*
     ///
     /// # Examples
     ///
@@ -106,13 +119,15 @@ impl LanguageIdentifier {
     }
 
     /// See [`Self::try_from_str`]
+    ///
+    /// ✨ *Enabled with the `alloc` Cargo feature.*
     #[cfg(feature = "alloc")]
     pub fn try_from_utf8(code_units: &[u8]) -> Result<Self, ParseError> {
-        crate::parser::parse_language_identifier(code_units, parser::ParserMode::LanguageIdentifier)
+        parser::parse_language_identifier(code_units, parser::ParserMode::LanguageIdentifier)
     }
 
     #[doc(hidden)] // macro use
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity)]
     // The return type should be `Result<Self, ParseError>` once the `const_precise_live_drops`
     // is stabilized ([rust-lang#73255](https://github.com/rust-lang/rust/issues/73255)).
     pub const fn try_from_utf8_with_single_variant(
@@ -126,7 +141,7 @@ impl LanguageIdentifier {
         ),
         ParseError,
     > {
-        crate::parser::parse_language_identifier_with_single_variant(
+        parser::parse_language_identifier_with_single_variant(
             code_units,
             parser::ParserMode::LanguageIdentifier,
         )
@@ -134,6 +149,8 @@ impl LanguageIdentifier {
 
     /// A constructor which takes a utf8 slice which may contain extension keys,
     /// parses it and produces a well-formed [`LanguageIdentifier`].
+    ///
+    /// ✨ *Enabled with the `alloc` Cargo feature.*
     ///
     /// # Examples
     ///
@@ -153,19 +170,9 @@ impl LanguageIdentifier {
         parser::parse_language_identifier(v, parser::ParserMode::Locale)
     }
 
-    /// Const-friendly version of [`Default::default`].
-    pub const fn default() -> Self {
-        Self {
-            language: subtags::Language::UND,
-            script: None,
-            region: None,
-            variants: subtags::Variants::new(),
-        }
-    }
-
-    /// Whether this language identifier equals [`Self::default`].
-    pub const fn is_default(&self) -> bool {
-        self.language.is_default()
+    /// Whether this [`LanguageIdentifier`] equals [`LanguageIdentifier::UNKNOWN`].
+    pub const fn is_unknown(&self) -> bool {
+        self.language.is_unknown()
             && self.script.is_none()
             && self.region.is_none()
             && self.variants.is_empty()
@@ -175,18 +182,20 @@ impl LanguageIdentifier {
     ///
     /// This operation will normalize casing and the separator.
     ///
+    /// ✨ *Enabled with the `alloc` Cargo feature.*
+    ///
     /// # Examples
     ///
     /// ```
     /// use icu::locale::LanguageIdentifier;
     ///
     /// assert_eq!(
-    ///     LanguageIdentifier::normalize("pL-latn-pl").as_deref(),
+    ///     LanguageIdentifier::normalize_utf8(b"pL-latn-pl").as_deref(),
     ///     Ok("pl-Latn-PL")
     /// );
     /// ```
     #[cfg(feature = "alloc")]
-    pub fn normalize_utf8(input: &[u8]) -> Result<Cow<str>, ParseError> {
+    pub fn normalize_utf8(input: &[u8]) -> Result<Cow<'_, str>, ParseError> {
         let lang_id = Self::try_from_utf8(input)?;
         Ok(writeable::to_string_or_borrow(&lang_id, input))
     }
@@ -195,6 +204,8 @@ impl LanguageIdentifier {
     ///
     /// This operation will normalize casing and the separator.
     ///
+    /// ✨ *Enabled with the `alloc` Cargo feature.*
+    ///
     /// # Examples
     ///
     /// ```
@@ -206,7 +217,7 @@ impl LanguageIdentifier {
     /// );
     /// ```
     #[cfg(feature = "alloc")]
-    pub fn normalize(input: &str) -> Result<Cow<str>, ParseError> {
+    pub fn normalize(input: &str) -> Result<Cow<'_, str>, ParseError> {
         Self::normalize_utf8(input.as_bytes())
     }
 
@@ -502,6 +513,7 @@ impl core::fmt::Debug for LanguageIdentifier {
     }
 }
 
+/// ✨ *Enabled with the `alloc` Cargo feature.*
 #[cfg(feature = "alloc")]
 impl FromStr for LanguageIdentifier {
     type Err = ParseError;
@@ -512,12 +524,12 @@ impl FromStr for LanguageIdentifier {
     }
 }
 
-impl_writeable_for_each_subtag_str_no_test!(LanguageIdentifier, selff, selff.script.is_none() && selff.region.is_none() && selff.variants.is_empty() => selff.language.write_to_string());
+impl_writeable_for_each_subtag_str_no_test!(LanguageIdentifier, selff, selff.script.is_none() && selff.region.is_none() && selff.variants.is_empty() => Some(selff.language.as_str()));
 
 #[test]
 fn test_writeable() {
     use writeable::assert_writeable_eq;
-    assert_writeable_eq!(LanguageIdentifier::default(), "und");
+    assert_writeable_eq!(LanguageIdentifier::UNKNOWN, "und");
     assert_writeable_eq!("und-001".parse::<LanguageIdentifier>().unwrap(), "und-001");
     assert_writeable_eq!(
         "und-Mymr".parse::<LanguageIdentifier>().unwrap(),
@@ -548,7 +560,9 @@ impl From<subtags::Language> for LanguageIdentifier {
     fn from(language: subtags::Language) -> Self {
         Self {
             language,
-            ..Default::default()
+            script: None,
+            region: None,
+            variants: subtags::Variants::new(),
         }
     }
 }
@@ -566,8 +580,10 @@ impl From<subtags::Language> for LanguageIdentifier {
 impl From<Option<subtags::Script>> for LanguageIdentifier {
     fn from(script: Option<subtags::Script>) -> Self {
         Self {
+            language: subtags::Language::UNKNOWN,
             script,
-            ..Default::default()
+            region: None,
+            variants: subtags::Variants::new(),
         }
     }
 }
@@ -585,8 +601,10 @@ impl From<Option<subtags::Script>> for LanguageIdentifier {
 impl From<Option<subtags::Region>> for LanguageIdentifier {
     fn from(region: Option<subtags::Region>) -> Self {
         Self {
+            language: subtags::Language::UNKNOWN,
+            script: None,
             region,
-            ..Default::default()
+            variants: subtags::Variants::new(),
         }
     }
 }
@@ -628,7 +646,7 @@ impl
             language: lsr.0,
             script: lsr.1,
             region: lsr.2,
-            ..Default::default()
+            variants: subtags::Variants::new(),
         }
     }
 }

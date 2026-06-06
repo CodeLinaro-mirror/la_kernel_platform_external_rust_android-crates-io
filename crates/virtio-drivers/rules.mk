@@ -9,7 +9,7 @@ MODULE_CRATE_NAME := virtio_drivers
 MODULE_RUST_CRATE_TYPES := rlib
 MODULE_SRCS := $(LOCAL_DIR)/src/lib.rs
 MODULE_ADD_IMPLICIT_DEPS := false
-MODULE_RUST_EDITION := 2021
+MODULE_RUST_EDITION := 2024
 MODULE_RUSTFLAGS += \
 	--cfg 'feature="alloc"'
 
@@ -18,6 +18,7 @@ MODULE_LIBRARY_DEPS := \
 	$(call FIND_CRATE,bitflags) \
 	$(call FIND_CRATE,enumn) \
 	$(call FIND_CRATE,log) \
+	$(call FIND_CRATE,safe-mmio) \
 	$(call FIND_CRATE,thiserror) \
 	$(call FIND_CRATE,zerocopy) \
 	trusty/user/base/lib/libcompiler_builtins-rust \

@@ -1,10 +1,11 @@
+use crate::private::Slice;
 use core::fmt::{self, Debug};
+#[cfg(any(target_os = "uefi", target_os = "windows"))]
 use core::hint;
 use core::mem;
+use core::num::NonZeroUsize;
 use core::ops::Deref;
 use core::slice;
-
-use crate::__private::Slice;
 
 /// Collection of static elements that are gathered into a contiguous section of
 /// the binary by the linker.
@@ -131,10 +132,11 @@ use crate::__private::Slice;
 /// ```
 pub struct DistributedSlice<T: ?Sized + Slice> {
     name: &'static str,
+    stride: NonZeroUsize,
     section_start: StaticPtr<T::Element>,
     section_stop: StaticPtr<T::Element>,
-    dupcheck_start: StaticPtr<usize>,
-    dupcheck_stop: StaticPtr<usize>,
+    dupcheck_start: StaticPtr<isize>,
+    dupcheck_stop: StaticPtr<isize>,
 }
 
 struct StaticPtr<T> {
@@ -155,60 +157,27 @@ impl<T> Clone for StaticPtr<T> {
 
 impl<T> DistributedSlice<[T]> {
     #[doc(hidden)]
-    #[cfg(any(
-        target_os = "none",
-        target_os = "linux",
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "tvos",
-        target_os = "android",
-        target_os = "fuchsia",
-        target_os = "illumos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "psp",
-    ))]
+    #[track_caller]
     pub const unsafe fn private_new(
         name: &'static str,
         section_start: *const T,
         section_stop: *const T,
-        dupcheck_start: *const usize,
-        dupcheck_stop: *const usize,
+        dupcheck_start: *const isize,
+        dupcheck_stop: *const isize,
     ) -> Self {
+        let Some(stride) = NonZeroUsize::new(mem::size_of::<T>()) else {
+            panic!("#[distributed_slice] requires that the slice element type has nonzero size");
+        };
+
         DistributedSlice {
             name,
+            stride,
             section_start: StaticPtr { ptr: section_start },
             section_stop: StaticPtr { ptr: section_stop },
             dupcheck_start: StaticPtr {
                 ptr: dupcheck_start,
             },
             dupcheck_stop: StaticPtr { ptr: dupcheck_stop },
-        }
-    }
-
-    #[doc(hidden)]
-    #[cfg(any(target_os = "uefi", target_os = "windows"))]
-    pub const unsafe fn private_new(
-        name: &'static str,
-        section_start: *const [T; 0],
-        section_stop: *const [T; 0],
-        dupcheck_start: *const (),
-        dupcheck_stop: *const (),
-    ) -> Self {
-        DistributedSlice {
-            name,
-            section_start: StaticPtr {
-                ptr: section_start as *const T,
-            },
-            section_stop: StaticPtr {
-                ptr: section_stop as *const T,
-            },
-            dupcheck_start: StaticPtr {
-                ptr: dupcheck_start as *const usize,
-            },
-            dupcheck_stop: StaticPtr {
-                ptr: dupcheck_stop as *const usize,
-            },
         }
     }
 
@@ -254,20 +223,18 @@ impl<T> DistributedSlice<[T]> {
     /// }
     /// ```
     pub fn static_slice(self) -> &'static [T] {
-        if self.dupcheck_start.ptr.wrapping_add(1) < self.dupcheck_stop.ptr {
+        // On Windows/UEFI, boundary elements are non-ZST (MaybeUninit<T> and
+        // isize) so dupcheck and slice boundary arithmetic must account for
+        // their size.
+        let skip = usize::from(cfg!(any(target_os = "uefi", target_os = "windows")));
+        if self.dupcheck_start.ptr.wrapping_add(skip + 1) < self.dupcheck_stop.ptr {
             panic!("duplicate #[distributed_slice] with name \"{}\"", self.name);
         }
 
-        let stride = mem::size_of::<T>();
-        let start = self.section_start.ptr;
+        let start = unsafe { self.section_start.ptr.add(skip) };
         let stop = self.section_stop.ptr;
         let byte_offset = stop as usize - start as usize;
-        let len = match byte_offset.checked_div(stride) {
-            Some(len) => len,
-            // The #[distributed_slice] call checks `size_of::<T>() > 0` before
-            // using the unsafe `private_new`.
-            None => unsafe { hint::unreachable_unchecked() },
-        };
+        let len = byte_offset / self.stride;
 
         // On Windows, the implementation involves growing a &[T; 0] to
         // encompass elements that we have asked the linker to place immediately

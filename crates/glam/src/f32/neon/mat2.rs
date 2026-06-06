@@ -1,11 +1,17 @@
 // Generated from mat.rs.tera template. Edit the template, not the generated file.
 
-use crate::{f32::math, swizzles::*, DMat2, Mat3, Mat3A, Vec2};
+#[cfg(feature = "f64")]
+use crate::DMat2;
+
+use crate::{f32::math, swizzles::*, Mat3, Mat3A, Vec2};
 use core::fmt;
 use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 use core::arch::aarch64::*;
+
+#[cfg(feature = "zerocopy")]
+use zerocopy_derive::*;
 
 #[repr(C)]
 union UnionCast {
@@ -26,9 +32,10 @@ pub const fn mat2(x_axis: Vec2, y_axis: Vec2) -> Mat2 {
 ///
 /// This type is 16 byte aligned.
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
 #[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::Pod, bytemuck::Zeroable)
+    feature = "zerocopy",
+    derive(FromBytes, Immutable, IntoBytes, KnownLayout)
 )]
 #[repr(transparent)]
 pub struct Mat2(pub(crate) float32x4_t);
@@ -203,7 +210,7 @@ impl Mat2 {
     ///
     /// Panics if `slice` is less than 4 elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [f32]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [f32]) {
         slice[0] = self.x_axis.x;
         slice[1] = self.x_axis.y;
         slice[2] = self.y_axis.x;
@@ -282,6 +289,13 @@ impl Mat2 {
         })
     }
 
+    /// Returns the diagonal of `self`.
+    #[inline]
+    #[must_use]
+    pub fn diagonal(&self) -> Vec2 {
+        Vec2::new(self.x_axis.x, self.y_axis.y)
+    }
+
     /// Returns the determinant of `self`.
     #[inline]
     #[must_use]
@@ -296,6 +310,46 @@ impl Mat2 {
         }
     }
 
+    /// If `CHECKED` is true then if the determinant is zero this function will return a tuple
+    /// containing a zero matrix and false. If the determinant is non zero a tuple containing the
+    /// inverted matrix and true is returned.
+    ///
+    /// If `CHECKED` is false then the determinant is not checked and if it is zero the resulting
+    /// inverted matrix will be invalid. Will panic if the determinant of `self` is zero when
+    /// `glam_assert` is enabled.
+    ///
+    /// A tuple containing the inverted matrix and a bool is used instead of an option here as
+    /// regular Rust enums put the discriminant first which can result in a lot of padding if the
+    /// matrix is aligned.
+    #[inline(always)]
+    #[must_use]
+    fn inverse_checked<const CHECKED: bool>(&self) -> (Self, bool) {
+        unsafe {
+            use crate::Vec4;
+            const SIGN: float32x4_t = crate::neon::f32x4_from_array([1.0, -1.0, -1.0, 1.0]);
+            let abcd = self.0;
+            let badc = vrev64q_f32(abcd);
+            let dcba = vextq_f32(badc, badc, 2);
+            let prod = vmulq_f32(abcd, dcba);
+            let sub = vsubq_f32(prod, vdupq_laneq_f32(prod, 1));
+            let det = vdupq_laneq_f32(sub, 0);
+            if CHECKED {
+                if Vec4(det) == Vec4::ZERO {
+                    return (Self::ZERO, false);
+                }
+            } else {
+                glam_assert!(Vec4(det).cmpne(Vec4::ZERO).all());
+            }
+            let tmp = vdivq_f32(SIGN, det);
+            let dbca = vsetq_lane_f32(
+                vgetq_lane_f32(abcd, 0),
+                vsetq_lane_f32(vgetq_lane_f32(abcd, 3), abcd, 0),
+                3,
+            );
+            (Self(vmulq_f32(dbca, tmp)), true)
+        }
+    }
+
     /// Returns the inverse of `self`.
     ///
     /// If the matrix is not invertible the returned matrix will be invalid.
@@ -306,24 +360,26 @@ impl Mat2 {
     #[inline]
     #[must_use]
     pub fn inverse(&self) -> Self {
-        unsafe {
-            const SIGN: float32x4_t = crate::neon::f32x4_from_array([1.0, -1.0, -1.0, 1.0]);
-            let abcd = self.0;
-            let badc = vrev64q_f32(abcd);
-            let dcba = vextq_f32(badc, badc, 2);
-            let prod = vmulq_f32(abcd, dcba);
-            let sub = vsubq_f32(prod, vdupq_laneq_f32(prod, 1));
-            let det = vdupq_laneq_f32(sub, 0);
-            let tmp = vdivq_f32(SIGN, det);
-            glam_assert!(Mat2(tmp).is_finite());
-            //let dbca = simd_swizzle!(abcd, [3, 1, 2, 0]);
-            let dbca = vsetq_lane_f32(
-                vgetq_lane_f32(abcd, 0),
-                vsetq_lane_f32(vgetq_lane_f32(abcd, 3), abcd, 0),
-                3,
-            );
-            Self(vmulq_f32(dbca, tmp))
+        self.inverse_checked::<false>().0
+    }
+
+    /// Returns the inverse of `self` or `None` if the matrix is not invertible.
+    #[inline]
+    #[must_use]
+    pub fn try_inverse(&self) -> Option<Self> {
+        let (m, is_valid) = self.inverse_checked::<true>();
+        if is_valid {
+            Some(m)
+        } else {
+            None
         }
+    }
+
+    /// Returns the inverse of `self` or `Mat2::ZERO` if the matrix is not invertible.
+    #[inline]
+    #[must_use]
+    pub fn inverse_or_zero(&self) -> Self {
+        self.inverse_checked::<true>().0
     }
 
     /// Transforms a 2D vector.
@@ -339,6 +395,13 @@ impl Mat2 {
             let result = vaddq_f32(axbxcydy, cydyaxbx);
             *(&result as *const float32x4_t as *const Vec2)
         }
+    }
+
+    /// Transforms a 2D vector by the transpose of `self`.
+    #[inline]
+    #[must_use]
+    pub fn mul_transpose_vec2(&self, rhs: Vec2) -> Vec2 {
+        Vec2::new(self.x_axis.dot(rhs), self.y_axis.dot(rhs))
     }
 
     /// Multiplies two 2x2 matrices.
@@ -369,11 +432,27 @@ impl Mat2 {
         Self(unsafe { vmulq_f32(self.0, vld1q_dup_f32(&rhs)) })
     }
 
+    /// Multiply `self` by a scaling vector `scale`.
+    /// This is faster than creating a whole diagonal scaling matrix and then multiplying that.
+    /// This operation is commutative.
+    #[inline]
+    #[must_use]
+    pub fn mul_diagonal_scale(&self, scale: Vec2) -> Self {
+        Self::from_cols(self.x_axis * scale.x, self.y_axis * scale.y)
+    }
+
     /// Divides a 2x2 matrix by a scalar.
     #[inline]
     #[must_use]
     pub fn div_scalar(&self, rhs: f32) -> Self {
         Self(unsafe { vdivq_f32(self.0, vld1q_dup_f32(&rhs)) })
+    }
+
+    /// Returns a matrix containing the reciprocal `1.0/n` of each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn recip(&self) -> Self {
+        Self::from_cols(self.x_axis.recip(), self.y_axis.recip())
     }
 
     /// Returns true if the absolute difference of all elements between `self` and `rhs`
@@ -399,7 +478,9 @@ impl Mat2 {
         Self::from_cols(self.x_axis.abs(), self.y_axis.abs())
     }
 
+    #[cfg(feature = "f64")]
     #[inline]
+    #[must_use]
     pub fn as_dmat2(&self) -> DMat2 {
         DMat2::from_cols(self.x_axis.as_dvec2(), self.y_axis.as_dvec2())
     }
@@ -695,7 +776,7 @@ impl Div<Mat2> for f32 {
     type Output = Mat2;
     #[inline]
     fn div(self, rhs: Mat2) -> Self::Output {
-        rhs.div_scalar(self)
+        Mat2(unsafe { vdivq_f32(vld1q_dup_f32(&self), rhs.0) })
     }
 }
 
@@ -812,7 +893,6 @@ impl PartialEq for Mat2 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsRef<[f32; 4]> for Mat2 {
     #[inline]
     fn as_ref(&self) -> &[f32; 4] {
@@ -820,7 +900,6 @@ impl AsRef<[f32; 4]> for Mat2 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsMut<[f32; 4]> for Mat2 {
     #[inline]
     fn as_mut(&mut self) -> &mut [f32; 4] {

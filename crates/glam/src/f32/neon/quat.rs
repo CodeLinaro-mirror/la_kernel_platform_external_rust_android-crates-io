@@ -4,8 +4,11 @@ use crate::{
     euler::{EulerRot, FromEuler, ToEuler},
     f32::math,
     neon::*,
-    DQuat, Mat3, Mat3A, Mat4, Vec2, Vec3, Vec3A, Vec4,
+    Mat3, Mat3A, Mat4, Vec2, Vec3, Vec3A, Vec4,
 };
+
+#[cfg(feature = "f64")]
+use crate::DQuat;
 
 use core::arch::aarch64::*;
 
@@ -14,6 +17,9 @@ use core::iter::{Product, Sum};
 use core::ops::{
     Add, AddAssign, Deref, DerefMut, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign,
 };
+
+#[cfg(feature = "zerocopy")]
+use zerocopy_derive::*;
 
 #[repr(C)]
 union UnionCast {
@@ -41,9 +47,10 @@ pub const fn quat(x: f32, y: f32, z: f32, w: f32) -> Quat {
 ///
 /// This type is 16 byte aligned.
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
 #[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::Pod, bytemuck::Zeroable)
+    feature = "zerocopy",
+    derive(FromBytes, Immutable, IntoBytes, KnownLayout)
 )]
 #[repr(transparent)]
 pub struct Quat(pub(crate) float32x4_t);
@@ -198,7 +205,7 @@ impl Quat {
     /// Will panic if any axis is not normalized when `glam_assert` is enabled.
     #[inline]
     #[must_use]
-    pub(crate) fn from_rotation_axes(x_axis: Vec3, y_axis: Vec3, z_axis: Vec3) -> Self {
+    pub fn from_rotation_axes(x_axis: Vec3, y_axis: Vec3, z_axis: Vec3) -> Self {
         glam_assert!(x_axis.is_normalized() && y_axis.is_normalized() && z_axis.is_normalized());
         // Based on https://github.com/microsoft/DirectXMath `XMQuaternionRotationMatrix`
         let (m00, m01, m02) = x_axis.into();
@@ -497,7 +504,7 @@ impl Quat {
     /// `[x, y, z, w]`
     #[inline]
     #[must_use]
-    pub fn to_array(&self) -> [f32; 4] {
+    pub fn to_array(self) -> [f32; 4] {
         [self.x, self.y, self.z, self.w]
     }
 
@@ -610,7 +617,6 @@ impl Quat {
     #[must_use]
     pub fn is_near_identity(self) -> bool {
         // Based on https://github.com/nfrechette/rtm `rtm::quat_near_identity`
-        let threshold_angle = 0.002_847_144_6;
         // Because of floating point precision, we cannot represent very small rotations.
         // The closest f32 to 1.0 that is not 1.0 itself yields:
         // 0.99999994.acos() * 2.0  = 0.000690533954 rad
@@ -624,8 +630,12 @@ impl Quat {
         // If the quat.w is close to -1.0, the angle will be near 2*PI which is close to
         // a negative 0 rotation. By forcing quat.w to be positive, we'll end up with
         // the shortest path.
+        //
+        // For f64 we're using a threshhold of
+        // (1.0 - 1e-14).acos() * 2.0
+        const THRESHOLD_ANGLE: f32 = 0.002_847_144_6;
         let positive_w_angle = math::acos_approx(math::abs(self.w)) * 2.0;
-        positive_w_angle < threshold_angle
+        positive_w_angle < THRESHOLD_ANGLE
     }
 
     /// Returns the angle (in radians) for the minimal rotation
@@ -656,7 +666,7 @@ impl Quat {
     /// Will panic if `self` or `rhs` are not normalized when `glam_assert` is enabled.
     #[inline]
     #[must_use]
-    pub fn rotate_towards(&self, rhs: Self, max_angle: f32) -> Self {
+    pub fn rotate_towards(self, rhs: Self, max_angle: f32) -> Self {
         glam_assert!(self.is_normalized() && rhs.is_normalized());
         let angle = self.angle_between(rhs);
         if angle <= 1e-4 {
@@ -836,8 +846,22 @@ impl Quat {
     /// enabled.
     #[inline]
     #[must_use]
-    pub fn from_affine3(a: &crate::Affine3A) -> Self {
-        #[allow(clippy::useless_conversion)]
+    pub fn from_affine3(a: &crate::Affine3) -> Self {
+        Self::from_rotation_axes(a.matrix3.x_axis, a.matrix3.y_axis, a.matrix3.z_axis)
+    }
+
+    /// Creates a quaternion from a 3x3 rotation matrix inside a 3D affine transform.
+    ///
+    /// Note if the input affine matrix contain scales, shears, or other non-rotation
+    /// transformations then the resulting quaternion will be ill-defined.
+    ///
+    /// # Panics
+    ///
+    /// Will panic if any input affine matrix column is not normalized when `glam_assert` is
+    /// enabled.
+    #[inline]
+    #[must_use]
+    pub fn from_affine3a(a: &crate::Affine3A) -> Self {
         Self::from_rotation_axes(
             a.matrix3.x_axis.into(),
             a.matrix3.y_axis.into(),
@@ -863,6 +887,7 @@ impl Quat {
         }
     }
 
+    #[cfg(feature = "f64")]
     #[inline]
     #[must_use]
     pub fn as_dquat(self) -> DQuat {
@@ -1247,7 +1272,6 @@ impl PartialEq for Quat {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsRef<[f32; 4]> for Quat {
     #[inline]
     fn as_ref(&self) -> &[f32; 4] {

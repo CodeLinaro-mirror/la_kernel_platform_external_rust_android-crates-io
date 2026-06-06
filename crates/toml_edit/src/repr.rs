@@ -2,8 +2,9 @@ use std::borrow::Cow;
 
 use crate::RawString;
 
-/// A value together with its `to_string` representation,
-/// including surrounding it whitespaces and comments.
+/// A scalar TOML [`Value`][crate::Value]'s logical value and its representation in a `&str`
+///
+/// This includes the surrounding whitespace and comments.
 #[derive(Eq, PartialEq, Clone, Hash)]
 pub struct Formatted<T> {
     value: T,
@@ -62,7 +63,7 @@ where
 
     /// The location within the original document
     ///
-    /// This generally requires an [`ImDocument`][crate::ImDocument].
+    /// This generally requires a [`Document`][crate::Document].
     pub fn span(&self) -> Option<std::ops::Range<usize>> {
         self.repr.as_ref().and_then(|r| r.span())
     }
@@ -134,7 +135,7 @@ mod inner {
     impl ValueRepr for toml_datetime::Datetime {}
 }
 
-/// TOML-encoded value
+/// A TOML [`Value`][crate::Value] encoded as a `&str`
 #[derive(Eq, PartialEq, Clone, Hash)]
 pub struct Repr {
     raw_value: RawString,
@@ -142,7 +143,7 @@ pub struct Repr {
 
 impl Repr {
     pub(crate) fn new_unchecked(raw: impl Into<RawString>) -> Self {
-        Repr {
+        Self {
             raw_value: raw.into(),
         }
     }
@@ -154,7 +155,7 @@ impl Repr {
 
     /// The location within the original document
     ///
-    /// This generally requires an [`ImDocument`][crate::ImDocument].
+    /// This generally requires a [`Document`][crate::Document].
     pub fn span(&self) -> Option<std::ops::Range<usize>> {
         self.raw_value.span()
     }
@@ -186,6 +187,11 @@ pub struct Decor {
 }
 
 impl Decor {
+    pub(crate) const EMPTY: Self = Self {
+        prefix: None,
+        suffix: None,
+    };
+
     /// Creates a new decor from the given prefix and suffix.
     pub fn new(prefix: impl Into<RawString>, suffix: impl Into<RawString>) -> Self {
         Self {
@@ -215,7 +221,7 @@ impl Decor {
         if let Some(prefix) = self.prefix() {
             prefix.encode_with_default(buf, input, default)
         } else {
-            write!(buf, "{}", default)
+            write!(buf, "{default}")
         }
     }
 
@@ -239,7 +245,7 @@ impl Decor {
         if let Some(suffix) = self.suffix() {
             suffix.encode_with_default(buf, input, default)
         } else {
-            write!(buf, "{}", default)
+            write!(buf, "{default}")
         }
     }
 

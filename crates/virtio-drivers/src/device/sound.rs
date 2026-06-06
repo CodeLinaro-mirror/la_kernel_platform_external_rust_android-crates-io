@@ -5,10 +5,10 @@ mod fake;
 
 use super::common::Feature;
 use crate::{
-    config::{read_config, ReadOnly},
-    queue::{owning::OwningQueue, VirtQueue},
-    transport::Transport,
-    Error, Hal, Result, PAGE_SIZE,
+    Error, Hal, PAGE_SIZE, Result,
+    config::{ReadOnly, read_config},
+    queue::{OwningQueue, VirtQueue},
+    transport::{InterruptStatus, Transport},
 };
 use alloc::{boxed::Box, collections::BTreeMap, vec, vec::Vec};
 use bitflags::bitflags;
@@ -158,7 +158,7 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
     }
 
     /// Acknowledge interrupt.
-    pub fn ack_interrupt(&mut self) -> bool {
+    pub fn ack_interrupt(&mut self) -> InterruptStatus {
         self.transport.ack_interrupt()
     }
 
@@ -173,7 +173,7 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
             .0)
     }
 
-    /// Set up the driver, initate pcm_infos and jacks_infos
+    /// Set up the driver, initiate pcm_infos and jacks_infos
     fn set_up(&mut self) -> Result<()> {
         // init jack info
         if let Ok(jack_infos) = self.jack_info(0, self.jacks) {
@@ -254,7 +254,9 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
         stream_count: u32,
     ) -> Result<Vec<VirtIOSndPcmInfo>> {
         if stream_start_id + stream_count > self.streams {
-            error!("stream_start_id + stream_count > streams! There are not enough streams to be queried!");
+            error!(
+                "stream_start_id + stream_count > streams! There are not enough streams to be queried!"
+            );
             return Err(Error::IoError);
         }
         let request_hdr = VirtIOSndHdr::from(ItemInformationRequestType::RPcmInfo);
@@ -362,6 +364,7 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
     }
 
     /// Set selected stream parameters for the specified stream ID.
+    #[allow(clippy::too_many_arguments)]
     pub fn pcm_set_params(
         &mut self,
         stream_id: u32,
@@ -376,7 +379,10 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
             self.set_up()?;
             self.set_up = true;
         }
-        if period_bytes == 0 || period_bytes > buffer_bytes || buffer_bytes % period_bytes != 0 {
+        if period_bytes == 0
+            || period_bytes > buffer_bytes
+            || !buffer_bytes.is_multiple_of(period_bytes)
+        {
             return Err(Error::InvalidParam);
         }
         let request_hdr = VirtIOSndHdr::from(CommandCode::RPcmSetParams);
@@ -512,7 +518,7 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
         let mut tokens = [0; QUEUE_SIZE as usize];
         // The next element of `statuses` and `tokens` to use for adding to the queue.
         let mut head = 0;
-        // The next element of `status` and `tokens` to use for popping the queue.
+        // The next element of `statuses` and `tokens` to use for popping the queue.
         let mut tail = 0;
 
         loop {
@@ -520,6 +526,8 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
             // input buffers and 1 output buffer.
             if self.tx_queue.available_desc() >= 3 {
                 if let Some(buffer) = remaining_buffers.next() {
+                    // SAFETY: The buffers being added to the queue are non-empty and are not
+                    // accessed before the corresponding call to `pop_used`.
                     tokens[head] = unsafe {
                         self.tx_queue.add(
                             &[&stream_id_bytes, buffer],
@@ -539,6 +547,9 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
                 }
             }
             if self.tx_queue.can_pop() {
+                // SAFETY: The same buffers passed to `add` are passed to `pop_used` by using
+                // `tail` to get the corresponding items from `tokens`, `buffers`, and
+                // `statuses`.
                 unsafe {
                     self.tx_queue.pop_used(
                         tokens[tail],
@@ -583,7 +594,12 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
         buf[..U32_SIZE].copy_from_slice(&stream_id.to_le_bytes());
         buf[U32_SIZE..U32_SIZE + period_size].copy_from_slice(frames);
         let mut rsp = VirtIOSndPcmStatus::new_box_zeroed().unwrap();
+
+        // SAFETY: `buf` and `rsp` are owned allocations (a `Vec` and a `Box`, respectively)
+        // that are stored in `self` until the corresponding call to `pcm_xfer_ok`. The stored
+        // buffers are not used before the call to `pcm_xfer_ok`.
         let token = unsafe { self.tx_queue.add(&[&buf], &mut [rsp.as_mut_bytes()])? };
+
         if self.tx_queue.should_notify() {
             self.transport.notify(TX_QUEUE_IDX);
         }
@@ -596,6 +612,9 @@ impl<H: Hal, T: Transport> VirtIOSound<H, T> {
     pub fn pcm_xfer_ok(&mut self, token: u16) -> Result {
         assert!(self.token_buf.contains_key(&token));
         assert!(self.token_rsp.contains_key(&token));
+
+        // SAFETY: The buffers passed into `pop_used` are the same buffers from a previous call
+        // to `add` that returned `token`.
         unsafe {
             self.tx_queue.pop_used(
                 token,
@@ -732,7 +751,9 @@ const EVENT_QUEUE_IDX: u16 = 1;
 const TX_QUEUE_IDX: u16 = 2;
 const RX_QUEUE_IDX: u16 = 3;
 
-const SUPPORTED_FEATURES: Feature = Feature::RING_INDIRECT_DESC.union(Feature::RING_EVENT_IDX);
+const SUPPORTED_FEATURES: Feature = Feature::RING_INDIRECT_DESC
+    .union(Feature::RING_EVENT_IDX)
+    .union(Feature::VERSION_1);
 
 bitflags! {
     #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -1223,7 +1244,7 @@ struct VirtIOSndJackHdr {
     jack_id: u32,
 }
 
-/// Jack infomation.
+/// Jack information.
 #[repr(C)]
 #[derive(Clone, Eq, FromBytes, Immutable, IntoBytes, KnownLayout, PartialEq)]
 pub struct VirtIOSndJackInfo {
@@ -1537,7 +1558,7 @@ impl Display for VirtIOSndChmapInfo {
         };
         write!(
             f,
-            "direction: {}, channels: {}, postions: [",
+            "direction: {}, channels: {}, positions: [",
             direction, self.channels
         )?;
         for i in 0..usize::from(self.channels) {
@@ -1562,8 +1583,8 @@ mod tests {
         config::ReadOnly,
         hal::fake::FakeHal,
         transport::{
-            fake::{FakeTransport, QueueStatus, State},
             DeviceType,
+            fake::{FakeTransport, QueueStatus, State},
         },
     };
     use alloc::{sync::Arc, vec};

@@ -1,17 +1,17 @@
 name: "diplomat"
 description: "The diplomat FFI generation macro"
 third_party {
-  version: "0.10.0"
+  version: "0.15.0"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
-    month: 2
-    day: 26
+    year: 2026
+    month: 4
+    day: 2
   }
   homepage: "https://crates.io/crates/diplomat"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/diplomat/diplomat-0.10.0.crate"
-    version: "0.10.0"
+    type: "crates.io"
+    value: "diplomat"
+    version: "0.15.0"
   }
 }

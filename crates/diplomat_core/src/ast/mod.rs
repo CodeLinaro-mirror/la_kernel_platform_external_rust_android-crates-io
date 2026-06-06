@@ -30,6 +30,9 @@ pub use types::{
     StringEncoding, TypeName,
 };
 
+mod functions;
+pub use functions::Function;
+
 pub(crate) mod lifetimes;
 pub use lifetimes::{Lifetime, LifetimeEnv, LifetimeTransitivity, NamedLifetime};
 
@@ -40,4 +43,7 @@ mod idents;
 pub use idents::Ident;
 
 mod docs;
-pub use docs::{DocType, Docs, DocsUrlGenerator, RustLink, RustLinkDisplay};
+pub use docs::{DocType, Docs, RustLink, RustLinkDisplay};
+
+mod macros;
+pub use macros::{MacroDef, MacroUse, Macros};

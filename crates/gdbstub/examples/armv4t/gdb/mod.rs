@@ -165,6 +165,11 @@ impl Target for Emu {
     }
 
     #[inline(always)]
+    fn support_libraries(&mut self) -> Option<target::ext::libraries::LibrariesOps<'_, Self>> {
+        Some(self)
+    }
+
+    #[inline(always)]
     fn support_tracepoints(
         &mut self,
     ) -> Option<target::ext::tracepoints::TracepointsOps<'_, Self>> {
@@ -471,7 +476,7 @@ mod custom_arch {
 
         fn gdb_deserialize(&mut self, bytes: &[u8]) -> Result<(), ()> {
             // ensure bytes.chunks_exact(4) won't panic
-            if bytes.len() % 4 != 0 {
+            if !bytes.len().is_multiple_of(4) {
                 return Err(());
             }
 

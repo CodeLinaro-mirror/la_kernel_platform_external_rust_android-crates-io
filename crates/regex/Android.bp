@@ -18,7 +18,7 @@ rust_library {
     host_supported: true,
     crate_name: "regex",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.11.1",
+    cargo_pkg_version: "1.12.3",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -46,16 +46,17 @@ rust_library {
         "libregex_automata",
         "libregex_syntax",
     ],
-    apex_available: [
-        "//apex_available:anyapex",
-        "//apex_available:platform",
-    ],
-    product_available: true,
-    vendor_available: true,
-    min_sdk_version: "29",
     target: {
         windows: {
             enabled: true,
         },
     },
+    apex_available: [
+        "//apex_available:anyapex",
+        "//apex_available:platform",
+    ],
+    product_available: true,
+    recovery_available: true,
+    vendor_available: true,
+    min_sdk_version: "29",
 }

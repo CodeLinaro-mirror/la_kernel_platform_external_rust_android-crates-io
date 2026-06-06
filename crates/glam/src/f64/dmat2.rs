@@ -5,6 +5,9 @@ use core::fmt;
 use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
+#[cfg(feature = "zerocopy")]
+use zerocopy_derive::*;
+
 /// Creates a 2x2 matrix from two column vectors.
 #[inline(always)]
 #[must_use]
@@ -14,9 +17,10 @@ pub const fn dmat2(x_axis: DVec2, y_axis: DVec2) -> DMat2 {
 
 /// A 2x2 column major matrix.
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
 #[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::Pod, bytemuck::Zeroable)
+    feature = "zerocopy",
+    derive(FromBytes, Immutable, IntoBytes, KnownLayout)
 )]
 #[cfg_attr(feature = "cuda", repr(align(16)))]
 #[repr(C)]
@@ -158,7 +162,7 @@ impl DMat2 {
     ///
     /// Panics if `slice` is less than 4 elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [f64]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [f64]) {
         slice[0] = self.x_axis.x;
         slice[1] = self.x_axis.y;
         slice[2] = self.y_axis.x;
@@ -234,11 +238,52 @@ impl DMat2 {
         }
     }
 
+    /// Returns the diagonal of `self`.
+    #[inline]
+    #[must_use]
+    pub fn diagonal(&self) -> DVec2 {
+        DVec2::new(self.x_axis.x, self.y_axis.y)
+    }
+
     /// Returns the determinant of `self`.
     #[inline]
     #[must_use]
     pub fn determinant(&self) -> f64 {
         self.x_axis.x * self.y_axis.y - self.x_axis.y * self.y_axis.x
+    }
+
+    /// If `CHECKED` is true then if the determinant is zero this function will return a tuple
+    /// containing a zero matrix and false. If the determinant is non zero a tuple containing the
+    /// inverted matrix and true is returned.
+    ///
+    /// If `CHECKED` is false then the determinant is not checked and if it is zero the resulting
+    /// inverted matrix will be invalid. Will panic if the determinant of `self` is zero when
+    /// `glam_assert` is enabled.
+    ///
+    /// A tuple containing the inverted matrix and a bool is used instead of an option here as
+    /// regular Rust enums put the discriminant first which can result in a lot of padding if the
+    /// matrix is aligned.
+    #[inline(always)]
+    #[must_use]
+    fn inverse_checked<const CHECKED: bool>(&self) -> (Self, bool) {
+        let det = self.determinant();
+        if CHECKED {
+            if det == 0.0 {
+                return (Self::ZERO, false);
+            }
+        } else {
+            glam_assert!(det != 0.0);
+        }
+        let inv_det = det.recip();
+        (
+            Self::new(
+                self.y_axis.y * inv_det,
+                self.x_axis.y * -inv_det,
+                self.y_axis.x * -inv_det,
+                self.x_axis.x * inv_det,
+            ),
+            true,
+        )
     }
 
     /// Returns the inverse of `self`.
@@ -251,17 +296,26 @@ impl DMat2 {
     #[inline]
     #[must_use]
     pub fn inverse(&self) -> Self {
-        let inv_det = {
-            let det = self.determinant();
-            glam_assert!(det != 0.0);
-            det.recip()
-        };
-        Self::new(
-            self.y_axis.y * inv_det,
-            self.x_axis.y * -inv_det,
-            self.y_axis.x * -inv_det,
-            self.x_axis.x * inv_det,
-        )
+        self.inverse_checked::<false>().0
+    }
+
+    /// Returns the inverse of `self` or `None` if the matrix is not invertible.
+    #[inline]
+    #[must_use]
+    pub fn try_inverse(&self) -> Option<Self> {
+        let (m, is_valid) = self.inverse_checked::<true>();
+        if is_valid {
+            Some(m)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the inverse of `self` or `DMat2::ZERO` if the matrix is not invertible.
+    #[inline]
+    #[must_use]
+    pub fn inverse_or_zero(&self) -> Self {
+        self.inverse_checked::<true>().0
     }
 
     /// Transforms a 2D vector.
@@ -273,6 +327,13 @@ impl DMat2 {
             (self.x_axis.x * rhs.x) + (self.y_axis.x * rhs.y),
             (self.x_axis.y * rhs.x) + (self.y_axis.y * rhs.y),
         )
+    }
+
+    /// Transforms a 2D vector by the transpose of `self`.
+    #[inline]
+    #[must_use]
+    pub fn mul_transpose_vec2(&self, rhs: DVec2) -> DVec2 {
+        DVec2::new(self.x_axis.dot(rhs), self.y_axis.dot(rhs))
     }
 
     /// Multiplies two 2x2 matrices.
@@ -303,12 +364,28 @@ impl DMat2 {
         Self::from_cols(self.x_axis.mul(rhs), self.y_axis.mul(rhs))
     }
 
+    /// Multiply `self` by a scaling vector `scale`.
+    /// This is faster than creating a whole diagonal scaling matrix and then multiplying that.
+    /// This operation is commutative.
+    #[inline]
+    #[must_use]
+    pub fn mul_diagonal_scale(&self, scale: DVec2) -> Self {
+        Self::from_cols(self.x_axis * scale.x, self.y_axis * scale.y)
+    }
+
     /// Divides a 2x2 matrix by a scalar.
     #[inline]
     #[must_use]
     pub fn div_scalar(&self, rhs: f64) -> Self {
         let rhs = DVec2::splat(rhs);
         Self::from_cols(self.x_axis.div(rhs), self.y_axis.div(rhs))
+    }
+
+    /// Returns a matrix containing the reciprocal `1.0/n` of each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn recip(&self) -> Self {
+        Self::from_cols(self.x_axis.recip(), self.y_axis.recip())
     }
 
     /// Returns true if the absolute difference of all elements between `self` and `rhs`
@@ -334,7 +411,9 @@ impl DMat2 {
         Self::from_cols(self.x_axis.abs(), self.y_axis.abs())
     }
 
+    #[cfg(feature = "f64")]
     #[inline]
+    #[must_use]
     pub fn as_mat2(&self) -> Mat2 {
         Mat2::from_cols(self.x_axis.as_vec2(), self.y_axis.as_vec2())
     }
@@ -615,7 +694,7 @@ impl Div<DMat2> for f64 {
     type Output = DMat2;
     #[inline]
     fn div(self, rhs: DMat2) -> Self::Output {
-        rhs.div_scalar(self)
+        DMat2::from_cols(self.div(rhs.x_axis), self.div(rhs.y_axis))
     }
 }
 
@@ -732,7 +811,6 @@ impl PartialEq for DMat2 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsRef<[f64; 4]> for DMat2 {
     #[inline]
     fn as_ref(&self) -> &[f64; 4] {
@@ -740,7 +818,6 @@ impl AsRef<[f64; 4]> for DMat2 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsMut<[f64; 4]> for DMat2 {
     #[inline]
     fn as_mut(&mut self) -> &mut [f64; 4] {

@@ -10,6 +10,9 @@ use core::fmt;
 use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
+#[cfg(feature = "zerocopy")]
+use zerocopy_derive::*;
+
 /// Creates a 3x3 matrix from three column vectors.
 #[inline(always)]
 #[must_use]
@@ -42,9 +45,10 @@ pub const fn dmat3(x_axis: DVec3, y_axis: DVec3, z_axis: DVec3) -> DMat3 {
 /// vectors respectively. These methods assume that `Self` contains a valid affine
 /// transform.
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
 #[cfg_attr(
-    all(feature = "bytemuck", not(target_arch = "spirv")),
-    derive(bytemuck::Pod, bytemuck::Zeroable)
+    feature = "zerocopy",
+    derive(FromBytes, Immutable, IntoBytes, KnownLayout)
 )]
 #[repr(C)]
 pub struct DMat3 {
@@ -413,7 +417,7 @@ impl DMat3 {
     ///
     /// Panics if `slice` is less than 9 elements long.
     #[inline]
-    pub fn write_cols_to_slice(self, slice: &mut [f64]) {
+    pub fn write_cols_to_slice(&self, slice: &mut [f64]) {
         slice[0] = self.x_axis.x;
         slice[1] = self.x_axis.y;
         slice[2] = self.x_axis.z;
@@ -498,11 +502,50 @@ impl DMat3 {
         }
     }
 
+    /// Returns the diagonal of `self`.
+    #[inline]
+    #[must_use]
+    pub fn diagonal(&self) -> DVec3 {
+        DVec3::new(self.x_axis.x, self.y_axis.y, self.z_axis.z)
+    }
+
     /// Returns the determinant of `self`.
     #[inline]
     #[must_use]
     pub fn determinant(&self) -> f64 {
         self.z_axis.dot(self.x_axis.cross(self.y_axis))
+    }
+
+    /// If `CHECKED` is true then if the determinant is zero this function will return a tuple
+    /// containing a zero matrix and false. If the determinant is non zero a tuple containing the
+    /// inverted matrix and true is returned.
+    ///
+    /// If `CHECKED` is false then the determinant is not checked and if it is zero the resulting
+    /// inverted matrix will be invalid. Will panic if the determinant of `self` is zero when
+    /// `glam_assert` is enabled.
+    ///
+    /// A tuple containing the inverted matrix and a bool is used instead of an option here as
+    /// regular Rust enums put the discriminant first which can result in a lot of padding if the
+    /// matrix is aligned.
+    #[inline(always)]
+    #[must_use]
+    fn inverse_checked<const CHECKED: bool>(&self) -> (Self, bool) {
+        let tmp0 = self.y_axis.cross(self.z_axis);
+        let tmp1 = self.z_axis.cross(self.x_axis);
+        let tmp2 = self.x_axis.cross(self.y_axis);
+        let det = self.z_axis.dot(tmp2);
+        if CHECKED {
+            if det == 0.0 {
+                return (Self::ZERO, false);
+            }
+        } else {
+            glam_assert!(det != 0.0);
+        }
+        let inv_det = DVec3::splat(det.recip());
+        (
+            Self::from_cols(tmp0.mul(inv_det), tmp1.mul(inv_det), tmp2.mul(inv_det)).transpose(),
+            true,
+        )
     }
 
     /// Returns the inverse of `self`.
@@ -515,13 +558,26 @@ impl DMat3 {
     #[inline]
     #[must_use]
     pub fn inverse(&self) -> Self {
-        let tmp0 = self.y_axis.cross(self.z_axis);
-        let tmp1 = self.z_axis.cross(self.x_axis);
-        let tmp2 = self.x_axis.cross(self.y_axis);
-        let det = self.z_axis.dot(tmp2);
-        glam_assert!(det != 0.0);
-        let inv_det = DVec3::splat(det.recip());
-        Self::from_cols(tmp0.mul(inv_det), tmp1.mul(inv_det), tmp2.mul(inv_det)).transpose()
+        self.inverse_checked::<false>().0
+    }
+
+    /// Returns the inverse of `self` or `None` if the matrix is not invertible.
+    #[inline]
+    #[must_use]
+    pub fn try_inverse(&self) -> Option<Self> {
+        let (m, is_valid) = self.inverse_checked::<true>();
+        if is_valid {
+            Some(m)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the inverse of `self` or `DMat3::ZERO` if the matrix is not invertible.
+    #[inline]
+    #[must_use]
+    pub fn inverse_or_zero(&self) -> Self {
+        self.inverse_checked::<true>().0
     }
 
     /// Transforms the given 2D vector as a point.
@@ -629,6 +685,17 @@ impl DMat3 {
         res
     }
 
+    /// Transforms a 3D vector by the transpose of `self`.
+    #[inline]
+    #[must_use]
+    pub fn mul_transpose_vec3(&self, rhs: DVec3) -> DVec3 {
+        DVec3::new(
+            self.x_axis.dot(rhs),
+            self.y_axis.dot(rhs),
+            self.z_axis.dot(rhs),
+        )
+    }
+
     /// Multiplies two 3x3 matrices.
     #[inline]
     #[must_use]
@@ -661,6 +728,19 @@ impl DMat3 {
         )
     }
 
+    /// Multiply `self` by a scaling vector `scale`.
+    /// This is faster than creating a whole diagonal scaling matrix and then multiplying that.
+    /// This operation is commutative.
+    #[inline]
+    #[must_use]
+    pub fn mul_diagonal_scale(&self, scale: DVec3) -> Self {
+        Self::from_cols(
+            self.x_axis * scale.x,
+            self.y_axis * scale.y,
+            self.z_axis * scale.z,
+        )
+    }
+
     /// Divides a 3x3 matrix by a scalar.
     #[inline]
     #[must_use]
@@ -670,6 +750,17 @@ impl DMat3 {
             self.x_axis.div(rhs),
             self.y_axis.div(rhs),
             self.z_axis.div(rhs),
+        )
+    }
+
+    /// Returns a matrix containing the reciprocal `1.0/n` of each element of `self`.
+    #[inline]
+    #[must_use]
+    pub fn recip(&self) -> Self {
+        Self::from_cols(
+            self.x_axis.recip(),
+            self.y_axis.recip(),
+            self.z_axis.recip(),
         )
     }
 
@@ -697,7 +788,9 @@ impl DMat3 {
         Self::from_cols(self.x_axis.abs(), self.y_axis.abs(), self.z_axis.abs())
     }
 
+    #[cfg(feature = "f64")]
     #[inline]
+    #[must_use]
     pub fn as_mat3(&self) -> Mat3 {
         Mat3::from_cols(
             self.x_axis.as_vec3(),
@@ -994,7 +1087,11 @@ impl Div<DMat3> for f64 {
     type Output = DMat3;
     #[inline]
     fn div(self, rhs: DMat3) -> Self::Output {
-        rhs.div_scalar(self)
+        DMat3::from_cols(
+            self.div(rhs.x_axis),
+            self.div(rhs.y_axis),
+            self.div(rhs.z_axis),
+        )
     }
 }
 
@@ -1111,7 +1208,6 @@ impl PartialEq for DMat3 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsRef<[f64; 9]> for DMat3 {
     #[inline]
     fn as_ref(&self) -> &[f64; 9] {
@@ -1119,7 +1215,6 @@ impl AsRef<[f64; 9]> for DMat3 {
     }
 }
 
-#[cfg(not(target_arch = "spirv"))]
 impl AsMut<[f64; 9]> for DMat3 {
     #[inline]
     fn as_mut(&mut self) -> &mut [f64; 9] {

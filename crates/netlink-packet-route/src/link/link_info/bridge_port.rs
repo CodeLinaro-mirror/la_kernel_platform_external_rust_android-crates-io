@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: MIT
-use crate::link::{BridgeId, BridgeIdBuffer};
-use anyhow::Context;
-use byteorder::{ByteOrder, NativeEndian};
-use netlink_packet_utils::{
-    nla::{DefaultNla, Nla, NlaBuffer},
-    parsers::{parse_u16, parse_u32, parse_u64, parse_u8},
-    traits::{Emitable, Parseable},
-    DecodeError,
+
+use netlink_packet_core::{
+    emit_u16, emit_u32, emit_u64, parse_u16, parse_u32, parse_u64, parse_u8,
+    DecodeError, DefaultNla, Emitable, ErrorContext, Nla, NlaBuffer, Parseable,
 };
+
+use crate::link::{BridgeId, BridgeIdBuffer, BridgeMulticastRouterType};
 
 const IFLA_BRPORT_STATE: u16 = 1;
 const IFLA_BRPORT_PRIORITY: u16 = 2;
@@ -81,7 +79,7 @@ pub enum InfoBridgePort {
     ForwardDelayTimer(u64),
     HoldTimer(u64),
     Flush,
-    MulticastRouter(BridgePortMulticastRouter),
+    MulticastRouter(BridgeMulticastRouterType),
     MulticastFlood(bool),
     MulticastToUnicast(bool),
     VlanTunnel(bool),
@@ -98,7 +96,7 @@ pub enum InfoBridgePort {
     Mab(bool),
     MulticastNGroups(u32),
     MulticastMaxGroups(u32),
-    NeighVlanSupress(bool),
+    NeighVlanSuppress(bool),
     BackupNextHopId(u32),
     Other(DefaultNla),
 }
@@ -129,7 +127,7 @@ impl Nla for InfoBridgePort {
             | InfoBridgePort::MrpInOpen(_)
             | InfoBridgePort::Locked(_)
             | InfoBridgePort::Mab(_)
-            | InfoBridgePort::NeighVlanSupress(_) => 1,
+            | InfoBridgePort::NeighVlanSuppress(_) => 1,
             InfoBridgePort::Priority(_)
             | InfoBridgePort::DesignatedPort(_)
             | InfoBridgePort::DesignatedCost(_)
@@ -175,7 +173,7 @@ impl Nla for InfoBridgePort {
             | InfoBridgePort::MrpInOpen(value)
             | InfoBridgePort::Locked(value)
             | InfoBridgePort::Mab(value)
-            | InfoBridgePort::NeighVlanSupress(value) => {
+            | InfoBridgePort::NeighVlanSuppress(value) => {
                 buffer[0] = if *value { 1 } else { 0 }
             }
             InfoBridgePort::Priority(value)
@@ -184,7 +182,7 @@ impl Nla for InfoBridgePort {
             | InfoBridgePort::PortId(value)
             | InfoBridgePort::PortNumber(value)
             | InfoBridgePort::GroupFwdMask(value) => {
-                NativeEndian::write_u16(buffer, *value)
+                emit_u16(buffer, *value).unwrap()
             }
             InfoBridgePort::Cost(value)
             | InfoBridgePort::BackupPort(value)
@@ -193,12 +191,12 @@ impl Nla for InfoBridgePort {
             | InfoBridgePort::MulticastNGroups(value)
             | InfoBridgePort::MulticastMaxGroups(value)
             | InfoBridgePort::BackupNextHopId(value) => {
-                NativeEndian::write_u32(buffer, *value)
+                emit_u32(buffer, *value).unwrap()
             }
             InfoBridgePort::MessageAgeTimer(value)
             | InfoBridgePort::ForwardDelayTimer(value)
             | InfoBridgePort::HoldTimer(value) => {
-                NativeEndian::write_u64(buffer, *value)
+                emit_u64(buffer, *value).unwrap()
             }
             InfoBridgePort::RootId(bridge_id)
             | InfoBridgePort::BridgeId(bridge_id) => bridge_id.emit(buffer),
@@ -262,7 +260,7 @@ impl Nla for InfoBridgePort {
             InfoBridgePort::MulticastMaxGroups(_) => {
                 IFLA_BRPORT_MCAST_MAX_GROUPS
             }
-            InfoBridgePort::NeighVlanSupress(_) => {
+            InfoBridgePort::NeighVlanSuppress(_) => {
                 IFLA_BRPORT_NEIGH_VLAN_SUPPRESS
             }
             InfoBridgePort::BackupNextHopId(_) => IFLA_BRPORT_BACKUP_NHID,
@@ -280,94 +278,93 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
         Ok(match buf.kind() {
             IFLA_BRPORT_STATE => InfoBridgePort::State(
                 parse_u8(payload)
-                    .with_context(|| {
+                    .context({
                         format!("invalid IFLA_BRPORT_STATE {payload:?}")
                     })?
                     .into(),
             ),
             IFLA_BRPORT_PRIORITY => {
-                InfoBridgePort::Priority(parse_u16(payload).with_context(
-                    || format!("invalid IFLA_BRPORT_PRIORITY {payload:?}"),
-                )?)
+                InfoBridgePort::Priority(parse_u16(payload).context({
+                    format!("invalid IFLA_BRPORT_PRIORITY {payload:?}")
+                })?)
             }
             IFLA_BRPORT_COST => {
-                InfoBridgePort::Cost(parse_u32(payload).with_context(|| {
+                InfoBridgePort::Cost(parse_u32(payload).context({
                     format!("invalid IFLA_BRPORT_COST {payload:?}")
                 })?)
             }
             IFLA_BRPORT_MODE => InfoBridgePort::HairpinMode(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_MODE {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_GUARD => InfoBridgePort::Guard(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_GUARD {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_PROTECT => InfoBridgePort::Protect(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_PROTECT {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_FAST_LEAVE => InfoBridgePort::FastLeave(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_FAST_LEAVE {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_LEARNING => InfoBridgePort::Learning(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_LEARNING {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_UNICAST_FLOOD => InfoBridgePort::UnicastFlood(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_UNICAST_FLOOD {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_PROXYARP => InfoBridgePort::ProxyARP(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_PROXYARP {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_PROXYARP_WIFI => InfoBridgePort::ProxyARPWifi(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_PROXYARP_WIFI {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_ROOT_ID => Self::RootId(
-                BridgeId::parse(&BridgeIdBuffer::new(payload)).with_context(
-                    || format!("invalid IFLA_BRPORT_ROOT_ID {payload:?}"),
+                BridgeId::parse(&BridgeIdBuffer::new(payload)).context(
+                    format!("invalid IFLA_BRPORT_ROOT_ID {payload:?}"),
                 )?,
             ),
             IFLA_BRPORT_BRIDGE_ID => Self::BridgeId(
-                BridgeId::parse(&BridgeIdBuffer::new(payload)).with_context(
-                    || format!("invalid IFLA_BRPORT_BRIDGE_ID {payload:?}"),
+                BridgeId::parse(&BridgeIdBuffer::new(payload)).context(
+                    format!("invalid IFLA_BRPORT_BRIDGE_ID {payload:?}"),
                 )?,
             ),
-            IFLA_BRPORT_DESIGNATED_PORT => InfoBridgePort::DesignatedPort(
-                parse_u16(payload).with_context(|| {
+            IFLA_BRPORT_DESIGNATED_PORT => {
+                InfoBridgePort::DesignatedPort(parse_u16(payload).context({
                     format!("invalid IFLA_BRPORT_DESIGNATED_PORT {payload:?}")
-                })?,
-            ),
-            IFLA_BRPORT_DESIGNATED_COST => InfoBridgePort::DesignatedCost(
-                parse_u16(payload).with_context(|| {
+                })?)
+            }
+            IFLA_BRPORT_DESIGNATED_COST => {
+                InfoBridgePort::DesignatedCost(parse_u16(payload).context({
                     format!("invalid IFLA_BRPORT_DESIGNATED_COST {payload:?}")
-                })?,
-            ),
+                })?)
+            }
             IFLA_BRPORT_ID => {
-                InfoBridgePort::PortId(parse_u16(payload).with_context(
-                    || format!("invalid IFLA_BRPORT_ID {payload:?}"),
-                )?)
+                InfoBridgePort::PortId(parse_u16(payload).context({
+                    format!("invalid IFLA_BRPORT_ID {payload:?}")
+                })?)
             }
-            IFLA_BRPORT_NO => {
-                InfoBridgePort::PortNumber(parse_u16(payload).with_context(
-                    || format!("invalid IFLA_BRPORT_NO {payload:?}"),
-                )?)
-            }
+            IFLA_BRPORT_NO => InfoBridgePort::PortNumber(
+                parse_u16(payload)
+                    .context(format!("invalid IFLA_BRPORT_NO {payload:?}"))?,
+            ),
             IFLA_BRPORT_TOPOLOGY_CHANGE_ACK => {
                 InfoBridgePort::TopologyChangeAck(
-                    parse_u8(payload).with_context(|| {
+                    parse_u8(payload).context({
                         format!(
                             "invalid IFLA_BRPORT_TOPOLOGY_CHANGE_ACK \
                              {payload:?}"
@@ -376,34 +373,34 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
                 )
             }
             IFLA_BRPORT_CONFIG_PENDING => InfoBridgePort::ConfigPending(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_CONFIG_PENDING {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_MESSAGE_AGE_TIMER => InfoBridgePort::MessageAgeTimer(
-                parse_u64(payload).with_context(|| {
+                parse_u64(payload).context({
                     format!("invalid IFLA_BRPORT_MESSAGE_AGE_TIMER {payload:?}")
                 })?,
             ),
             IFLA_BRPORT_FORWARD_DELAY_TIMER => {
-                InfoBridgePort::ForwardDelayTimer(
-                    parse_u64(payload).with_context(|| {
+                InfoBridgePort::ForwardDelayTimer(parse_u64(payload).context(
+                    {
                         format!(
                             "invalid IFLA_BRPORT_FORWARD_DELAY_TIMER \
                              {payload:?}"
                         )
-                    })?,
-                )
+                    },
+                )?)
             }
             IFLA_BRPORT_HOLD_TIMER => {
-                InfoBridgePort::HoldTimer(parse_u64(payload).with_context(
-                    || format!("invalid IFLA_BRPORT_HOLD_TIMER {payload:?}"),
-                )?)
+                InfoBridgePort::HoldTimer(parse_u64(payload).context({
+                    format!("invalid IFLA_BRPORT_HOLD_TIMER {payload:?}")
+                })?)
             }
             IFLA_BRPORT_FLUSH => InfoBridgePort::Flush,
             IFLA_BRPORT_MULTICAST_ROUTER => InfoBridgePort::MulticastRouter(
                 parse_u8(payload)
-                    .with_context(|| {
+                    .context({
                         format!(
                             "invalid IFLA_BRPORT_MULTICAST_ROUTER {payload:?}"
                         )
@@ -411,58 +408,58 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
                     .into(),
             ),
             IFLA_BRPORT_MCAST_FLOOD => InfoBridgePort::MulticastFlood(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_MCAST_FLOOD {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_MCAST_TO_UCAST => InfoBridgePort::MulticastToUnicast(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_MCAST_TO_UCAST {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_VLAN_TUNNEL => InfoBridgePort::VlanTunnel(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_VLAN_TUNNEL {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_BCAST_FLOOD => InfoBridgePort::BroadcastFlood(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_BCAST_FLOOD {payload:?}")
                 })? > 0,
             ),
-            IFLA_BRPORT_GROUP_FWD_MASK => InfoBridgePort::GroupFwdMask(
-                parse_u16(payload).with_context(|| {
+            IFLA_BRPORT_GROUP_FWD_MASK => {
+                InfoBridgePort::GroupFwdMask(parse_u16(payload).context({
                     format!("invalid IFLA_BRPORT_GROUP_FWD_MASK {payload:?}")
-                })?,
-            ),
+                })?)
+            }
             IFLA_BRPORT_NEIGH_SUPPRESS => InfoBridgePort::NeighSupress(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_NEIGH_SUPPRESS {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_ISOLATED => InfoBridgePort::Isolated(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_ISOLATED {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_BACKUP_PORT => {
-                InfoBridgePort::BackupPort(parse_u32(payload).with_context(
-                    || format!("invalid IFLA_BRPORT_BACKUP_PORT {payload:?}"),
+                InfoBridgePort::BackupPort(parse_u32(payload).context(
+                    format!("invalid IFLA_BRPORT_BACKUP_PORT {payload:?}"),
                 )?)
             }
             IFLA_BRPORT_MRP_RING_OPEN => InfoBridgePort::MrpRingOpen(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_MRP_RING_OPEN {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_MRP_IN_OPEN => InfoBridgePort::MrpInOpen(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_MRP_IN_OPEN {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_MCAST_EHT_HOSTS_LIMIT => {
                 InfoBridgePort::MulticastEhtHostsLimit(
-                    parse_u32(payload).with_context(|| {
+                    parse_u32(payload).context({
                         format!(
                             "invalid IFLA_BRPORT_MCAST_EHT_HOSTS_LIMIT \
                              {payload:?}"
@@ -472,7 +469,7 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
             }
             IFLA_BRPORT_MCAST_EHT_HOSTS_CNT => {
                 InfoBridgePort::MulticastEhtHostsCnt(
-                    parse_u32(payload).with_context(|| {
+                    parse_u32(payload).context({
                         format!(
                             "invalid IFLA_BRPORT_MCAST_EHT_HOSTS_CNT \
                              {payload:?}"
@@ -481,28 +478,28 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
                 )
             }
             IFLA_BRPORT_LOCKED => InfoBridgePort::Locked(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_LOCKED {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_MAB => InfoBridgePort::Mab(
-                parse_u8(payload).with_context(|| {
+                parse_u8(payload).context({
                     format!("invalid IFLA_BRPORT_MAB {payload:?}")
                 })? > 0,
             ),
             IFLA_BRPORT_MCAST_N_GROUPS => InfoBridgePort::MulticastNGroups(
-                parse_u32(payload).with_context(|| {
+                parse_u32(payload).context({
                     format!("invalid IFLA_BRPORT_MCAST_N_GROUPS {payload:?}")
                 })?,
             ),
             IFLA_BRPORT_MCAST_MAX_GROUPS => InfoBridgePort::MulticastMaxGroups(
-                parse_u32(payload).with_context(|| {
+                parse_u32(payload).context({
                     format!("invalid IFLA_BRPORT_MCAST_MAX_GROUPS {payload:?}")
                 })?,
             ),
             IFLA_BRPORT_NEIGH_VLAN_SUPPRESS => {
-                InfoBridgePort::NeighVlanSupress(
-                    parse_u8(payload).with_context(|| {
+                InfoBridgePort::NeighVlanSuppress(
+                    parse_u8(payload).context({
                         format!(
                             "invalid IFLA_BRPORT_NEIGH_VLAN_SUPPRESS \
                              {payload:?}"
@@ -510,19 +507,17 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
                     })? > 0,
                 )
             }
-            IFLA_BRPORT_BACKUP_NHID => InfoBridgePort::BackupNextHopId(
-                parse_u32(payload).with_context(|| {
-                    format!("invalid IFLA_BRPORT_BACKUP_NHID {payload:?}")
-                })?,
-            ),
-            kind => InfoBridgePort::Other(
-                DefaultNla::parse(buf).with_context(|| {
-                    format!(
-                        "failed to parse bridge port NLA of type '{kind}' \
-                         into DefaultNla"
-                    )
-                })?,
-            ),
+            IFLA_BRPORT_BACKUP_NHID => {
+                InfoBridgePort::BackupNextHopId(parse_u32(payload).context(
+                    format!("invalid IFLA_BRPORT_BACKUP_NHID {payload:?}"),
+                )?)
+            }
+            kind => InfoBridgePort::Other(DefaultNla::parse(buf).context({
+                format!(
+                    "failed to parse bridge port NLA of type '{kind}' into \
+                     DefaultNla"
+                )
+            })?),
         })
     }
 }
@@ -566,45 +561,6 @@ impl From<BridgePortState> for u8 {
             BridgePortState::Forwarding => BR_STATE_FORWARDING,
             BridgePortState::Blocking => BR_STATE_BLOCKING,
             BridgePortState::Other(v) => v,
-        }
-    }
-}
-
-const MDB_RTR_TYPE_DISABLED: u8 = 0;
-const MDB_RTR_TYPE_TEMP_QUERY: u8 = 1;
-const MDB_RTR_TYPE_PERM: u8 = 2;
-const MDB_RTR_TYPE_TEMP: u8 = 3;
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum BridgePortMulticastRouter {
-    Disabled,
-    TempQuery,
-    Perm,
-    Temp,
-    Other(u8),
-}
-
-impl From<u8> for BridgePortMulticastRouter {
-    fn from(value: u8) -> Self {
-        match value {
-            MDB_RTR_TYPE_DISABLED => BridgePortMulticastRouter::Disabled,
-            MDB_RTR_TYPE_TEMP_QUERY => BridgePortMulticastRouter::TempQuery,
-            MDB_RTR_TYPE_PERM => BridgePortMulticastRouter::Perm,
-            MDB_RTR_TYPE_TEMP => BridgePortMulticastRouter::Temp,
-            _ => BridgePortMulticastRouter::Other(value),
-        }
-    }
-}
-
-impl From<BridgePortMulticastRouter> for u8 {
-    fn from(value: BridgePortMulticastRouter) -> Self {
-        match value {
-            BridgePortMulticastRouter::Disabled => MDB_RTR_TYPE_DISABLED,
-            BridgePortMulticastRouter::TempQuery => MDB_RTR_TYPE_TEMP_QUERY,
-            BridgePortMulticastRouter::Perm => MDB_RTR_TYPE_PERM,
-            BridgePortMulticastRouter::Temp => MDB_RTR_TYPE_TEMP,
-            BridgePortMulticastRouter::Other(v) => v,
         }
     }
 }

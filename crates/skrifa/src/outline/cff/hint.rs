@@ -1,7 +1,7 @@
 //! CFF hinting.
 
 use read_fonts::{
-    tables::postscript::{charstring::CommandSink, dict::Blues},
+    ps::{cs::CommandSink, hinting::Blues},
     types::Fixed,
 };
 
@@ -937,10 +937,6 @@ impl<'a, S: CommandSink> HintingSink<'a, S> {
         }
     }
 
-    pub fn finish(&mut self) {
-        self.maybe_close_subpath();
-    }
-
     fn maybe_close_subpath(&mut self) {
         // This requires some explanation. The hint mask can be modified
         // during charstring evaluation which changes the set of hints that
@@ -1044,6 +1040,18 @@ impl<S: CommandSink> CommandSink for HintingSink<'_, S> {
         );
     }
 
+    fn clear_hints(&mut self) {
+        // This resets all hinting state that is derived from accumulated
+        // stem hints.
+        // This is used when evaluating the implied SEAC operator which
+        // processes a base char followed by an accent char and expects
+        // hinting state to be fresh for each.
+        self.stem_count = 0;
+        self.map = HintMap::new(self.state.scale);
+        self.initial_map = HintMap::new(self.state.scale);
+        self.mask = HintMask::all();
+    }
+
     fn move_to(&mut self, x: Fixed, y: Fixed) {
         self.maybe_close_subpath();
         self.start_point = Some([x, y]);
@@ -1074,6 +1082,11 @@ impl<S: CommandSink> CommandSink for HintingSink<'_, S> {
         // We emit close commands based on the sequence of moves.
         // See `maybe_close_subpath`
     }
+
+    fn finish(&mut self) {
+        self.maybe_close_subpath();
+        self.sink.finish();
+    }
 }
 
 /// FreeType converts from 16.16 to 26.6 by truncation. We keep our
@@ -1099,12 +1112,8 @@ fn midpoint(a: Fixed, b: Fixed) -> Fixed {
 
 #[cfg(test)]
 mod tests {
-    use read_fonts::{tables::postscript::charstring::CommandSink, types::F2Dot14, FontRef};
-
-    use super::{
-        BlueZone, Blues, Fixed, Hint, HintMap, HintMask, HintParams, HintState, HintingSink,
-        StemHint, GHOST_BOTTOM, GHOST_TOP, HINT_MASK_SIZE, LOCKED, PAIR_BOTTOM, PAIR_TOP,
-    };
+    use super::*;
+    use raw::{types::F2Dot14, FontRef};
 
     fn make_hint_state() -> HintState {
         fn make_blues(values: &[f64]) -> Blues {

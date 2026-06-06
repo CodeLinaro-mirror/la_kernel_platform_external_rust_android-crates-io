@@ -2,21 +2,25 @@
 import type { pointer, codepoint } from "./diplomat-runtime.d.ts";
 
 
-/** See the [Rust documentation for `LanguageDisplay`](https://docs.rs/icu/latest/icu/displaynames/options/enum.LanguageDisplay.html) for more information.
-*/
 
-
+/**
+ * 🚧 This API is unstable and may experience breaking changes outside major releases.
+ *
+ * See the [Rust documentation for `LanguageDisplay`](https://docs.rs/icu/2.2.0/icu/experimental/displaynames/enum.LanguageDisplay.html) for more information.
+ */
 export class LanguageDisplay {
-    
 
-    static fromValue(value : LanguageDisplay | string) : LanguageDisplay; 
+    /** @internal */
+    static fromValue(value: LanguageDisplay | string): LanguageDisplay;
 
-    get value() : string;
+    get value(): string;
 
-    get ffiValue() : number;
+    /** @internal */
+    get ffiValue(): number;
 
     static Dialect : LanguageDisplay;
     static Standard : LanguageDisplay;
+
 
     constructor(value: LanguageDisplay | string );
 }

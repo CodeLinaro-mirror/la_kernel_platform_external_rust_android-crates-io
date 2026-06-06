@@ -8,7 +8,9 @@ use core::ptr;
 
 pub use uefi_raw::protocol::rng::RngAlgorithmType;
 
-/// Rng protocol
+/// Random Number Generator [`Protocol`] (RNG).
+///
+/// [`Protocol`]: uefi::proto::Protocol
 #[derive(Debug)]
 #[repr(transparent)]
 #[unsafe_protocol(uefi_raw::protocol::rng::RngProtocol::GUID)]
@@ -50,7 +52,7 @@ impl Rng {
 
         let algo = match algorithm.as_ref() {
             None => ptr::null(),
-            Some(algo) => algo as *const RngAlgorithmType,
+            Some(algo) => ptr::from_ref(algo),
         };
 
         unsafe {

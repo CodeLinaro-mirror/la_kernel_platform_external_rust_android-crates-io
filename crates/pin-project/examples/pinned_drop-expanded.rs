@@ -31,6 +31,8 @@
     unused_parens,
     unknown_lints,
     renamed_and_removed_lints,
+    unnameable_types,
+    clippy::elidable_lifetime_names,
     clippy::mut_mut,
     clippy::needless_lifetimes,
     clippy::undocumented_unsafe_blocks
@@ -137,7 +139,7 @@ const _: () = {
 };
 
 // Implementing `PinnedDrop::drop` is safe, but calling it is not safe.
-// This is because destructors can be called multiple times in safe code and
+// This is because if calling it is safe destructors can be called multiple times in safe code and
 // [double dropping is unsound](https://github.com/rust-lang/rust/pull/62360).
 //
 // Ideally, it would be desirable to be able to forbid manual calls in

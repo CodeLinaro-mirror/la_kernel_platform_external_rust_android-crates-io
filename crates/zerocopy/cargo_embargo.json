@@ -14,9 +14,6 @@
         "derive",
         "simd"
       ],
-      "module_name_overrides": {
-        "libzerocopy": "libzerocopy_nostd"
-      },
       "package": {
         "zerocopy": {
           "alloc": true,
@@ -45,7 +42,8 @@
     {
       "features": [
         "alloc",
-        "derive"
+        "derive",
+        "simd"
       ],
       "package": {
         "zerocopy": {

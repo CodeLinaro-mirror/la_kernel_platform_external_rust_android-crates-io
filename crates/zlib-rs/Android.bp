@@ -18,11 +18,17 @@ rust_library {
     host_supported: true,
     crate_name: "zlib_rs",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.5.1",
+    cargo_pkg_version: "0.6.3",
     crate_root: "src/lib.rs",
-    srcs: ["src/deflate/test-data/inflate_buf_error.dat"],
+    srcs: [
+        "src/**/*.rs",
+        "src/deflate/test-data/inflate_buf_error.dat",
+        "src/deflate/test-data/paper-100k.pdf",
+        "README.md",
+    ],
     edition: "2021",
     features: [
+        "__internal-api",
         "c-allocator",
         "default",
         "rust-allocator",
@@ -34,7 +40,9 @@ rust_library {
     ],
     product_available: true,
     vendor_available: true,
-    min_sdk_version: "29",
+    min_sdk_version: "26",
+    sdk_version: "26",
+    use_expansive_default_srcs: false,
 }
 
 rust_test {
@@ -42,9 +50,14 @@ rust_test {
     host_supported: true,
     crate_name: "zlib_rs",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.5.1",
+    cargo_pkg_version: "0.6.3",
     crate_root: "src/lib.rs",
-    srcs: ["src/deflate/test-data/inflate_buf_error.dat"],
+    srcs: [
+        "src/**/*.rs",
+        "src/deflate/test-data/inflate_buf_error.dat",
+        "src/deflate/test-data/paper-100k.pdf",
+        "README.md",
+    ],
     test_suites: ["general-tests"],
     auto_gen_config: true,
     test_options: {
@@ -52,6 +65,7 @@ rust_test {
     },
     edition: "2021",
     features: [
+        "__internal-api",
         "c-allocator",
         "default",
         "rust-allocator",
@@ -62,4 +76,5 @@ rust_test {
         "libmemoffset",
         "libquickcheck",
     ],
+    use_expansive_default_srcs: false,
 }

@@ -4,17 +4,16 @@ mod hint;
 
 use super::{GlyphHMetrics, OutlinePen};
 use hint::{HintParams, HintState, HintingSink};
-use raw::FontRef;
 use read_fonts::{
-    tables::{
-        postscript::{
-            charstring::{self, CommandSink},
-            dict, BlendState, Error, FdSelect, Index,
-        },
-        variations::ItemVariationStore,
+    ps::{
+        cff::{blend::BlendState, dict, fd_select::FdSelect, index::Index},
+        cs::{self, CommandSink, NopFilterSink, TransformSink},
+        error::Error,
+        transform::{self, FontMatrix, ScaledFontMatrix},
     },
+    tables::variations::ItemVariationStore,
     types::{F2Dot14, Fixed, GlyphId},
-    FontData, FontRead, ReadError, TableProvider,
+    FontData, FontRead, FontRef, ReadError, TableProvider,
 };
 use std::ops::Range;
 
@@ -143,35 +142,91 @@ impl<'a> Outlines<'a> {
         size: Option<f32>,
         coords: &[F2Dot14],
     ) -> Result<Subfont, Error> {
-        let private_dict_range = self.private_dict_range(index)?;
+        let font_dict = self.parse_font_dict(index)?;
         let blend_state = self
             .top_dict
             .var_store
             .clone()
             .map(|store| BlendState::new(store, coords, 0))
             .transpose()?;
-        let private_dict = PrivateDict::new(self.offset_data, private_dict_range, blend_state)?;
-        let scale = match size {
-            Some(ppem) if self.units_per_em > 0 => {
+        let private_dict =
+            PrivateDict::new(self.offset_data, font_dict.private_dict_range, blend_state)?;
+        let upem = self.units_per_em as i32;
+        let mut scale = match size {
+            Some(ppem) if upem > 0 => {
                 // Note: we do an intermediate scale to 26.6 to ensure we
                 // match FreeType
-                Some(
-                    Fixed::from_bits((ppem * 64.) as i32)
-                        / Fixed::from_bits(self.units_per_em as i32),
-                )
+                Some(Fixed::from_bits((ppem * 64.) as i32) / Fixed::from_bits(upem))
             }
             _ => None,
         };
-        // When hinting, use a modified scale factor
-        // <https://gitlab.freedesktop.org/freetype/freetype/-/blob/80a507a6b8e3d2906ad2c8ba69329bd2fb2a85ef/src/psaux/psft.c#L279>
-        let hint_scale = Fixed::from_bits((scale.unwrap_or(Fixed::ONE).to_bits() + 32) / 64);
+        let scale_requested = size.is_some();
+        // Compute our font matrix and adjusted UPEM
+        // See <https://gitlab.freedesktop.org/freetype/freetype/-/blob/f1cd6dbfa0c98f352b698448f40ac27e8fb3832e/src/cff/cffobjs.c#L746>
+        let font_matrix = if let Some(top_matrix) = self.top_dict.font_matrix {
+            // We have a top dict matrix. Now check for a font dict matrix.
+            if let Some(sub_matrix) = font_dict.font_matrix {
+                let scaling = if top_matrix.scale > 1 && sub_matrix.scale > 1 {
+                    top_matrix.scale.min(sub_matrix.scale)
+                } else {
+                    1
+                };
+                // Concatenate and scale
+                let matrix =
+                    transform::combine_scaled(&top_matrix.matrix, &sub_matrix.matrix, scaling);
+                let upem = Fixed::from_bits(sub_matrix.scale).mul_div(
+                    Fixed::from_bits(top_matrix.scale),
+                    Fixed::from_bits(scaling),
+                );
+                // Then normalize
+                Some(
+                    ScaledFontMatrix {
+                        matrix,
+                        scale: upem.to_bits(),
+                    }
+                    .normalize(),
+                )
+            } else {
+                // Top matrix was already normalized on load
+                Some(top_matrix)
+            }
+        } else {
+            // Just normalize if we have a subfont matrix
+            font_dict.font_matrix.map(|matrix| matrix.normalize())
+        };
+        // Now adjust our scale factor if necessary
+        // See <https://gitlab.freedesktop.org/freetype/freetype/-/blob/f1cd6dbfa0c98f352b698448f40ac27e8fb3832e/src/cff/cffgload.c#L450>
+        let mut font_matrix = if let Some(matrix) = font_matrix {
+            // If the scaling factor from our matrix does not equal the nominal
+            // UPEM of the font then adjust the scale.
+            if matrix.scale != upem {
+                // In this case, we need to force a scale for "unscaled"
+                // requests in order to apply the adjusted UPEM from the
+                // font matrix.
+                let original_scale = scale.unwrap_or(Fixed::from_i32(64));
+                scale = Some(
+                    original_scale.mul_div(Fixed::from_bits(upem), Fixed::from_bits(matrix.scale)),
+                );
+            }
+            Some(matrix.matrix)
+        } else {
+            None
+        };
+        if font_matrix == Some(FontMatrix::IDENTITY) {
+            // Let's not waste time applying an identity matrix. This occurs
+            // fairly often after normalization.
+            font_matrix = None;
+        }
+        let hint_scale = scale_for_hinting(scale);
         let hint_state = HintState::new(&private_dict.hint_params, hint_scale);
         Ok(Subfont {
             is_cff2: self.is_cff2(),
             scale,
+            scale_requested,
             subrs_offset: private_dict.subrs_offset,
             hint_state,
             store_index: private_dict.store_index,
+            font_matrix,
         })
     }
 
@@ -199,61 +254,89 @@ impl<'a> Outlines<'a> {
         let charstring_data = charstrings.get(glyph_id.to_u32() as usize)?;
         let subrs = subfont.subrs(self)?;
         let blend_state = subfont.blend_state(self, coords)?;
-        let mut pen_sink = PenSink::new(pen);
-        let mut simplifying_adapter = NopFilteringSink::new(&mut pen_sink);
+        let cs_eval = CharstringEvaluator {
+            cff_data,
+            charstrings,
+            global_subrs: self.global_subrs.clone(),
+            subrs,
+            blend_state,
+            charstring_data,
+        };
         // Only apply hinting if we have a scale
-        if hint && subfont.scale.is_some() {
+        let apply_hinting = hint && subfont.scale_requested;
+        let mut pen_sink = PenSink::new(pen);
+        let mut simplifying_adapter = NopFilterSink::new(&mut pen_sink);
+        if let Some(matrix) = subfont.font_matrix {
+            if apply_hinting {
+                let mut transform_sink =
+                    HintedTransformingSink::new(&mut simplifying_adapter, matrix);
+                let mut hinting_adapter =
+                    HintingSink::new(&subfont.hint_state, &mut transform_sink);
+                cs_eval.evaluate(&mut hinting_adapter)?;
+            } else {
+                let mut transform_sink = TransformSink::from_matrix_scale(
+                    &mut simplifying_adapter,
+                    matrix,
+                    subfont.scale,
+                );
+                cs_eval.evaluate(&mut transform_sink)?;
+            }
+        } else if apply_hinting {
             let mut hinting_adapter =
                 HintingSink::new(&subfont.hint_state, &mut simplifying_adapter);
-            charstring::evaluate(
-                cff_data,
-                charstrings,
-                self.global_subrs.clone(),
-                subrs,
-                blend_state,
-                charstring_data,
-                &mut hinting_adapter,
-            )?;
-            hinting_adapter.finish();
+            cs_eval.evaluate(&mut hinting_adapter)?;
         } else {
-            let mut scaling_adapter =
-                ScalingSink26Dot6::new(&mut simplifying_adapter, subfont.scale);
-            charstring::evaluate(
-                cff_data,
-                charstrings,
-                self.global_subrs.clone(),
-                subrs,
-                blend_state,
-                charstring_data,
-                &mut scaling_adapter,
-            )?;
+            let mut scaling_adapter = TransformSink::from_matrix_scale(
+                &mut simplifying_adapter,
+                FontMatrix::IDENTITY,
+                subfont.scale,
+            );
+            cs_eval.evaluate(&mut scaling_adapter)?;
         }
-        simplifying_adapter.finish();
         Ok(())
     }
 
-    fn private_dict_range(&self, subfont_index: u32) -> Result<Range<usize>, Error> {
+    fn parse_font_dict(&self, subfont_index: u32) -> Result<FontDict, Error> {
         if self.top_dict.font_dicts.count() != 0 {
             // If we have a font dict array, extract the private dict range
             // from the font dict at the given index.
             let font_dict_data = self.top_dict.font_dicts.get(subfont_index as usize)?;
-            let mut range = None;
-            for entry in dict::entries(font_dict_data, None) {
-                if let dict::Entry::PrivateDictRange(r) = entry? {
-                    range = Some(r);
-                    break;
-                }
-            }
-            range
+            FontDict::new(font_dict_data)
         } else {
             // Use the private dict range from the top dict.
             // Note: "A Private DICT is required but may be specified as having
             // a length of 0 if there are no non-default values to be stored."
             // <https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf#page=25>
             let range = self.top_dict.private_dict_range.clone();
-            Some(range.start as usize..range.end as usize)
+            Ok(FontDict {
+                private_dict_range: range.start as usize..range.end as usize,
+                font_matrix: None,
+            })
         }
-        .ok_or(Error::MissingPrivateDict)
+    }
+}
+
+/// When hinting, use a modified scale factor.
+///
+/// See <https://gitlab.freedesktop.org/freetype/freetype/-/blob/80a507a6b8e3d2906ad2c8ba69329bd2fb2a85ef/src/psaux/psft.c#L279>
+fn scale_for_hinting(scale: Option<Fixed>) -> Fixed {
+    Fixed::from_bits((scale.unwrap_or(Fixed::ONE).to_bits().saturating_add(32)) / 64)
+}
+
+struct CharstringEvaluator<'a> {
+    cff_data: &'a [u8],
+    charstrings: Index<'a>,
+    global_subrs: Index<'a>,
+    subrs: Option<Index<'a>>,
+    blend_state: Option<BlendState<'a>>,
+    charstring_data: &'a [u8],
+}
+
+impl CharstringEvaluator<'_> {
+    fn evaluate(self, sink: &mut impl CommandSink) -> Result<Option<Fixed>, Error> {
+        let subrs = self.subrs.unwrap_or_default();
+        let ctx = (self.cff_data, &self.charstrings, &self.global_subrs, &subrs);
+        cs::evaluate(&ctx, self.blend_state, self.charstring_data, sink)
     }
 }
 
@@ -268,9 +351,14 @@ impl<'a> Outlines<'a> {
 pub(crate) struct Subfont {
     is_cff2: bool,
     scale: Option<Fixed>,
+    /// When we have a font matrix, we might force a scale even if the user
+    /// requested unscaled output. In this case, we shouldn't apply hinting
+    /// and this keeps track of that.
+    scale_requested: bool,
     subrs_offset: Option<usize>,
     pub(crate) hint_state: HintState,
     store_index: u16,
+    font_matrix: Option<FontMatrix>,
 }
 
 impl Subfont {
@@ -345,6 +433,36 @@ impl PrivateDict {
     }
 }
 
+/// Entries that we parse from a Font DICT.
+#[derive(Clone, Default)]
+struct FontDict {
+    private_dict_range: Range<usize>,
+    font_matrix: Option<ScaledFontMatrix>,
+}
+
+impl FontDict {
+    fn new(font_dict_data: &[u8]) -> Result<Self, Error> {
+        let mut range = None;
+        let mut font_matrix = None;
+        for entry in dict::entries(font_dict_data, None) {
+            match entry? {
+                dict::Entry::PrivateDictRange(r) => {
+                    range = Some(r);
+                }
+                // We store this matrix unnormalized since FreeType
+                // concatenates this with the top dict matrix (if present)
+                // before normalizing
+                dict::Entry::FontMatrix(matrix) => font_matrix = Some(matrix),
+                _ => {}
+            }
+        }
+        Ok(Self {
+            private_dict_range: range.ok_or(Error::MissingPrivateDict)?,
+            font_matrix,
+        })
+    }
+}
+
 /// Entries that we parse from the Top DICT that are required to support
 /// charstring evaluation.
 #[derive(Clone, Default)]
@@ -353,6 +471,7 @@ struct TopDict<'a> {
     font_dicts: Index<'a>,
     fd_select: Option<FdSelect<'a>>,
     private_dict_range: Range<u32>,
+    font_matrix: Option<ScaledFontMatrix>,
     var_store: Option<ItemVariationStore<'a>>,
 }
 
@@ -376,6 +495,10 @@ impl<'a> TopDict<'a> {
                 }
                 dict::Entry::PrivateDictRange(range) => {
                     items.private_dict_range = range.start as u32..range.end as u32;
+                }
+                dict::Entry::FontMatrix(matrix) => {
+                    // Store this matrix normalized since FT always applies normalization
+                    items.font_matrix = Some(matrix.normalize());
                 }
                 dict::Entry::VariationStoreOffset(offset) if is_cff2 => {
                     // IVS is preceded by a 2 byte length, but ensure that
@@ -431,52 +554,35 @@ where
     }
 }
 
-/// Command sink adapter that applies a scaling factor.
-///
-/// This assumes a 26.6 scaling factor packed into a Fixed and thus,
-/// this is not public and exists only to match FreeType's exact
-/// scaling process.
-struct ScalingSink26Dot6<'a, S> {
+/// Command sink adapter that applies a transform to hinted coordinates.
+struct HintedTransformingSink<'a, S> {
     inner: &'a mut S,
-    scale: Option<Fixed>,
+    matrix: FontMatrix,
 }
 
-impl<'a, S> ScalingSink26Dot6<'a, S> {
-    fn new(sink: &'a mut S, scale: Option<Fixed>) -> Self {
-        Self { scale, inner: sink }
-    }
-
-    fn scale(&self, coord: Fixed) -> Fixed {
-        // The following dance is necessary to exactly match FreeType's
-        // application of scaling factors. This seems to be the result
-        // of merging the contributed Adobe code while not breaking the
-        // FreeType public API.
-        //
-        // The first two steps apply to both scaled and unscaled outlines:
-        //
-        // 1. Multiply by 1/64
-        // <https://gitlab.freedesktop.org/freetype/freetype/-/blob/80a507a6b8e3d2906ad2c8ba69329bd2fb2a85ef/src/psaux/psft.c#L284>
-        let a = coord * Fixed::from_bits(0x0400);
-        // 2. Truncate the bottom 10 bits. Combined with the division by 64,
-        // converts to font units.
-        // <https://gitlab.freedesktop.org/freetype/freetype/-/blob/80a507a6b8e3d2906ad2c8ba69329bd2fb2a85ef/src/psaux/psobjs.c#L2219>
-        let b = Fixed::from_bits(a.to_bits() >> 10);
-        if let Some(scale) = self.scale {
-            // Scaled case:
-            // 3. Multiply by the original scale factor (to 26.6)
-            // <https://gitlab.freedesktop.org/freetype/freetype/-/blob/80a507a6b8e3d2906ad2c8ba69329bd2fb2a85ef/src/cff/cffgload.c#L721>
-            let c = b * scale;
-            // 4. Convert from 26.6 to 16.16
-            Fixed::from_bits(c.to_bits() << 10)
-        } else {
-            // Unscaled case:
-            // 3. Convert from integer to 16.16
-            Fixed::from_bits(b.to_bits() << 16)
+impl<'a, S> HintedTransformingSink<'a, S> {
+    fn new(sink: &'a mut S, matrix: FontMatrix) -> Self {
+        Self {
+            inner: sink,
+            matrix,
         }
     }
+
+    fn transform(&self, x: Fixed, y: Fixed) -> (Fixed, Fixed) {
+        // FreeType applies the transform to 26.6 values but we maintain
+        // values in 16.16 so convert, transform and then convert back
+        let (x, y) = self.matrix.transform(
+            Fixed::from_bits(x.to_bits() >> 10),
+            Fixed::from_bits(y.to_bits() >> 10),
+        );
+        (
+            Fixed::from_bits(x.to_bits() << 10),
+            Fixed::from_bits(y.to_bits() << 10),
+        )
+    }
 }
 
-impl<S: CommandSink> CommandSink for ScalingSink26Dot6<'_, S> {
+impl<S: CommandSink> CommandSink for HintedTransformingSink<'_, S> {
     fn hstem(&mut self, y: Fixed, dy: Fixed) {
         self.inner.hstem(y, dy);
     }
@@ -493,150 +599,33 @@ impl<S: CommandSink> CommandSink for ScalingSink26Dot6<'_, S> {
         self.inner.counter_mask(mask);
     }
 
+    fn clear_hints(&mut self) {
+        self.inner.clear_hints();
+    }
+
     fn move_to(&mut self, x: Fixed, y: Fixed) {
-        self.inner.move_to(self.scale(x), self.scale(y));
+        let (x, y) = self.transform(x, y);
+        self.inner.move_to(x, y);
     }
 
     fn line_to(&mut self, x: Fixed, y: Fixed) {
-        self.inner.line_to(self.scale(x), self.scale(y));
+        let (x, y) = self.transform(x, y);
+        self.inner.line_to(x, y);
     }
 
     fn curve_to(&mut self, cx1: Fixed, cy1: Fixed, cx2: Fixed, cy2: Fixed, x: Fixed, y: Fixed) {
-        self.inner.curve_to(
-            self.scale(cx1),
-            self.scale(cy1),
-            self.scale(cx2),
-            self.scale(cy2),
-            self.scale(x),
-            self.scale(y),
-        );
+        let (cx1, cy1) = self.transform(cx1, cy1);
+        let (cx2, cy2) = self.transform(cx2, cy2);
+        let (x, y) = self.transform(x, y);
+        self.inner.curve_to(cx1, cy1, cx2, cy2, x, y);
     }
 
     fn close(&mut self) {
         self.inner.close();
     }
-}
 
-#[derive(Copy, Clone)]
-enum PendingElement {
-    Move([Fixed; 2]),
-    Line([Fixed; 2]),
-    Curve([Fixed; 6]),
-}
-
-impl PendingElement {
-    fn target_point(&self) -> [Fixed; 2] {
-        match self {
-            Self::Move(xy) | Self::Line(xy) => *xy,
-            Self::Curve([.., x, y]) => [*x, *y],
-        }
-    }
-}
-
-/// Command sink adapter that suppresses degenerate move and line commands.
-///
-/// FreeType avoids emitting empty contours and zero length lines to prevent
-/// artifacts when stem darkening is enabled. We don't support stem darkening
-/// because it's not enabled by any of our clients but we remove the degenerate
-/// elements regardless to match the output.
-///
-/// See <https://gitlab.freedesktop.org/freetype/freetype/-/blob/80a507a6b8e3d2906ad2c8ba69329bd2fb2a85ef/src/psaux/pshints.c#L1786>
-struct NopFilteringSink<'a, S> {
-    is_open: bool,
-    start: Option<(Fixed, Fixed)>,
-    pending_element: Option<PendingElement>,
-    inner: &'a mut S,
-}
-
-impl<'a, S> NopFilteringSink<'a, S>
-where
-    S: CommandSink,
-{
-    fn new(inner: &'a mut S) -> Self {
-        Self {
-            is_open: false,
-            start: None,
-            pending_element: None,
-            inner,
-        }
-    }
-
-    fn flush_pending(&mut self, for_close: bool) {
-        if let Some(pending) = self.pending_element.take() {
-            match pending {
-                PendingElement::Move([x, y]) => {
-                    if !for_close {
-                        self.is_open = true;
-                        self.inner.move_to(x, y);
-                        self.start = Some((x, y));
-                    }
-                    return;
-                }
-                PendingElement::Line([x, y]) => {
-                    if !for_close || self.start != Some((x, y)) {
-                        self.inner.line_to(x, y);
-                    }
-                }
-                PendingElement::Curve([cx0, cy0, cx1, cy1, x, y]) => {
-                    self.inner.curve_to(cx0, cy0, cx1, cy1, x, y);
-                }
-            }
-        }
-    }
-
-    pub fn finish(&mut self) {
-        self.close();
-    }
-}
-
-impl<S> CommandSink for NopFilteringSink<'_, S>
-where
-    S: CommandSink,
-{
-    fn hstem(&mut self, y: Fixed, dy: Fixed) {
-        self.inner.hstem(y, dy);
-    }
-
-    fn vstem(&mut self, x: Fixed, dx: Fixed) {
-        self.inner.vstem(x, dx);
-    }
-
-    fn hint_mask(&mut self, mask: &[u8]) {
-        self.inner.hint_mask(mask);
-    }
-
-    fn counter_mask(&mut self, mask: &[u8]) {
-        self.inner.counter_mask(mask);
-    }
-
-    fn move_to(&mut self, x: Fixed, y: Fixed) {
-        self.pending_element = Some(PendingElement::Move([x, y]));
-    }
-
-    fn line_to(&mut self, x: Fixed, y: Fixed) {
-        // Omit the line if we're already at the given position
-        if self
-            .pending_element
-            .map(|element| element.target_point() == [x, y])
-            .unwrap_or_default()
-        {
-            return;
-        }
-        self.flush_pending(false);
-        self.pending_element = Some(PendingElement::Line([x, y]));
-    }
-
-    fn curve_to(&mut self, cx1: Fixed, cy1: Fixed, cx2: Fixed, cy2: Fixed, x: Fixed, y: Fixed) {
-        self.flush_pending(false);
-        self.pending_element = Some(PendingElement::Curve([cx1, cy1, cx2, cy2, x, y]));
-    }
-
-    fn close(&mut self) {
-        self.flush_pending(true);
-        if self.is_open {
-            self.inner.close();
-            self.is_open = false;
-        }
+    fn finish(&mut self) {
+        self.inner.finish();
     }
 }
 
@@ -648,45 +637,10 @@ mod tests {
         prelude::{LocationRef, Size},
         MetadataProvider,
     };
-    use dict::Blues;
     use font_test_data::bebuffer::BeBuffer;
     use raw::tables::cff2::Cff2;
+    use read_fonts::ps::hinting::Blues;
     use read_fonts::FontRef;
-
-    #[test]
-    fn unscaled_scaling_sink_produces_integers() {
-        let nothing = &mut ();
-        let sink = ScalingSink26Dot6::new(nothing, None);
-        for coord in [50.0, 50.1, 50.125, 50.5, 50.9] {
-            assert_eq!(sink.scale(Fixed::from_f64(coord)).to_f32(), 50.0);
-        }
-    }
-
-    #[test]
-    fn scaled_scaling_sink() {
-        let ppem = 20.0;
-        let upem = 1000.0;
-        // match FreeType scaling with intermediate conversion to 26.6
-        let scale = Fixed::from_bits((ppem * 64.) as i32) / Fixed::from_bits(upem as i32);
-        let nothing = &mut ();
-        let sink = ScalingSink26Dot6::new(nothing, Some(scale));
-        let inputs = [
-            // input coord, expected scaled output
-            (0.0, 0.0),
-            (8.0, 0.15625),
-            (16.0, 0.3125),
-            (32.0, 0.640625),
-            (72.0, 1.4375),
-            (128.0, 2.5625),
-        ];
-        for (coord, expected) in inputs {
-            assert_eq!(
-                sink.scale(Fixed::from_f64(coord)).to_f32(),
-                expected,
-                "scaling coord {coord}"
-            );
-        }
-    }
 
     #[test]
     fn read_cff_static() {
@@ -776,7 +730,11 @@ mod tests {
         let font = FontRef::new(font_test_data::MATERIAL_ICONS_SUBSET).unwrap();
         let outlines = super::Outlines::new(&font).unwrap();
         assert!(outlines.top_dict.private_dict_range.is_empty());
-        assert!(outlines.private_dict_range(0).unwrap().is_empty());
+        assert!(outlines
+            .parse_font_dict(0)
+            .unwrap()
+            .private_dict_range
+            .is_empty());
     }
 
     /// Fuzzer caught add with overflow when computing subrs offset.
@@ -915,5 +873,100 @@ mod tests {
         // that we have a path to represent each by checking for two closepath
         // commands.
         assert_eq!(pen.to_string().chars().filter(|ch| *ch == 'Z').count(), 2);
+    }
+
+    #[test]
+    fn implied_seac_clears_hints() {
+        let font = FontRef::new(font_test_data::CHARSTRING_PATH_OPS).unwrap();
+        let outlines = Outlines::from_cff(&font, 1000).unwrap();
+        let subfont = outlines.subfont(0, Some(16.0), &[]).unwrap();
+        let cff_data = outlines.offset_data.as_bytes();
+        let charstrings = outlines.top_dict.charstrings.clone();
+        let charstring_data = charstrings.get(3).unwrap();
+        let subrs = subfont.subrs(&outlines).unwrap();
+        let blend_state = None;
+        let cs_eval = CharstringEvaluator {
+            cff_data,
+            charstrings,
+            global_subrs: outlines.global_subrs.clone(),
+            subrs,
+            blend_state,
+            charstring_data,
+        };
+        struct ClearHintsCountingSink(u32);
+        impl CommandSink for ClearHintsCountingSink {
+            fn move_to(&mut self, _: Fixed, _: Fixed) {}
+            fn line_to(&mut self, _: Fixed, _: Fixed) {}
+            fn curve_to(&mut self, _: Fixed, _: Fixed, _: Fixed, _: Fixed, _: Fixed, _: Fixed) {}
+            fn close(&mut self) {}
+            fn clear_hints(&mut self) {
+                self.0 += 1;
+            }
+        }
+        let mut sink = ClearHintsCountingSink(0);
+        cs_eval.evaluate(&mut sink).unwrap();
+        // We should have cleared hints twice.. once for the base and once
+        // for the accent
+        assert_eq!(sink.0, 2);
+    }
+
+    const TRANSFORM: FontMatrix = FontMatrix::from_elements([
+        Fixed::ONE,
+        Fixed::ZERO,
+        // 0.167007446289062
+        Fixed::from_bits(10945),
+        Fixed::ONE,
+        Fixed::ZERO,
+        Fixed::ZERO,
+    ]);
+
+    #[test]
+    fn hinted_transform_sink() {
+        // A few points taken from the test font in <https://github.com/googlefonts/fontations/issues/1581>
+        // Inputs and expected values extracted from FreeType
+        let input = [(383i32, 117i32), (450, 20), (555, -34), (683, -34)]
+            .map(|(x, y)| (Fixed::from_bits(x << 10), Fixed::from_bits(y << 10)));
+        let expected = [(403, 117i32), (453, 20), (549, -34), (677, -34)]
+            .map(|(x, y)| (Fixed::from_bits(x << 10), Fixed::from_bits(y << 10)));
+        let mut dummy = ();
+        let sink = HintedTransformingSink::new(&mut dummy, TRANSFORM);
+        let transformed = input.map(|(x, y)| sink.transform(x, y));
+        assert_eq!(transformed, expected);
+    }
+
+    /// See <https://github.com/googlefonts/fontations/issues/1638>
+    #[test]
+    fn nested_font_matrices() {
+        // Expected values extracted from FreeType debugging session
+        let font = FontRef::new(font_test_data::MATERIAL_ICONS_SUBSET_MATRIX).unwrap();
+        let outlines = Outlines::from_cff(&font, 512).unwrap();
+        // Check the normalized top dict matrix
+        let top_matrix = outlines.top_dict.font_matrix.unwrap();
+        let expected_top_matrix = [65536, 0, 5604, 65536, 0, 0].map(Fixed::from_bits);
+        assert_eq!(top_matrix.matrix.elements(), expected_top_matrix);
+        assert_eq!(top_matrix.scale, 512);
+        // Check the unnormalized font dict matrix
+        let sub_matrix = outlines.parse_font_dict(0).unwrap().font_matrix.unwrap();
+        let expected_sub_matrix = [327680, 0, 0, 327680, 0, 0].map(Fixed::from_bits);
+        assert_eq!(sub_matrix.matrix.elements(), expected_sub_matrix);
+        assert_eq!(sub_matrix.scale, 10);
+        // Check the normalized combined matrix
+        let subfont = outlines.subfont(0, Some(24.0), &[]).unwrap();
+        let expected_combined_matrix = [65536, 0, 5604, 65536, 0, 0].map(Fixed::from_bits);
+        assert_eq!(
+            subfont.font_matrix.unwrap().elements(),
+            expected_combined_matrix
+        );
+        // Check the final scale
+        assert_eq!(subfont.scale.unwrap().to_bits(), 98304);
+    }
+
+    /// OSS fuzz caught add with overflow for hint scale computation.
+    /// See <https://oss-fuzz.com/testcase-detail/6498790355042304>
+    /// and <https://issues.oss-fuzz.com/issues/444024349>
+    #[test]
+    fn subfont_hint_scale_overflow() {
+        // Just don't panic with overflow
+        let _ = scale_for_hinting(Some(Fixed::from_bits(i32::MAX)));
     }
 }

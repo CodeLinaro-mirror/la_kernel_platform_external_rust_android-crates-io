@@ -7,6 +7,93 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.8.2](https://github.com/criterion-rs/criterion.rs/compare/criterion-v0.8.1...criterion-v0.8.2) - 2026-02-04
+
+### Fixed
+
+- don't build alloca on unsupported targets
+
+### Other
+
+- *(deps)* bump crate-ci/typos from 1.40.0 to 1.43.0
+- Fix panic with uniform iteration durations in benchmarks
+- Update Readme
+- Exclude development scripts from published package
+
+## [0.8.1](https://github.com/criterion-rs/criterion.rs/compare/criterion-v0.8.0...criterion-v0.8.1) - 2025-12-07
+
+### Fixed
+
+- Homepage link
+
+### Other
+
+- *(deps)* bump crate-ci/typos from 1.23.5 to 1.40.0
+- *(deps)* bump jontze/action-mdbook from 3 to 4
+- *(deps)* bump actions/checkout from 4 to 6
+
+## [0.8.0](https://github.com/criterion-rs/criterion.rs/compare/criterion-v0.7.0...criterion-v0.8.0) - 2025-11-29
+
+### BREAKING
+
+- Drop async-std support
+
+### Changed
+
+- Bump MSRV to 1.86, stable to 1.91.1
+
+### Added
+
+- Add ability to plot throughput on summary page.
+- Add support for reporting throughput in elements and bytes - `Throughput::ElementsAndBytes` allows the text summary to report throughput in both units simultaneously.
+- Add alloca-based memory layout randomisation to mitigate memory effects on measurements.
+- Add doc comment to benchmark runner in criterion_group macro (removes linter warnings)
+
+### Fixed
+
+- Fix plotting NaN bug
+
+### Other
+
+- Remove Master API Docs links temporarily while we restore the docs publishing.
+
+## [0.7.0] - 2025-07-25
+
+- Bump version of criterion-plot to align dependencies.
+
+## [0.6.0] - 2025-05-17
+
+### Changed
+- MSRV bumped to 1.80
+- The `real_blackbox` feature no longer has any impact. Criterion always uses `std::hint::black_box()` now.
+  Users of `criterion::black_box()` should switch to `std::hint::black_box()`.
+- `clap` dependency unpinned.
+
+### Fixed
+- gnuplot version is now correctly detected when using certain Windows binaries/configurations that used to fail
+
+### Added
+- Async benchmarking with Tokio may be done via a `tokio::runtime::Handle`, not only a `tokio::runtime::Runtime`
+
+## [0.5.1] - 2023-05-26
+
+### Fixed
+ - Quick mode (--quick) no longer crashes with measured times over 5 seconds when --noplot is not active
+
+## [0.5.0] - 2023-05-23
+
+### Changed
+- Replaced lazy_static dependency with once_cell
+- Improved documentation of the `html_reports` feature
+- Replaced atty dependency with is-terminal
+- MSRV bumped to 1.64
+- Upgraded clap dependency to v4
+- Upgraded tempfile dependency to v3.5.0
+
+### Fixed
+- Quick mode (`--quick`) no longer outputs 1ms for measured times over 5 seconds
+- Documentation updates
+
 ## [0.4.0] - 2022-09-10
 
 ### Removed
@@ -527,3 +614,5 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 [0.3.5]: https://github.com/bheisler/criterion.rs/compare/0.3.4...0.3.5
 [0.3.6]: https://github.com/bheisler/criterion.rs/compare/0.3.5...0.3.6
 [0.4.0]: https://github.com/bheisler/criterion.rs/compare/0.3.6...0.4.0
+[0.5.0]: https://github.com/bheisler/criterion.rs/compare/0.4.0...0.5.0
+[0.5.1]: https://github.com/bheisler/criterion.rs/compare/0.5.0...0.5.1

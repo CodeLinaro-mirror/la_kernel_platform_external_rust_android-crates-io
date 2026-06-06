@@ -1,17 +1,17 @@
 name: "proc-macro2"
 description: "A substitute implementation of the compiler\'s `proc_macro` API to decouple token-based libraries from the procedural macro use case."
 third_party {
-  version: "1.0.96"
+  version: "1.0.106"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
-    month: 8
-    day: 11
+    year: 2026
+    month: 2
+    day: 2
   }
   homepage: "https://crates.io/crates/proc-macro2"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.96.crate"
-    version: "1.0.96"
+    type: "crates.io"
+    value: "proc-macro2"
+    version: "1.0.106"
   }
 }

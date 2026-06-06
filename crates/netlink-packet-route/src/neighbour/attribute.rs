@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 
-use anyhow::Context;
-use byteorder::{BigEndian, ByteOrder, NativeEndian};
-use netlink_packet_utils::{
-    nla::{DefaultNla, Nla, NlaBuffer},
-    parsers::{parse_u16, parse_u16_be, parse_u32},
-    DecodeError, Emitable, Parseable, ParseableParametrized,
+use netlink_packet_core::{
+    emit_u16, emit_u16_be, emit_u32, parse_u16, parse_u16_be, parse_u32,
+    DecodeError, DefaultNla, Emitable, ErrorContext, Nla, NlaBuffer, Parseable,
+    ParseableParametrized,
 };
 
-use super::{NeighbourAddress, NeighbourCacheInfo, NeighbourCacheInfoBuffer};
+use super::{
+    NeighbourAddress, NeighbourCacheInfo, NeighbourCacheInfoBuffer,
+    NeighbourExtFlags,
+};
 use crate::{route::RouteProtocol, AddressFamily};
 
 const NDA_DST: u16 = 1;
@@ -26,12 +27,13 @@ const NDA_SRC_VNI: u16 = 11;
 const NDA_PROTOCOL: u16 = 12;
 // const NDA_NH_ID: u16 = 13;
 // const NDA_FDB_EXT_ATTRS: u16 = 14;
+const NDA_FLAGS_EXT: u16 = 15;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 #[non_exhaustive]
 pub enum NeighbourAttribute {
     Destination(NeighbourAddress),
-    LinkLocalAddress(Vec<u8>),
+    LinkLayerAddress(Vec<u8>),
     CacheInfo(NeighbourCacheInfo),
     Probes(u32),
     Vlan(u16),
@@ -42,13 +44,14 @@ pub enum NeighbourAttribute {
     LinkNetNsId(u32),
     SourceVni(u32),
     Protocol(RouteProtocol),
+    ExtFlags(NeighbourExtFlags),
     Other(DefaultNla),
 }
 
 impl Nla for NeighbourAttribute {
     fn value_len(&self) -> usize {
         match self {
-            Self::LinkLocalAddress(bytes) => bytes.len(),
+            Self::LinkLayerAddress(bytes) => bytes.len(),
             Self::Destination(v) => v.buffer_len(),
             Self::CacheInfo(v) => v.buffer_len(),
             Self::Vlan(_) | Self::Port(_) => 2,
@@ -58,7 +61,8 @@ impl Nla for NeighbourAttribute {
             | Self::Controller(_)
             | Self::Vni(_)
             | Self::IfIndex(_)
-            | Self::SourceVni(_) => 4,
+            | Self::SourceVni(_)
+            | Self::ExtFlags(_) => 4,
             Self::Other(attr) => attr.value_len(),
         }
     }
@@ -66,18 +70,19 @@ impl Nla for NeighbourAttribute {
     fn emit_value(&self, buffer: &mut [u8]) {
         match self {
             Self::Destination(v) => v.emit(buffer),
-            Self::LinkLocalAddress(bytes) => {
+            Self::LinkLayerAddress(bytes) => {
                 buffer.copy_from_slice(bytes.as_slice())
             }
             Self::CacheInfo(v) => v.emit(buffer),
-            Self::Vlan(value) => NativeEndian::write_u16(buffer, *value),
-            Self::Port(value) => BigEndian::write_u16(buffer, *value),
+            Self::Vlan(value) => emit_u16(buffer, *value).unwrap(),
+            Self::Port(value) => emit_u16_be(buffer, *value).unwrap(),
             Self::Probes(value)
             | Self::LinkNetNsId(value)
             | Self::Controller(value)
             | Self::Vni(value)
             | Self::IfIndex(value)
-            | Self::SourceVni(value) => NativeEndian::write_u32(buffer, *value),
+            | Self::SourceVni(value) => emit_u32(buffer, *value).unwrap(),
+            Self::ExtFlags(v) => emit_u32(buffer, v.bits()).unwrap(),
             Self::Protocol(v) => v.emit(buffer),
             Self::Other(attr) => attr.emit_value(buffer),
         }
@@ -86,7 +91,7 @@ impl Nla for NeighbourAttribute {
     fn kind(&self) -> u16 {
         match self {
             Self::Destination(_) => NDA_DST,
-            Self::LinkLocalAddress(_) => NDA_LLADDR,
+            Self::LinkLayerAddress(_) => NDA_LLADDR,
             Self::CacheInfo(_) => NDA_CACHEINFO,
             Self::Probes(_) => NDA_PROBES,
             Self::Vlan(_) => NDA_VLAN,
@@ -97,6 +102,7 @@ impl Nla for NeighbourAttribute {
             Self::LinkNetNsId(_) => NDA_LINK_NETNSID,
             Self::SourceVni(_) => NDA_SRC_VNI,
             Self::Protocol(_) => NDA_PROTOCOL,
+            Self::ExtFlags(_) => NDA_FLAGS_EXT,
             Self::Other(nla) => nla.kind(),
         }
     }
@@ -116,7 +122,7 @@ impl<'a, T: AsRef<[u8]> + ?Sized>
                 NeighbourAddress::parse_with_param(address_family, payload)
                     .context(format!("invalid NDA_DST value {payload:?}"))?,
             ),
-            NDA_LLADDR => Self::LinkLocalAddress(payload.to_vec()),
+            NDA_LLADDR => Self::LinkLayerAddress(payload.to_vec()),
             NDA_CACHEINFO => Self::CacheInfo(
                 NeighbourCacheInfo::parse(
                     &NeighbourCacheInfoBuffer::new_checked(payload).context(
@@ -147,6 +153,13 @@ impl<'a, T: AsRef<[u8]> + ?Sized>
                 Self::Protocol(RouteProtocol::parse(payload).context(
                     format!("invalid NDA_PROTOCOL value {payload:?}"),
                 )?)
+            }
+            NDA_FLAGS_EXT => {
+                Self::ExtFlags(NeighbourExtFlags::from_bits_retain(
+                    parse_u32(payload).context(format!(
+                        "invalid NDA_FLAGS_EXT value {payload:?}"
+                    ))?,
+                ))
             }
             _ => Self::Other(
                 DefaultNla::parse(buf)

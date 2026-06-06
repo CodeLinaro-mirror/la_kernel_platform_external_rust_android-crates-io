@@ -1,5 +1,23 @@
 # Change Log
 
+## 0.4.2 - 2026-03-02
+
+- Add `CoseKeyBuilder::new_mldsa_pub_key()` helper, with associated `MlDsaVariant` enum.
+
+## 0.4.1 - 2026-01-19
+
+- Bump MSRV to 1.81.
+- Implement the `core` version of `Error`, making the `std` feature now a no-op.
+- Add new IANA COSE algorithm values.
+- Add helpers for converting EC keys to SEC1 octet strings.
+
+## 0.4.0 - 2025-09-22
+
+- Breaking change:  alter type of `crit` field in `Header` to support private-use labels (in accordance with
+  [9052 §3.1](https://datatracker.ietf.org/doc/html/rfc9052#name-common-cose-header-paramete)).
+- Deprecate `CoseMac[0]::verify_tag` in favour of `verify_payload_tag`.
+- Deprecate `CoseEncrypt[0]::decrypt`, `CoseRecipient::decrypt` in favour of `decrypt_ciphertext`.
+
 ## 0.3.8 - 2024-07-24
 
 - Make `CoseSign[1]::tbs_[detached_]data` methods `pub`.

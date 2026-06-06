@@ -37,6 +37,12 @@ $ git clone --recurse-submodules https://github.com/libbpf/libbpf-sys.git && cd 
 $ cargo build
 ```
 
+#### Environment Variables
+
+- `LIBBPF_SYS_EXTRA_CFLAGS` can be used to pass extra cflags when vendoring libbpf, libz or libelf.
+- `LIBBPF_SYS_LIBRARY_PATH`: colon separated paths for the linker to find native libs.
+- `LIBBPF_SYS_LIBRARY_PATH_<TARGET_TRIPLE>`: similar to `LIBBPF_SYS_LIBRARY_PATH`, but used to set per-target library path, to help cross-compilation environments. If `LIBBPF_SYS_LIBRARY_PATH_<TARGET_TRIPLE>` and `LIBBPF_SYS_LIBRARY_PATH` are defined, the paths from both will be used, and the "target" paths will have precedence.
+
 ### Distribution
 
 When you add this crate as a dependency to your project, your resulting binaries will dynamically link with `libz` and `libelf`. This means that the systems where you run your binaries must have these libraries installed.

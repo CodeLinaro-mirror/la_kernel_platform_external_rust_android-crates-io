@@ -1,5 +1,14 @@
 # Change Log
 
+## [6.4.1](https://github.com/sunng87/handlebars-rust/compare/6.4.0...6.4.1) - 2026-05-16
+
+* [Fixed] Allow using `@partial-block` with block include and fallback template [#752]
+
+## [6.4.0](https://github.com/sunng87/handlebars-rust/compare/6.3.2...6.4.0) - 2026-01-02
+
+* [Fixed] Reimplement partial-block, fixed partial-block resolution issues [#732]
+* [Added] `recursive_lookup` mode [#730]
+
 ## [6.3.2](https://github.com/sunng87/handlebars-rust/compare/6.3.1...6.3.2) - 2025-03-16
 
 * [Fixed] Reimplementation of partial context [#699]

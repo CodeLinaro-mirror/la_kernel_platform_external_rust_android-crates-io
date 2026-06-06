@@ -1,6 +1,7 @@
 //!
 //! IPP value
 //!
+#![allow(unused_assignments)]
 use std::{collections::BTreeMap, convert::Infallible, fmt, io, str::FromStr};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
@@ -8,7 +9,7 @@ use enum_as_inner::EnumAsInner;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::{model::ValueTag, FromPrimitive as _};
+use crate::{FromPrimitive as _, model::ValueTag};
 
 #[inline]
 fn get_len_string(data: &mut Bytes) -> String {
@@ -102,7 +103,7 @@ impl IppValue {
         }
     }
 
-    /// Parse value from byte array which does not include the value length field
+    /// Parse value from a byte array which does not include the value length field
     pub fn parse(value_tag: u8, mut data: Bytes) -> io::Result<IppValue> {
         let ipp_tag = match ValueTag::from_u8(value_tag) {
             Some(x) => x,
@@ -376,7 +377,7 @@ impl<'a> Iterator for IppValueIterator<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         match self.value {
-            IppValue::Array(ref array) => {
+            IppValue::Array(array) => {
                 if self.index < array.len() {
                     self.index += 1;
                     Some(&array[self.index - 1])
@@ -384,7 +385,7 @@ impl<'a> Iterator for IppValueIterator<'a> {
                     None
                 }
             }
-            IppValue::Collection(ref map) => {
+            IppValue::Collection(map) => {
                 if let Some(entry) = map.iter().nth(self.index) {
                     self.index += 1;
                     Some(entry.1)

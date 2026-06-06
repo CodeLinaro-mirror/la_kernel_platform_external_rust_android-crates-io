@@ -13,42 +13,17 @@ license {
     license_text: ["LICENSE"],
 }
 
-rust_binary_host {
-    name: "handlebars_cli",
-    crate_name: "handlebars_cli",
-    cargo_env_compat: true,
-    cargo_pkg_version: "6.3.2",
-    crate_root: "src/cli.rs",
-    edition: "2021",
-    features: [
-        "dir_source",
-        "heck",
-        "string_helpers",
-        "walkdir",
-    ],
-    rustlibs: [
-        "libderive_builder",
-        "libhandlebars",
-        "libheck",
-        "liblog_rust",
-        "libnum_order",
-        "libpest",
-        "libserde",
-        "libserde_json",
-        "libthiserror",
-        "libwalkdir",
-    ],
-    proc_macros: ["libpest_derive"],
-    compile_multilib: "first",
-}
-
 rust_library_host {
     name: "libhandlebars",
     crate_name: "handlebars",
     cargo_env_compat: true,
-    cargo_pkg_version: "6.3.2",
+    cargo_pkg_version: "6.4.1",
     crate_root: "src/lib.rs",
-    edition: "2021",
+    srcs: [
+        "src/**/*.rs",
+        "src/grammar.pest",
+    ],
+    edition: "2024",
     features: [
         "dir_source",
         "heck",
@@ -68,4 +43,5 @@ rust_library_host {
     ],
     proc_macros: ["libpest_derive"],
     compile_multilib: "first",
+    use_expansive_default_srcs: false,
 }

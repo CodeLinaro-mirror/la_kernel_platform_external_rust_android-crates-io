@@ -6,22 +6,24 @@ use icu_casemap::options::TitlecaseOptions;
 
 #[diplomat::bridge]
 #[diplomat::abi_rename = "icu4x_{0}_mv1"]
-#[diplomat::attr(auto, namespace = "icu4x")]
 pub mod ffi {
     use alloc::boxed::Box;
 
     #[cfg(any(feature = "compiled_data", feature = "buffer_provider"))]
-    use crate::errors::ffi::DataError;
-    use crate::locale_core::ffi::Locale;
+    use crate::unstable::errors::ffi::DataError;
+    use crate::unstable::locale_core::ffi::Locale;
     #[cfg(feature = "buffer_provider")]
-    use crate::provider::ffi::DataProvider;
+    use crate::unstable::provider::ffi::DataProvider;
     use diplomat_runtime::DiplomatOption;
+    use icu_locale_core::locale;
 
     use writeable::Writeable;
 
     #[diplomat::enum_convert(icu_casemap::options::LeadingAdjustment, needs_wildcard)]
     #[diplomat::rust_link(icu::casemap::options::LeadingAdjustment, Enum)]
+    #[non_exhaustive]
     pub enum LeadingAdjustment {
+        #[diplomat::attr(auto, default)]
         Auto,
         None,
         ToCased,
@@ -29,7 +31,9 @@ pub mod ffi {
 
     #[diplomat::enum_convert(icu_casemap::options::TrailingCase, needs_wildcard)]
     #[diplomat::rust_link(icu::casemap::options::TrailingCase, Enum)]
+    #[non_exhaustive]
     pub enum TrailingCase {
+        #[diplomat::attr(auto, default)]
         Lower,
         Unchanged,
     }
@@ -59,7 +63,7 @@ pub mod ffi {
     pub struct CaseMapper(pub icu_casemap::CaseMapper);
 
     impl CaseMapper {
-        /// Construct a new CaseMapper instance using compiled data.
+        /// Construct a new `CaseMapper` instance using compiled data.
         #[diplomat::rust_link(icu::casemap::CaseMapper::new, FnInStruct)]
         #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::new, FnInStruct, hidden)]
         #[diplomat::attr(auto, constructor)]
@@ -68,7 +72,7 @@ pub mod ffi {
             Box::new(CaseMapper(icu_casemap::CaseMapper::new().static_to_owned()))
         }
 
-        /// Construct a new CaseMapper instance using a particular data source.
+        /// Construct a new `CaseMapper` instance using a particular data source.
         #[diplomat::rust_link(icu::casemap::CaseMapper::new, FnInStruct)]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor = "with_provider")]
         #[cfg(feature = "buffer_provider")]
@@ -107,6 +111,36 @@ pub mod ffi {
                 .write_to(write);
         }
 
+        /// Returns the full lowercase mapping of the given string, using compiled data (avoids having to allocate a `CaseMapper` object)
+        #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::lowercase, FnInStruct)]
+        #[diplomat::rust_link(
+            icu::casemap::CaseMapperBorrowed::lowercase_to_string,
+            FnInStruct,
+            hidden
+        )]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn lowercase_with_compiled_data(s: &str, locale: &Locale, write: &mut DiplomatWrite) {
+            let _infallible = icu_casemap::CaseMapper::new()
+                .lowercase(s, &locale.0.id)
+                .write_to(write);
+        }
+
+        /// Returns the full uppercase mapping of the given string, using compiled data (avoids having to allocate a `CaseMapper` object)
+        #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::uppercase, FnInStruct)]
+        #[diplomat::rust_link(
+            icu::casemap::CaseMapperBorrowed::uppercase_to_string,
+            FnInStruct,
+            hidden
+        )]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn uppercase_with_compiled_data(s: &str, locale: &Locale, write: &mut DiplomatWrite) {
+            let _infallible = icu_casemap::CaseMapper::new()
+                .uppercase(s, &locale.0.id)
+                .write_to(write);
+        }
+
         /// Returns the full titlecase mapping of the given string, performing head adjustment without
         /// loading additional data.
         /// (if head adjustment is enabled in the options)
@@ -136,6 +170,35 @@ pub mod ffi {
                 .write_to(write);
         }
 
+        /// Returns the full titlecase mapping of the given string, performing head adjustment without
+        /// loading additional data, using compiled data (avoids having to allocate a `CaseMapper` object).
+        ///
+        /// (if head adjustment is enabled in the options)
+        ///
+        /// The `v1` refers to the version of the options struct, which may change as we add more options
+        #[diplomat::rust_link(
+            icu::casemap::CaseMapperBorrowed::titlecase_segment_with_only_case_data_to_string,
+            FnInStruct
+        )]
+        #[diplomat::rust_link(
+            icu::casemap::CaseMapperBorrowed::titlecase_segment_with_only_case_data_to_string,
+            FnInStruct,
+            hidden
+        )]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(supports = non_exhaustive_structs, rename = "titlecase_segment_with_only_case_compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn titlecase_segment_with_only_case_compiled_data_v1(
+            s: &str,
+            locale: &Locale,
+            options: TitlecaseOptionsV1,
+            write: &mut DiplomatWrite,
+        ) {
+            let _infallible = icu_casemap::CaseMapper::new()
+                .titlecase_segment_with_only_case_data(s, &locale.0.id, options.into())
+                .write_to(write);
+        }
+
         /// Case-folds the characters in the given string
         #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::fold, FnInStruct)]
         #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::fold_string, FnInStruct, hidden)]
@@ -160,7 +223,7 @@ pub mod ffi {
         /// In other words, this adds all characters that this casemaps to, as
         /// well as all characters that may casemap to this one.
         ///
-        /// Note that since CodePointSetBuilder does not contain strings, this will
+        /// Note that since `CodePointSetBuilder` does not contain strings, this will
         /// ignore string mappings.
         ///
         /// Identical to the similarly named method on `CaseMapCloser`, use that if you
@@ -173,7 +236,7 @@ pub mod ffi {
         pub fn add_case_closure_to(
             &self,
             c: DiplomatChar,
-            builder: &mut crate::collections_sets::ffi::CodePointSetBuilder,
+            builder: &mut crate::unstable::collections_sets::ffi::CodePointSetBuilder,
         ) {
             if let Some(ch) = char::from_u32(c) {
                 self.0.as_borrowed().add_case_closure_to(ch, &mut builder.0)
@@ -191,6 +254,15 @@ pub mod ffi {
                 .map(|ch| self.0.as_borrowed().simple_lowercase(ch) as DiplomatChar)
                 .unwrap_or(ch)
         }
+        /// Returns the simple lowercase mapping of the given character, using compiled data (avoids having to allocate a `CaseMapper` object)
+        #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::simple_lowercase, FnInStruct)]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn simple_lowercase_with_compiled_data(ch: DiplomatChar) -> DiplomatChar {
+            char::from_u32(ch)
+                .map(|ch| icu_casemap::CaseMapper::new().simple_lowercase(ch) as DiplomatChar)
+                .unwrap_or(ch)
+        }
 
         /// Returns the simple uppercase mapping of the given character.
         ///
@@ -201,6 +273,16 @@ pub mod ffi {
         pub fn simple_uppercase(&self, ch: DiplomatChar) -> DiplomatChar {
             char::from_u32(ch)
                 .map(|ch| self.0.as_borrowed().simple_uppercase(ch) as DiplomatChar)
+                .unwrap_or(ch)
+        }
+
+        /// Returns the simple uppercase mapping of the given character, using compiled data (avoids having to allocate a `CaseMapper` object)
+        #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::simple_uppercase, FnInStruct)]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn simple_uppercase_with_compiled_data(ch: DiplomatChar) -> DiplomatChar {
+            char::from_u32(ch)
+                .map(|ch| icu_casemap::CaseMapper::new().simple_uppercase(ch) as DiplomatChar)
                 .unwrap_or(ch)
         }
 
@@ -216,6 +298,16 @@ pub mod ffi {
                 .unwrap_or(ch)
         }
 
+        /// Returns the simple titlecase mapping of the given character, using compiled data (avoids having to allocate a `CaseMapper` object)
+        #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::simple_titlecase, FnInStruct)]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn simple_titlecase_with_compiled_data(ch: DiplomatChar) -> DiplomatChar {
+            char::from_u32(ch)
+                .map(|ch| icu_casemap::CaseMapper::new().simple_titlecase(ch) as DiplomatChar)
+                .unwrap_or(ch)
+        }
+
         /// Returns the simple casefolding of the given character.
         ///
         /// This function only implements simple folding.
@@ -226,7 +318,18 @@ pub mod ffi {
                 .map(|ch| self.0.as_borrowed().simple_fold(ch) as DiplomatChar)
                 .unwrap_or(ch)
         }
-        /// Returns the simple casefolding of the given character in the Turkic locale
+
+        /// Returns the simple casefolding of the given character, using compiled data (avoids having to allocate a `CaseMapper` object)
+        #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::simple_fold, FnInStruct)]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn simple_fold_with_compiled_data(ch: DiplomatChar) -> DiplomatChar {
+            char::from_u32(ch)
+                .map(|ch| icu_casemap::CaseMapper::new().simple_fold(ch) as DiplomatChar)
+                .unwrap_or(ch)
+        }
+
+        /// Returns the simple casefolding of the given character in the Turkic locale.
         ///
         /// This function only implements simple folding.
         /// For full folding, use `CaseMapperBorrowed::fold_turkic`.
@@ -234,6 +337,16 @@ pub mod ffi {
         pub fn simple_fold_turkic(&self, ch: DiplomatChar) -> DiplomatChar {
             char::from_u32(ch)
                 .map(|ch| self.0.as_borrowed().simple_fold_turkic(ch) as DiplomatChar)
+                .unwrap_or(ch)
+        }
+
+        /// Returns the simple Turkic casefolding of the given character, using compiled data (avoids having to allocate a `CaseMapper` object)
+        #[diplomat::rust_link(icu::casemap::CaseMapperBorrowed::simple_fold_turkic, FnInStruct)]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn simple_fold_turkic_with_compiled_data(ch: DiplomatChar) -> DiplomatChar {
+            char::from_u32(ch)
+                .map(|ch| icu_casemap::CaseMapper::new().simple_fold_turkic(ch) as DiplomatChar)
                 .unwrap_or(ch)
         }
     }
@@ -244,7 +357,7 @@ pub mod ffi {
     pub struct CaseMapCloser(pub icu_casemap::CaseMapCloser<icu_casemap::CaseMapper>);
 
     impl CaseMapCloser {
-        /// Construct a new CaseMapCloser instance using compiled data.
+        /// Construct a new `CaseMapCloser` instance using compiled data.
         #[diplomat::rust_link(icu::casemap::CaseMapCloser::new, FnInStruct)]
         #[diplomat::rust_link(icu::casemap::CaseMapCloserBorrowed::new, FnInStruct, hidden)]
         #[diplomat::rust_link(icu::casemap::CaseMapCloser::new_with_mapper, FnInStruct, hidden)]
@@ -255,7 +368,7 @@ pub mod ffi {
                 icu_casemap::CaseMapCloser::new().static_to_owned(),
             )))
         }
-        /// Construct a new CaseMapCloser instance using a particular data source.
+        /// Construct a new `CaseMapCloser` instance using a particular data source.
         #[diplomat::rust_link(icu::casemap::CaseMapCloser::new, FnInStruct)]
         #[diplomat::rust_link(icu::casemap::CaseMapCloser::new_with_mapper, FnInStruct, hidden)]
         #[diplomat::attr(all(supports = fallible_constructors, supports = named_constructors), named_constructor = "with_provider")]
@@ -274,7 +387,7 @@ pub mod ffi {
         pub fn add_case_closure_to(
             &self,
             c: DiplomatChar,
-            builder: &mut crate::collections_sets::ffi::CodePointSetBuilder,
+            builder: &mut crate::unstable::collections_sets::ffi::CodePointSetBuilder,
         ) {
             if let Some(ch) = char::from_u32(c) {
                 self.0.as_borrowed().add_case_closure_to(ch, &mut builder.0)
@@ -293,7 +406,7 @@ pub mod ffi {
         pub fn add_string_case_closure_to(
             &self,
             s: &DiplomatStr,
-            builder: &mut crate::collections_sets::ffi::CodePointSetBuilder,
+            builder: &mut crate::unstable::collections_sets::ffi::CodePointSetBuilder,
         ) -> bool {
             let s = core::str::from_utf8(s).unwrap_or("");
             self.0
@@ -353,6 +466,75 @@ pub mod ffi {
                 .as_borrowed()
                 .titlecase_segment(s, &locale.0.id, options.into())
                 .write_to(write);
+        }
+        /// Returns the full titlecase mapping of the given string, using compiled data (avoids having to allocate a `TitlecaseMapper` object)
+        ///
+        /// The `v1` refers to the version of the options struct, which may change as we add more options
+        #[diplomat::rust_link(icu::casemap::TitlecaseMapperBorrowed::titlecase_segment, FnInStruct)]
+        #[diplomat::rust_link(
+            icu::casemap::TitlecaseMapperBorrowed::titlecase_segment_to_string,
+            FnInStruct,
+            hidden
+        )]
+        #[diplomat::attr(supports = non_exhaustive_structs, rename = "titlecase_segment_with_compiled_data")]
+        #[cfg(feature = "compiled_data")]
+        #[diplomat::attr(demo_gen, disable)] // available through Self::create()
+        pub fn titlecase_segment_with_compiled_data_v1(
+            s: &str,
+            locale: &Locale,
+            options: TitlecaseOptionsV1,
+            write: &mut DiplomatWrite,
+        ) {
+            let _infallible = icu_casemap::TitlecaseMapper::new()
+                .titlecase_segment(s, &locale.0.id, options.into())
+                .write_to(write);
+        }
+    }
+
+    /// A type that provides access to preconstructred Locales, to avoid
+    /// needing to parse user locales when the code knows what locale it wants.
+    ///
+    /// In most cases, you should be taking a locale from the user, but in some
+    /// limited cases you may be parsing from a limited set of locales and not
+    /// wish to pull in full-fledged parsing code.
+    ///
+    /// This type is for locales that have special meaning to `CaseMapper`,
+    /// since it only cares about a small set of locales and locale parsing takes
+    /// up a relatively large amount of binary size in the context of casemapping.
+    #[diplomat::attr(not(cpp), disable)]
+    #[diplomat::opaque]
+    pub struct CaseMapLocales;
+
+    impl CaseMapLocales {
+        /// Returns a borrowed "az" [`Locale`], without allocating.
+        pub fn az() -> &'static Locale {
+            static AZ: Locale = Locale(locale!("az"));
+            &AZ
+        }
+        /// Returns a borrowed "el" [`Locale`], without allocating.
+        pub fn el() -> &'static Locale {
+            static EL: Locale = Locale(locale!("el"));
+            &EL
+        }
+        /// Returns a borrowed "hy" [`Locale`], without allocating.
+        pub fn hy() -> &'static Locale {
+            static HY: Locale = Locale(locale!("hy"));
+            &HY
+        }
+        /// Returns a borrowed "lt" [`Locale`], without allocating.
+        pub fn lt() -> &'static Locale {
+            static LT: Locale = Locale(locale!("lt"));
+            &LT
+        }
+        /// Returns a borrowed "nl" [`Locale`], without allocating.
+        pub fn nl() -> &'static Locale {
+            static NL: Locale = Locale(locale!("nl"));
+            &NL
+        }
+        /// Returns a borrowed "tr" [`Locale`], without allocating.
+        pub fn tr() -> &'static Locale {
+            static TR: Locale = Locale(locale!("tr"));
+            &TR
         }
     }
 }

@@ -13,6 +13,7 @@ pub const fn bvec4a(x: bool, y: bool, z: bool, w: bool) -> BVec4A {
 /// A 4-dimensional `u32` vector mask.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C, align(16))]
+#[cfg_attr(target_arch = "spirv", rust_gpu::vector::v1)]
 pub struct BVec4A {
     pub x: u32,
     pub y: u32,
@@ -84,7 +85,7 @@ impl BVec4A {
     /// Panics if `index` is greater than 3.
     #[inline]
     #[must_use]
-    pub fn test(&self, index: usize) -> bool {
+    pub fn test(self, index: usize) -> bool {
         match index {
             0 => (self.x & 0x1) != 0,
             1 => (self.y & 0x1) != 0,

@@ -3,8 +3,9 @@
 // This file only contains testing parsing RouteNetlinkMessage, not focusing on
 // detailed sub-component parsing. Each component has their own tests moduel.
 
-use netlink_packet_core::{NetlinkHeader, NetlinkMessage, NetlinkPayload};
-use netlink_packet_utils::Emitable;
+use netlink_packet_core::{
+    Emitable, NetlinkHeader, NetlinkMessage, NetlinkPayload,
+};
 
 use crate::{
     link::{LinkAttribute, LinkExtentMask, LinkMessage},
@@ -44,6 +45,12 @@ fn test_get_link() {
 
     assert_eq!(NetlinkMessage::deserialize(&raw).unwrap(), expected);
     let mut buffer = vec![0; expected.buffer_len()];
+    expected.emit(&mut buffer);
+    assert_eq!(buffer.as_slice(), raw);
+
+    // Use a non zeroed buffer as well to check the emit function zeros all the
+    // padding bytes properly.
+    let mut buffer = vec![255; expected.buffer_len()];
     expected.emit(&mut buffer);
     assert_eq!(buffer.as_slice(), raw);
 }

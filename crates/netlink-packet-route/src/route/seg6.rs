@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-use anyhow::Context;
-use netlink_packet_utils::{
-    nla::{DefaultNla, Nla, NlaBuffer},
-    DecodeError, Parseable,
-};
 use std::net::{IpAddr, Ipv6Addr};
+
+use netlink_packet_core::{
+    DecodeError, DefaultNla, ErrorContext, Nla, NlaBuffer, Parseable,
+};
 
 use crate::ip::{emit_ip_addr, parse_ipv6_addr};
 
@@ -15,10 +14,11 @@ const SEG6_IPTUN_MODE_ENCAP: u32 = 1;
 //const SEG6_IPTUN_MODE_ENCAP_RED: u32 = 3;
 //const SEG6_IPTUN_MODE_L2ENCAP_RED: u32 = 4;
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
 #[non_exhaustive]
 pub enum Seg6Mode {
     // Inline mode for Seg6
+    #[default]
     Inline,
     // Encapsulation mode for Seg6
     Encap,
@@ -106,7 +106,7 @@ buffer!(Seg6SegmentBuffer(SEG6_SEGMENT_LEN) {
 
 /// Netlink attributes for `RTA_ENCAP` with `RTA_ENCAP_TYPE` set to
 /// `LWTUNNEL_ENCAP_SEG6`.
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, Default)]
 #[non_exhaustive]
 pub struct Seg6Header {
     // Operation mode
@@ -200,7 +200,7 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
 {
     fn parse(
         buf: &NlaBuffer<&'a T>,
-    ) -> Result<Self, netlink_packet_utils::DecodeError> {
+    ) -> Result<Self, netlink_packet_core::DecodeError> {
         let payload = buf.value();
         Ok(match buf.kind() {
             SEG6_IPTUNNEL_SRH => {

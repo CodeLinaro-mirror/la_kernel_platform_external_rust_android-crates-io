@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use netlink_packet_utils::{Emitable, Parseable};
+use netlink_packet_core::{Emitable, Parseable};
 
 use crate::{
     neighbour::{
@@ -28,7 +28,7 @@ fn test_bridge_neighbour_show() {
             flags: NeighbourFlags::Own,
             kind: RouteType::Unspec,
         },
-        attributes: vec![NeighbourAttribute::LinkLocalAddress(vec![
+        attributes: vec![NeighbourAttribute::LinkLayerAddress(vec![
             1, 0, 94, 0, 0, 1,
         ])],
     };

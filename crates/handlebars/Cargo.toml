@@ -10,10 +10,10 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
-edition = "2021"
-rust-version = "1.73"
+edition = "2024"
+rust-version = "1.85"
 name = "handlebars"
-version = "6.3.2"
+version = "6.4.1"
 authors = ["Ning Sun <sunng@pm.me>"]
 build = false
 autolib = false
@@ -61,10 +61,6 @@ string_helpers = ["heck"]
 [lib]
 name = "handlebars"
 path = "src/lib.rs"
-
-[[bin]]
-name = "handlebars-cli"
-path = "src/cli.rs"
 
 [[example]]
 name = "block_helper_macro_let"
@@ -140,6 +136,10 @@ name = "root_var"
 path = "tests/root_var.rs"
 
 [[test]]
+name = "scoped_inline"
+path = "tests/scoped_inline.rs"
+
+[[test]]
 name = "subexpression"
 path = "tests/subexpression.rs"
 
@@ -170,10 +170,10 @@ version = "0.4.0"
 version = "1.2.0"
 
 [dependencies.pest]
-version = "2.1.0"
+version = "2.2.0"
 
 [dependencies.pest_derive]
-version = "2.1.0"
+version = "2.2.0"
 
 [dependencies.rhai]
 version = "1.16.1"
@@ -202,7 +202,7 @@ version = "2.2.3"
 optional = true
 
 [dev-dependencies.criterion]
-version = "0.5"
+version = "0.8"
 
 [dev-dependencies.env_logger]
 version = "0.11"
@@ -214,7 +214,7 @@ version = "1.0.75"
 version = "3.0.0"
 
 [dev-dependencies.time]
-version = "0.3.7"
+version = "0.3.47"
 features = [
     "serde",
     "formatting",
@@ -225,7 +225,7 @@ features = [
 version = "0.12"
 
 [target."cfg(unix)".dev-dependencies.pprof]
-version = "0.14"
+version = "0.15"
 features = [
     "flamegraph",
     "prost-codec",

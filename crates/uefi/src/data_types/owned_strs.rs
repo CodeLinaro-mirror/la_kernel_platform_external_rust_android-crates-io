@@ -2,8 +2,8 @@
 
 use super::chars::{Char16, NUL_16};
 use super::strs::{CStr16, FromSliceWithNulError};
-use crate::data_types::strs::EqStrUntilNul;
 use crate::data_types::UnalignedSlice;
+use crate::data_types::strs::EqStrUntilNul;
 use crate::polyfill::vec_into_raw_parts;
 use alloc::borrow::{Borrow, ToOwned};
 use alloc::string::String;
@@ -101,13 +101,13 @@ impl CString16 {
 
     /// Returns the number of characters without the trailing null character.
     #[must_use]
-    pub fn num_chars(&self) -> usize {
+    pub const fn num_chars(&self) -> usize {
         self.0.len() - 1
     }
 
     /// Returns if the string is empty. This ignores the null character.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.num_chars() == 0
     }
 }

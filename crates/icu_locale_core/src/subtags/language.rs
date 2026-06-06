@@ -6,7 +6,8 @@ impl_tinystr_subtag!(
     /// A language subtag (examples: `"en"`, `"csb"`, `"zh"`, `"und"`, etc.)
     ///
     /// [`Language`] represents a Unicode base language code conformant to the
-    /// [`unicode_language_id`] field of the Language and Locale Identifier.
+    /// [`unicode_language_subtag`] field of the Language and Locale Identifier,
+    /// i.e. an [ISO 639] value.
     ///
     /// # Examples
     ///
@@ -25,14 +26,15 @@ impl_tinystr_subtag!(
     /// ```
     /// use icu::locale::subtags::Language;
     ///
-    /// assert_eq!(Language::default().as_str(), "und");
+    /// assert_eq!(Language::UNKNOWN.as_str(), "und");
     /// ```
     ///
     /// `Notice`: ICU4X uses a narrow form of language subtag of 2-3 characters.
     /// The specification allows language subtag to optionally also be 5-8 characters
     /// but that form has not been used and ICU4X does not support it right now.
     ///
-    /// [`unicode_language_id`]: https://unicode.org/reports/tr35/#unicode_language_id
+    /// [`unicode_language_subtag`]: https://unicode.org/reports/tr35/#unicode_language_subtag_validity
+    /// [ISO 639]: https://en.wikipedia.org/wiki/ISO_639
     Language,
     subtags,
     language,
@@ -48,35 +50,12 @@ impl_tinystr_subtag!(
 );
 
 impl Language {
-    /// The default undefined language "und". Same as [`default()`](Default::default()).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use icu::locale::subtags::Language;
-    ///
-    /// assert_eq!(Language::default(), Language::UND);
-    /// ```
-    pub const UND: Self = if let Ok(o) = Self::try_from_utf8(b"und") {
-        o
-    } else {
-        panic!("Failed")
-    };
+    /// The unknown language "und".
+    pub const UNKNOWN: Self = language!("und");
 
-    /// Const-friendly version of [`Default::default`].
-    pub const fn default() -> Self {
-        Self::UND
-    }
-
-    /// Tests if the [`Language`] subtag is the default one (`"und"`).
+    /// Whether this [`Language`] equals [`Language::UNKNOWN`].
     #[inline]
-    pub const fn is_default(self) -> bool {
-        matches!(self, Self::UND)
-    }
-}
-
-impl Default for Language {
-    fn default() -> Language {
-        Self::default()
+    pub const fn is_unknown(self) -> bool {
+        matches!(self, Self::UNKNOWN)
     }
 }

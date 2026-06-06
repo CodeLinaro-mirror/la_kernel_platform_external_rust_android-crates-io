@@ -1,5 +1,7 @@
 {
-  "features": [],
-  "run_cargo": false,
-  "min_sdk_version": "29"
+  "features": [
+    "real-sys"
+  ],
+  "min_sdk_version": "29",
+  "run_cargo": false
 }

@@ -18,10 +18,23 @@ rust_library {
     host_supported: true,
     crate_name: "memmap2",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.9.7",
+    cargo_pkg_version: "0.9.10",
     crate_root: "src/lib.rs",
     edition: "2021",
-    rustlibs: ["liblibc"],
+    target: {
+        android: {
+            rustlibs: ["liblibc"],
+        },
+        darwin: {
+            rustlibs: ["liblibc"],
+        },
+        host_linux: {
+            rustlibs: ["liblibc"],
+        },
+        windows: {
+            enabled: true,
+        },
+    },
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
@@ -29,11 +42,6 @@ rust_library {
     product_available: true,
     vendor_available: true,
     min_sdk_version: "29",
-    target: {
-        windows: {
-            enabled: true,
-        },
-    },
 }
 
 rust_test {
@@ -41,7 +49,7 @@ rust_test {
     host_supported: true,
     crate_name: "memmap2",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.9.7",
+    cargo_pkg_version: "0.9.10",
     crate_root: "src/lib.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
@@ -49,11 +57,17 @@ rust_test {
         unit_test: true,
     },
     edition: "2021",
-    rustlibs: [
-        "liblibc",
-        "libtempfile",
-    ],
+    rustlibs: ["libtempfile"],
     target: {
+        android: {
+            rustlibs: ["liblibc"],
+        },
+        darwin: {
+            rustlibs: ["liblibc"],
+        },
+        host_linux: {
+            rustlibs: ["liblibc"],
+        },
         windows: {
             enabled: true,
         },

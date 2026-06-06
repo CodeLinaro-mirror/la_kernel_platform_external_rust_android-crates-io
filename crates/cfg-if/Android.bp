@@ -18,7 +18,7 @@ rust_test {
     host_supported: true,
     crate_name: "cfg_if",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.1",
+    cargo_pkg_version: "1.0.4",
     crate_root: "src/lib.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
@@ -26,6 +26,11 @@ rust_test {
         unit_test: true,
     },
     edition: "2018",
+    target: {
+        windows: {
+            enabled: true,
+        },
+    },
 }
 
 rust_test {
@@ -33,7 +38,7 @@ rust_test {
     host_supported: true,
     crate_name: "xcrate",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.1",
+    cargo_pkg_version: "1.0.4",
     crate_root: "tests/xcrate.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
@@ -42,23 +47,38 @@ rust_test {
     },
     edition: "2018",
     rustlibs: ["libcfg_if"],
+    target: {
+        windows: {
+            enabled: true,
+        },
+    },
 }
 
 rust_library {
     name: "libcfg_if",
+    defaults: ["rust_baremetal_nostd_defaults"],
     host_supported: true,
     crate_name: "cfg_if",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.1",
+    cargo_pkg_version: "1.0.4",
     crate_root: "src/lib.rs",
     edition: "2018",
+    target: {
+        windows: {
+            enabled: true,
+        },
+    },
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
     ],
     product_available: true,
+    recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
+    no_std: {
+        enabled: true,
+    },
 }
 
 dirgroup {

@@ -633,7 +633,7 @@ macro_rules! impl_serde_affine2 {
 }
 
 macro_rules! impl_serde_affine3 {
-    ($t:ty, $affine3:ident) => {
+    ($testname:ident, $t:ty, $affine3:ident) => {
         /// Serialize as a sequence of 12 values.
         impl Serialize for $affine3 {
             fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -692,7 +692,7 @@ macro_rules! impl_serde_affine3 {
         }
 
         #[test]
-        fn test_affine3_serde() {
+        fn $testname() {
             let a = $affine3::from_cols_array(&[
                 1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 3.0, 4.0, 5.0, 6.0,
             ]);
@@ -738,7 +738,7 @@ macro_rules! impl_serde_vec_types {
 macro_rules! impl_serde_float_types {
     ($t:ty, $affine2:ident, $affine3:ident, $mat2:ident, $mat3:ident, $mat4:ident, $quat:ident, $vec2:ident, $vec3:ident, $vec4:ident) => {
         impl_serde_affine2!($t, $affine2);
-        impl_serde_affine3!($t, $affine3);
+        impl_serde_affine3!(test_affine3_serde, $t, $affine3);
         impl_serde_mat2!($t, $mat2);
         impl_serde_mat3!($t, $mat3);
         impl_serde_mat4!($t, $mat4);
@@ -755,6 +755,7 @@ mod test_f32 {
     pub const V4: f32 = 4.0;
 }
 
+#[cfg(feature = "f64")]
 #[cfg(test)]
 mod test_f64 {
     pub const V1: f64 = 1.0;
@@ -763,6 +764,7 @@ mod test_f64 {
     pub const V4: f64 = 4.0;
 }
 
+#[cfg(feature = "i8")]
 #[cfg(test)]
 mod test_i8 {
     pub const V1: i8 = 1;
@@ -771,6 +773,7 @@ mod test_i8 {
     pub const V4: i8 = 4;
 }
 
+#[cfg(feature = "i16")]
 #[cfg(test)]
 mod test_i16 {
     pub const V1: i16 = 1;
@@ -779,6 +782,7 @@ mod test_i16 {
     pub const V4: i16 = 4;
 }
 
+#[cfg(feature = "i32")]
 #[cfg(test)]
 mod test_i32 {
     pub const V1: i32 = 1;
@@ -787,6 +791,7 @@ mod test_i32 {
     pub const V4: i32 = 4;
 }
 
+#[cfg(feature = "i64")]
 #[cfg(test)]
 mod test_i64 {
     pub const V1: i64 = 1;
@@ -795,6 +800,16 @@ mod test_i64 {
     pub const V4: i64 = 4;
 }
 
+#[cfg(feature = "isize")]
+#[cfg(test)]
+mod test_isize {
+    pub const V1: isize = 1;
+    pub const V2: isize = 2;
+    pub const V3: isize = 3;
+    pub const V4: isize = 4;
+}
+
+#[cfg(feature = "u8")]
 #[cfg(test)]
 mod test_u8 {
     pub const V1: u8 = 1;
@@ -803,6 +818,7 @@ mod test_u8 {
     pub const V4: u8 = 4;
 }
 
+#[cfg(feature = "u16")]
 #[cfg(test)]
 mod test_u16 {
     pub const V1: u16 = 1;
@@ -811,6 +827,7 @@ mod test_u16 {
     pub const V4: u16 = 4;
 }
 
+#[cfg(feature = "u32")]
 #[cfg(test)]
 mod test_u32 {
     pub const V1: u32 = 1;
@@ -819,6 +836,7 @@ mod test_u32 {
     pub const V4: u32 = 4;
 }
 
+#[cfg(feature = "u64")]
 #[cfg(test)]
 mod test_u64 {
     pub const V1: u64 = 1;
@@ -827,6 +845,7 @@ mod test_u64 {
     pub const V4: u64 = 4;
 }
 
+#[cfg(feature = "usize")]
 #[cfg(test)]
 mod test_usize {
     pub const V1: usize = 1;
@@ -879,7 +898,7 @@ mod bool {
     #[cfg(not(feature = "scalar-math"))]
     use crate::{BVec3A, BVec4A};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1038,18 +1057,22 @@ mod f32 {
     use super::test_f32::*;
     #[cfg(test)]
     use super::test_float::*;
-    use crate::{Affine2, Affine3A, Mat2, Mat3, Mat3A, Mat4, Quat, Vec2, Vec3, Vec3A, Vec4};
+    use crate::{
+        Affine2, Affine3, Affine3A, Mat2, Mat3, Mat3A, Mat4, Quat, Vec2, Vec3, Vec3A, Vec4,
+    };
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
 
-    impl_serde_float_types!(f32, Affine2, Affine3A, Mat2, Mat3, Mat4, Quat, Vec2, Vec3, Vec4);
+    impl_serde_float_types!(f32, Affine2, Affine3, Mat2, Mat3, Mat4, Quat, Vec2, Vec3, Vec4);
+    impl_serde_affine3!(test_affine3a_serde, f32, Affine3A);
     impl_serde_mat3!(f32, Mat3A, test_mat3a_serde);
     impl_serde_vec3!(f32, Vec3A, test_vec3a_serde);
 }
 
+#[cfg(feature = "f64")]
 mod f64 {
     #[cfg(test)]
     use super::test_f64::*;
@@ -1057,7 +1080,7 @@ mod f64 {
     use super::test_float::*;
     use crate::{DAffine2, DAffine3, DMat2, DMat3, DMat4, DQuat, DVec2, DVec3, DVec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1067,6 +1090,7 @@ mod f64 {
     );
 }
 
+#[cfg(feature = "i8")]
 mod i8 {
     #[cfg(test)]
     use super::test_i8::*;
@@ -1074,7 +1098,7 @@ mod i8 {
     use super::test_int::*;
     use crate::{I8Vec2, I8Vec3, I8Vec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1082,6 +1106,7 @@ mod i8 {
     impl_serde_vec_types!(i8, I8Vec2, I8Vec3, I8Vec4);
 }
 
+#[cfg(feature = "i16")]
 mod i16 {
     #[cfg(test)]
     use super::test_i16::*;
@@ -1089,7 +1114,7 @@ mod i16 {
     use super::test_int::*;
     use crate::{I16Vec2, I16Vec3, I16Vec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1097,6 +1122,7 @@ mod i16 {
     impl_serde_vec_types!(i16, I16Vec2, I16Vec3, I16Vec4);
 }
 
+#[cfg(feature = "i32")]
 mod i32 {
     #[cfg(test)]
     use super::test_i32::*;
@@ -1104,7 +1130,7 @@ mod i32 {
     use super::test_int::*;
     use crate::{IVec2, IVec3, IVec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1112,6 +1138,7 @@ mod i32 {
     impl_serde_vec_types!(i32, IVec2, IVec3, IVec4);
 }
 
+#[cfg(feature = "i64")]
 mod i64 {
     #[cfg(test)]
     use super::test_i64::*;
@@ -1119,7 +1146,7 @@ mod i64 {
     use super::test_int::*;
     use crate::{I64Vec2, I64Vec3, I64Vec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1127,6 +1154,23 @@ mod i64 {
     impl_serde_vec_types!(i64, I64Vec2, I64Vec3, I64Vec4);
 }
 
+#[cfg(feature = "isize")]
+mod isize {
+    #[cfg(test)]
+    use super::test_int::*;
+    #[cfg(test)]
+    use super::test_isize::*;
+    use crate::{ISizeVec2, ISizeVec3, ISizeVec4};
+    use core::fmt;
+    use serde_core::{
+        de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
+        ser::{Serialize, SerializeTupleStruct, Serializer},
+    };
+
+    impl_serde_vec_types!(isize, ISizeVec2, ISizeVec3, ISizeVec4);
+}
+
+#[cfg(feature = "u8")]
 mod u8 {
     #[cfg(test)]
     use super::test_int::*;
@@ -1134,7 +1178,7 @@ mod u8 {
     use super::test_u8::*;
     use crate::{U8Vec2, U8Vec3, U8Vec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1142,6 +1186,7 @@ mod u8 {
     impl_serde_vec_types!(u8, U8Vec2, U8Vec3, U8Vec4);
 }
 
+#[cfg(feature = "u16")]
 mod u16 {
     #[cfg(test)]
     use super::test_int::*;
@@ -1149,7 +1194,7 @@ mod u16 {
     use super::test_u16::*;
     use crate::{U16Vec2, U16Vec3, U16Vec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1157,6 +1202,7 @@ mod u16 {
     impl_serde_vec_types!(u16, U16Vec2, U16Vec3, U16Vec4);
 }
 
+#[cfg(feature = "u32")]
 mod u32 {
     #[cfg(test)]
     use super::test_int::*;
@@ -1164,7 +1210,7 @@ mod u32 {
     use super::test_u32::*;
     use crate::{UVec2, UVec3, UVec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1172,6 +1218,7 @@ mod u32 {
     impl_serde_vec_types!(u32, UVec2, UVec3, UVec4);
 }
 
+#[cfg(feature = "u64")]
 mod u64 {
     #[cfg(test)]
     use super::test_int::*;
@@ -1179,7 +1226,7 @@ mod u64 {
     use super::test_u64::*;
     use crate::{U64Vec2, U64Vec3, U64Vec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1187,6 +1234,7 @@ mod u64 {
     impl_serde_vec_types!(u64, U64Vec2, U64Vec3, U64Vec4);
 }
 
+#[cfg(feature = "usize")]
 mod usize {
     #[cfg(test)]
     use super::test_int::*;
@@ -1194,7 +1242,7 @@ mod usize {
     use super::test_usize::*;
     use crate::{USizeVec2, USizeVec3, USizeVec4};
     use core::fmt;
-    use serde::{
+    use serde_core::{
         de::{self, Deserialize, Deserializer, SeqAccess, Visitor},
         ser::{Serialize, SerializeTupleStruct, Serializer},
     };
@@ -1205,89 +1253,89 @@ mod usize {
 mod euler {
     use crate::EulerRot;
 
-    impl serde::Serialize for EulerRot {
-        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    impl serde_core::Serialize for EulerRot {
+        fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             match *self {
-                EulerRot::ZYX => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 0u32, "ZYX")
-                }
-                EulerRot::ZXY => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 1u32, "ZXY")
-                }
-                EulerRot::YXZ => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 2u32, "YXZ")
-                }
-                EulerRot::YZX => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 3u32, "YZX")
-                }
-                EulerRot::XYZ => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 4u32, "XYZ")
-                }
-                EulerRot::XZY => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 5u32, "XZY")
-                }
-                EulerRot::ZYZ => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 6u32, "ZYZ")
-                }
-                EulerRot::ZXZ => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 7u32, "ZXZ")
-                }
-                EulerRot::YXY => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 8u32, "YXY")
-                }
-                EulerRot::YZY => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 9u32, "YZY")
-                }
-                EulerRot::XYX => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 10u32, "XYX")
-                }
-                EulerRot::XZX => {
-                    serde::Serializer::serialize_unit_variant(serializer, "EulerRot", 11u32, "XZX")
-                }
-                EulerRot::ZYXEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::ZYX => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 0u32, "ZYX",
+                ),
+                EulerRot::ZXY => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 1u32, "ZXY",
+                ),
+                EulerRot::YXZ => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 2u32, "YXZ",
+                ),
+                EulerRot::YZX => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 3u32, "YZX",
+                ),
+                EulerRot::XYZ => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 4u32, "XYZ",
+                ),
+                EulerRot::XZY => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 5u32, "XZY",
+                ),
+                EulerRot::ZYZ => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 6u32, "ZYZ",
+                ),
+                EulerRot::ZXZ => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 7u32, "ZXZ",
+                ),
+                EulerRot::YXY => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 8u32, "YXY",
+                ),
+                EulerRot::YZY => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 9u32, "YZY",
+                ),
+                EulerRot::XYX => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 10u32, "XYX",
+                ),
+                EulerRot::XZX => serde_core::Serializer::serialize_unit_variant(
+                    serializer, "EulerRot", 11u32, "XZX",
+                ),
+                EulerRot::ZYXEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 12u32, "ZYXEx",
                 ),
-                EulerRot::ZXYEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::ZXYEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 13u32, "ZXYEx",
                 ),
-                EulerRot::YXZEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::YXZEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 14u32, "YXZEx",
                 ),
-                EulerRot::YZXEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::YZXEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 15u32, "YZXEx",
                 ),
-                EulerRot::XYZEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::XYZEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 16u32, "XYZEx",
                 ),
-                EulerRot::XZYEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::XZYEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 17u32, "XZYEx",
                 ),
-                EulerRot::ZYZEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::ZYZEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 18u32, "ZYZEx",
                 ),
-                EulerRot::ZXZEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::ZXZEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 19u32, "ZXZEx",
                 ),
-                EulerRot::YXYEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::YXYEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 20u32, "YXYEx",
                 ),
-                EulerRot::YZYEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::YZYEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 21u32, "YZYEx",
                 ),
-                EulerRot::XYXEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::XYXEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 22u32, "XYXEx",
                 ),
-                EulerRot::XZXEx => serde::Serializer::serialize_unit_variant(
+                EulerRot::XZXEx => serde_core::Serializer::serialize_unit_variant(
                     serializer, "EulerRot", 23u32, "XZXEx",
                 ),
             }
         }
     }
 
-    impl<'de> serde::Deserialize<'de> for EulerRot {
+    impl<'de> serde_core::Deserialize<'de> for EulerRot {
         fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
         where
-            D: serde::Deserializer<'de>,
+            D: serde_core::Deserializer<'de>,
         {
             #[allow(clippy::upper_case_acronyms)]
             enum Field {
@@ -1318,14 +1366,14 @@ mod euler {
             }
             struct FieldVisitor;
 
-            impl serde::de::Visitor<'_> for FieldVisitor {
+            impl serde_core::de::Visitor<'_> for FieldVisitor {
                 type Value = Field;
                 fn expecting(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                     core::fmt::Formatter::write_str(formatter, "a variant identifier")
                 }
                 fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
                 where
-                    E: serde::de::Error,
+                    E: serde_core::de::Error,
                 {
                     match value {
                         0u64 => Ok(Field::ZYX),
@@ -1353,15 +1401,15 @@ mod euler {
                         21u64 => Ok(Field::YZYEx),
                         22u64 => Ok(Field::XYXEx),
                         23u64 => Ok(Field::XZXEx),
-                        _ => Err(serde::de::Error::invalid_value(
-                            serde::de::Unexpected::Unsigned(value),
+                        _ => Err(serde_core::de::Error::invalid_value(
+                            serde_core::de::Unexpected::Unsigned(value),
                             &"variant index 0 <= i < 24",
                         )),
                     }
                 }
                 fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
                 where
-                    E: serde::de::Error,
+                    E: serde_core::de::Error,
                 {
                     match value {
                         "ZYX" => Ok(Field::ZYX),
@@ -1388,12 +1436,12 @@ mod euler {
                         "YZYEx" => Ok(Field::YZYEx),
                         "XYXEx" => Ok(Field::XYXEx),
                         "XZXEx" => Ok(Field::XZXEx),
-                        _ => Err(serde::de::Error::unknown_variant(value, VARIANTS)),
+                        _ => Err(serde_core::de::Error::unknown_variant(value, VARIANTS)),
                     }
                 }
                 fn visit_bytes<E>(self, value: &[u8]) -> Result<Self::Value, E>
                 where
-                    E: serde::de::Error,
+                    E: serde_core::de::Error,
                 {
                     match value {
                         b"ZYX" => Ok(Field::ZYX),
@@ -1426,25 +1474,25 @@ mod euler {
                             #[cfg(not(feature = "std"))]
                             let value =
                                 core::str::from_utf8(value).unwrap_or("\u{fffd}\u{fffd}\u{fffd}");
-                            Err(serde::de::Error::unknown_variant(value, VARIANTS))
+                            Err(serde_core::de::Error::unknown_variant(value, VARIANTS))
                         }
                     }
                 }
             }
-            impl<'de> serde::Deserialize<'de> for Field {
+            impl<'de> serde_core::Deserialize<'de> for Field {
                 #[inline]
                 fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
                 where
-                    D: serde::Deserializer<'de>,
+                    D: serde_core::Deserializer<'de>,
                 {
-                    serde::Deserializer::deserialize_identifier(deserializer, FieldVisitor)
+                    serde_core::Deserializer::deserialize_identifier(deserializer, FieldVisitor)
                 }
             }
             struct Visitor<'de> {
                 marker: core::marker::PhantomData<EulerRot>,
                 lifetime: core::marker::PhantomData<&'de ()>,
             }
-            impl<'de> serde::de::Visitor<'de> for Visitor<'de> {
+            impl<'de> serde_core::de::Visitor<'de> for Visitor<'de> {
                 type Value = EulerRot;
                 fn expecting(
                     &self,
@@ -1454,104 +1502,104 @@ mod euler {
                 }
                 fn visit_enum<A>(self, data: A) -> Result<Self::Value, A::Error>
                 where
-                    A: serde::de::EnumAccess<'de>,
+                    A: serde_core::de::EnumAccess<'de>,
                 {
-                    match serde::de::EnumAccess::variant(data)? {
+                    match serde_core::de::EnumAccess::variant(data)? {
                         (Field::ZYX, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::ZYX)
                         }
                         (Field::ZXY, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::ZXY)
                         }
                         (Field::YXZ, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::YXZ)
                         }
                         (Field::YZX, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::YZX)
                         }
                         (Field::XYZ, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::XYZ)
                         }
                         (Field::XZY, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::XZY)
                         }
 
                         (Field::ZYZ, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::ZYZ)
                         }
                         (Field::ZXZ, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::ZXZ)
                         }
                         (Field::YXY, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::YXY)
                         }
                         (Field::YZY, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::YZY)
                         }
                         (Field::XYX, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::XYX)
                         }
                         (Field::XZX, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::XZX)
                         }
                         (Field::ZYXEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::ZYXEx)
                         }
                         (Field::ZXYEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::ZXYEx)
                         }
                         (Field::YXZEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::YXZEx)
                         }
                         (Field::YZXEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::YZXEx)
                         }
                         (Field::XYZEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::XYZEx)
                         }
                         (Field::XZYEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::XZYEx)
                         }
                         (Field::ZYZEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::ZYZEx)
                         }
                         (Field::ZXZEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::ZXZEx)
                         }
                         (Field::YXYEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::YXYEx)
                         }
                         (Field::YZYEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::YZYEx)
                         }
                         (Field::XYXEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::XYXEx)
                         }
                         (Field::XZXEx, variant) => {
-                            serde::de::VariantAccess::unit_variant(variant)?;
+                            serde_core::de::VariantAccess::unit_variant(variant)?;
                             Ok(EulerRot::XZXEx)
                         }
                     }
@@ -1562,7 +1610,7 @@ mod euler {
                 "ZYXEx", "ZXYEx", "YXZEx", "YZXEx", "XYZEx", "XZYEx", "ZYZEx", "ZXZEx", "YXYEx",
                 "YZYEx", "XYXEx", "XZXEx",
             ];
-            serde::Deserializer::deserialize_enum(
+            serde_core::Deserializer::deserialize_enum(
                 deserializer,
                 "EulerRot",
                 VARIANTS,

@@ -1,17 +1,17 @@
 name: "itoa"
 description: "Fast integer primitive to string conversion"
 third_party {
-  version: "1.0.15"
+  version: "1.0.18"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
+    year: 2026
     month: 3
-    day: 5
+    day: 24
   }
   homepage: "https://crates.io/crates/itoa"
   identifier {
-    type: "Archive"
-    value: "https://static.crates.io/crates/itoa/itoa-1.0.15.crate"
-    version: "1.0.15"
+    type: "crates.io"
+    value: "itoa"
+    version: "1.0.18"
   }
 }

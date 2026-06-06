@@ -18,7 +18,7 @@ rust_library {
     host_supported: true,
     crate_name: "mockall",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.13.1",
+    cargo_pkg_version: "0.14.0",
     crate_root: "src/lib.rs",
     edition: "2021",
     rustlibs: [
@@ -36,4 +36,10 @@ rust_library {
     product_available: true,
     vendor_available: true,
     min_sdk_version: "29",
+}
+
+dirgroup {
+    name: "trusty_dirgroup_external_rust_crates_mockall",
+    visibility: ["//trusty/vendor/google/aosp/scripts"],
+    dirs: ["."],
 }

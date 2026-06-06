@@ -2,13 +2,10 @@
 
 use std::os::unix::io::RawFd;
 
-use anyhow::Context;
-use byteorder::{ByteOrder, NativeEndian};
-use netlink_packet_utils::{
-    nla::{DefaultNla, Nla, NlaBuffer, NlasIterator, NLA_F_NESTED},
-    parsers::{parse_i32, parse_string, parse_u32, parse_u8},
-    traits::{Emitable, Parseable, ParseableParametrized},
-    DecodeError,
+use netlink_packet_core::{
+    emit_i32, emit_u32, parse_i32, parse_string, parse_u32, parse_u8,
+    DecodeError, DefaultNla, Emitable, ErrorContext, Nla, NlaBuffer,
+    NlasIterator, Parseable, ParseableParametrized, NLA_F_NESTED,
 };
 
 #[cfg(any(
@@ -26,6 +23,7 @@ use super::proto_info::VecLinkProtoInfoBridge;
 use super::{
     af_spec::VecAfSpecUnspec,
     buffer_tool::expand_buffer_if_small,
+    devlink_port::DevlinkPort,
     ext_mask::VecLinkExtentMask,
     link_info::VecLinkInfo,
     proto_info::VecLinkProtoInfoInet6,
@@ -33,10 +31,10 @@ use super::{
     stats::LINK_STATS_LEN,
     stats64::LINK_STATS64_LEN,
     xdp::VecLinkXdp,
-    AfSpecBridge, AfSpecUnspec, LinkEvent, LinkExtentMask, LinkInfo,
+    AfSpecBridge, AfSpecUnspec, LinkEvent, LinkExtentMask, LinkInfo, LinkMode,
     LinkPhysId, LinkProtoInfoBridge, LinkProtoInfoInet6,
-    LinkProtocolDownReason, LinkVfInfo, LinkVfPort, LinkWirelessEvent, LinkXdp,
-    Map, MapBuffer, Prop, State, Stats, Stats64, Stats64Buffer, StatsBuffer,
+    LinkProtocolDownReason, LinkVfInfo, LinkVfPort, LinkXdp, Map, MapBuffer,
+    Prop, State, Stats, Stats64, Stats64Buffer, StatsBuffer, WirelessEvent,
 };
 use crate::AddressFamily;
 
@@ -97,8 +95,6 @@ const IFLA_MAX_MTU: u16 = 51;
 const IFLA_PROP_LIST: u16 = 52;
 const IFLA_PERM_ADDRESS: u16 = 54;
 const IFLA_PROTO_DOWN_REASON: u16 = 55;
-
-/* TODO:(Gris Ge)
 const IFLA_PARENT_DEV_NAME: u16 = 56;
 const IFLA_PARENT_DEV_BUS_NAME: u16 = 57;
 const IFLA_GRO_MAX_SIZE: u16 = 58;
@@ -106,7 +102,13 @@ const IFLA_TSO_MAX_SIZE: u16 = 59;
 const IFLA_TSO_MAX_SEGS: u16 = 60;
 const IFLA_ALLMULTI: u16 = 61;
 const IFLA_DEVLINK_PORT: u16 = 62;
-*/
+const IFLA_GSO_IPV4_MAX_SIZE: u16 = 63;
+const IFLA_GRO_IPV4_MAX_SIZE: u16 = 64;
+// const IFLA_DPLL_PIN: u16 = 65;
+// const IFLA_MAX_PACING_OFFLOAD_HORIZON: u16 = 66;
+const IFLA_NETNS_IMMUTABLE: u16 = 67;
+// const IFLA_HEADROOM: u16 = 68;
+// const IFLA_TAILROOM: u16 = 69;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 #[non_exhaustive]
@@ -124,10 +126,10 @@ pub enum LinkAttribute {
     CarrierDownCount(u32),
     NewIfIndex(i32),
     LinkInfo(Vec<LinkInfo>),
-    Wireless(LinkWirelessEvent),
     ProtoInfoBridge(Vec<LinkProtoInfoBridge>),
     ProtoInfoInet6(Vec<LinkProtoInfoInet6>),
     ProtoInfoUnknown(DefaultNla),
+    Wireless(WirelessEvent),
     PropList(Vec<Prop>),
     ProtoDownReason(Vec<LinkProtocolDownReason>),
     Address(Vec<u8>),
@@ -139,7 +141,7 @@ pub enum LinkAttribute {
     Qdisc(String),
     IfAlias(String),
     PhysPortName(String),
-    Mode(u8),
+    Mode(LinkMode),
     Carrier(u8),
     ProtoDown(u8),
     Mtu(u32),
@@ -171,6 +173,16 @@ pub enum LinkAttribute {
     AfSpecUnspec(Vec<AfSpecUnspec>),
     AfSpecBridge(Vec<AfSpecBridge>),
     AfSpecUnknown(Vec<u8>),
+    ParentDevName(String),
+    ParentDevBusName(String),
+    GroMaxSize(u32),
+    TsoMaxSize(u32),
+    TsoMaxSegs(u32),
+    AllMulticast(u32),
+    GsoIpv4MaxSize(u32),
+    GroIpv4MaxSize(u32),
+    NetnsImmutable(bool),
+    DevlinkPort(Vec<DevlinkPort>),
     Other(DefaultNla),
 }
 
@@ -183,7 +195,6 @@ impl Nla for LinkAttribute {
             Self::PhysPortId(v) => v.buffer_len(),
             Self::PhysSwitchId(v) => v.buffer_len(),
             Self::Event(v) => v.buffer_len(),
-            Self::Wireless(v) => v.buffer_len(),
             Self::ProtoInfoBridge(v) => v.as_slice().buffer_len(),
             Self::ProtoInfoInet6(v) => v.as_slice().buffer_len(),
             Self::ProtoDownReason(v) => v.as_slice().buffer_len(),
@@ -196,9 +207,14 @@ impl Nla for LinkAttribute {
             Self::IfName(string)
             | Self::Qdisc(string)
             | Self::IfAlias(string)
-            | Self::PhysPortName(string) => string.len() + 1,
+            | Self::PhysPortName(string)
+            | Self::ParentDevName(string)
+            | Self::ParentDevBusName(string) => string.len() + 1,
 
-            Self::Mode(_) | Self::Carrier(_) | Self::ProtoDown(_) => 1,
+            Self::Mode(_) => 1,
+            Self::Carrier(_) | Self::ProtoDown(_) => 1,
+
+            Self::NetnsImmutable(_) => 1,
 
             Self::Mtu(_)
             | Self::NewNetnsId(_)
@@ -222,7 +238,13 @@ impl Nla for LinkAttribute {
             | Self::CarrierUpCount(_)
             | Self::CarrierDownCount(_)
             | Self::NewIfIndex(_)
-            | Self::MaxMtu(_) => 4,
+            | Self::MaxMtu(_)
+            | Self::GroMaxSize(_)
+            | Self::TsoMaxSize(_)
+            | Self::TsoMaxSegs(_)
+            | Self::AllMulticast(_)
+            | Self::GsoIpv4MaxSize(_)
+            | Self::GroIpv4MaxSize(_) => 4,
 
             Self::OperState(_) => 1,
             Self::Stats(_) => LINK_STATS_LEN,
@@ -233,7 +255,9 @@ impl Nla for LinkAttribute {
             Self::PropList(nlas) => nlas.as_slice().buffer_len(),
             Self::AfSpecUnspec(nlas) => nlas.as_slice().buffer_len(),
             Self::AfSpecBridge(nlas) => nlas.as_slice().buffer_len(),
+            Self::DevlinkPort(nlas) => nlas.as_slice().buffer_len(),
             Self::ProtoInfoUnknown(attr) => attr.value_len(),
+            Self::Wireless(v) => v.buffer_len(),
             Self::Other(attr) => attr.value_len(),
         }
     }
@@ -246,7 +270,6 @@ impl Nla for LinkAttribute {
             Self::PhysPortId(v) => v.emit(buffer),
             Self::PhysSwitchId(v) => v.emit(buffer),
             Self::Event(v) => v.emit(buffer),
-            Self::Wireless(v) => v.emit(buffer),
             Self::ProtoInfoBridge(v) => v.as_slice().emit(buffer),
             Self::ProtoInfoInet6(v) => v.as_slice().emit(buffer),
             Self::ProtoDownReason(v) => v.as_slice().emit(buffer),
@@ -260,14 +283,17 @@ impl Nla for LinkAttribute {
             Self::IfName(string)
             | Self::Qdisc(string)
             | Self::IfAlias(string)
-            | Self::PhysPortName(string) => {
+            | Self::PhysPortName(string)
+            | Self::ParentDevName(string)
+            | Self::ParentDevBusName(string) => {
                 buffer[..string.len()].copy_from_slice(string.as_bytes());
                 buffer[string.len()] = 0;
             }
+            Self::Mode(v) => buffer[0] = (*v).into(),
 
-            Self::Mode(val) | Self::Carrier(val) | Self::ProtoDown(val) => {
-                buffer[0] = *val
-            }
+            Self::Carrier(val) | Self::ProtoDown(val) => buffer[0] = *val,
+
+            Self::NetnsImmutable(val) => buffer[0] = u8::from(*val),
 
             Self::Mtu(value)
             | Self::Link(value)
@@ -285,18 +311,24 @@ impl Nla for LinkAttribute {
             | Self::GsoMaxSegs(value)
             | Self::GsoMaxSize(value)
             | Self::MinMtu(value)
-            | Self::MaxMtu(value) => NativeEndian::write_u32(buffer, *value),
+            | Self::MaxMtu(value)
+            | Self::GroMaxSize(value)
+            | Self::TsoMaxSize(value)
+            | Self::TsoMaxSegs(value)
+            | Self::AllMulticast(value)
+            | Self::GsoIpv4MaxSize(value)
+            | Self::GroIpv4MaxSize(value) => emit_u32(buffer, *value).unwrap(),
 
-            Self::ExtMask(value) => NativeEndian::write_u32(
-                buffer,
-                u32::from(&VecLinkExtentMask(value.to_vec())),
-            ),
+            Self::ExtMask(value) => {
+                emit_u32(buffer, u32::from(&VecLinkExtentMask(value.to_vec())))
+                    .unwrap()
+            }
 
             Self::LinkNetNsId(v)
             | Self::NetNsFd(v)
             | Self::NewNetnsId(v)
             | Self::NewIfIndex(v)
-            | Self::IfNetnsId(v) => NativeEndian::write_i32(buffer, *v),
+            | Self::IfNetnsId(v) => emit_i32(buffer, *v).unwrap(),
             Self::Stats(nla) => nla.emit(buffer),
             Self::Map(nla) => nla.emit(buffer),
             Self::Stats64(nla) => nla.emit(buffer),
@@ -306,6 +338,8 @@ impl Nla for LinkAttribute {
             Self::PropList(nlas) => nlas.as_slice().emit(buffer),
             Self::AfSpecUnspec(nlas) => nlas.as_slice().emit(buffer),
             Self::AfSpecBridge(nlas) => nlas.as_slice().emit(buffer),
+            Self::DevlinkPort(nlas) => nlas.as_slice().emit(buffer),
+            Self::Wireless(v) => v.emit(buffer),
             Self::ProtoInfoUnknown(attr) | Self::Other(attr) => {
                 attr.emit_value(buffer)
             }
@@ -320,7 +354,6 @@ impl Nla for LinkAttribute {
             Self::PhysPortId(_) => IFLA_PHYS_PORT_ID,
             Self::PhysSwitchId(_) => IFLA_PHYS_SWITCH_ID,
             Self::LinkInfo(_) => IFLA_LINKINFO,
-            Self::Wireless(_) => IFLA_WIRELESS,
             Self::ProtoInfoBridge(_) | Self::ProtoInfoInet6(_) => IFLA_PROTINFO,
             Self::ProtoInfoUnknown(attr) => attr.kind(),
             Self::Xdp(_) => IFLA_XDP,
@@ -367,6 +400,17 @@ impl Nla for LinkAttribute {
             Self::AfSpecUnspec(_)
             | Self::AfSpecBridge(_)
             | Self::AfSpecUnknown(_) => IFLA_AF_SPEC,
+            Self::Wireless(_) => IFLA_WIRELESS,
+            Self::ParentDevName(_) => IFLA_PARENT_DEV_NAME,
+            Self::ParentDevBusName(_) => IFLA_PARENT_DEV_BUS_NAME,
+            Self::GroMaxSize(_) => IFLA_GRO_MAX_SIZE,
+            Self::TsoMaxSize(_) => IFLA_TSO_MAX_SIZE,
+            Self::TsoMaxSegs(_) => IFLA_TSO_MAX_SEGS,
+            Self::AllMulticast(_) => IFLA_ALLMULTI,
+            Self::GsoIpv4MaxSize(_) => IFLA_GSO_IPV4_MAX_SIZE,
+            Self::GroIpv4MaxSize(_) => IFLA_GRO_IPV4_MAX_SIZE,
+            Self::NetnsImmutable(_) => IFLA_NETNS_IMMUTABLE,
+            Self::DevlinkPort(_) => IFLA_DEVLINK_PORT | NLA_F_NESTED,
             Self::Other(attr) => attr.kind(),
         }
     }
@@ -432,10 +476,6 @@ impl<'a, T: AsRef<[u8]> + ?Sized>
                     format!("invalid IFLA_PHYS_SWITCH_ID value {payload:?}"),
                 )?)
             }
-            IFLA_WIRELESS => Self::Wireless(
-                LinkWirelessEvent::parse(payload)
-                    .context(format!("invalid IFLA_WIRELESS {payload:?}"))?,
-            ),
             IFLA_PROTINFO => {
                 let err = |payload| {
                     format!("invalid IFLA_PROTINFO for AF_INET6 {payload:?}")
@@ -533,9 +573,9 @@ impl<'a, T: AsRef<[u8]> + ?Sized>
                 parse_string(payload)
                     .context("invalid IFLA_PHYS_PORT_NAME value")?,
             ),
-            IFLA_LINKMODE => Self::Mode(
+            IFLA_LINKMODE => Self::Mode(LinkMode::from(
                 parse_u8(payload).context("invalid IFLA_LINKMODE value")?,
-            ),
+            )),
             IFLA_CARRIER => Self::Carrier(
                 parse_u8(payload).context("invalid IFLA_CARRIER value")?,
             ),
@@ -690,6 +730,56 @@ impl<'a, T: AsRef<[u8]> + ?Sized>
                 let err = "invalid IFLA_XDP value";
                 let buf = NlaBuffer::new_checked(payload).context(err)?;
                 Self::Xdp(VecLinkXdp::parse(&buf).context(err)?.0)
+            }
+            IFLA_WIRELESS => Self::Wireless(
+                WirelessEvent::parse(payload)
+                    .context("invalid IFLA_WIRELESS value")?,
+            ),
+            IFLA_PARENT_DEV_NAME => Self::ParentDevName(
+                parse_string(payload)
+                    .context("invalid IFLA_PARENT_DEV_NAME value")?,
+            ),
+            IFLA_PARENT_DEV_BUS_NAME => Self::ParentDevBusName(
+                parse_string(payload)
+                    .context("invalid IFLA_PARENT_DEV_BUS_NAME value")?,
+            ),
+            IFLA_GRO_MAX_SIZE => Self::GroMaxSize(
+                parse_u32(payload)
+                    .context("invalid IFLA_GRO_MAX_SIZE value")?,
+            ),
+            IFLA_TSO_MAX_SIZE => Self::TsoMaxSize(
+                parse_u32(payload)
+                    .context("invalid IFLA_TSO_MAX_SIZE value")?,
+            ),
+            IFLA_TSO_MAX_SEGS => Self::TsoMaxSegs(
+                parse_u32(payload)
+                    .context("invalid IFLA_TSO_MAX_SEGS value")?,
+            ),
+            IFLA_ALLMULTI => Self::AllMulticast(
+                parse_u32(payload).context("invalid IFLA_ALLMULTI value")?,
+            ),
+            IFLA_GSO_IPV4_MAX_SIZE => Self::GsoIpv4MaxSize(
+                parse_u32(payload)
+                    .context("invalid IFLA_GSO_IPV4_MAX_SIZE value")?,
+            ),
+            IFLA_GRO_IPV4_MAX_SIZE => Self::GroIpv4MaxSize(
+                parse_u32(payload)
+                    .context("invalid IFLA_GRO_IPV4_MAX_SIZE value")?,
+            ),
+            IFLA_NETNS_IMMUTABLE => Self::NetnsImmutable(
+                parse_u8(payload)
+                    .context("invalid IFLA_NETNS_IMMUTABLE value")?
+                    != 0,
+            ),
+            IFLA_DEVLINK_PORT => {
+                let err = "invalid IFLA_DEVLINK_PORT value";
+                let mut nlas = vec![];
+                for nla in NlasIterator::new(payload) {
+                    let nla = &nla.context(err)?;
+                    let parsed = DevlinkPort::parse(nla).context(err)?;
+                    nlas.push(parsed);
+                }
+                Self::DevlinkPort(nlas)
             }
             kind => Self::Other(
                 DefaultNla::parse(buf)

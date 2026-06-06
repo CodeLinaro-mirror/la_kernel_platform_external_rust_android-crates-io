@@ -15,10 +15,11 @@ license {
 
 rust_library {
     name: "libzerotrie",
+    defaults: ["rust_baremetal_nostd_defaults"],
     host_supported: true,
     crate_name: "zerotrie",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.2.2",
+    cargo_pkg_version: "0.2.4",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -31,7 +32,7 @@ rust_library {
     ],
     rustlibs: [
         "liblitemap",
-        "libserde",
+        "libserde_core",
         "libyoke",
         "libzerofrom",
         "libzerovec",
@@ -48,6 +49,10 @@ rust_library {
     vendor_ramdisk_available: true,
     ramdisk_available: true,
     min_sdk_version: "29",
+    sdk_version: "29",
+    no_std: {
+        enabled: true,
+    },
     target: {
         linux_bionic: {
             enabled: true,

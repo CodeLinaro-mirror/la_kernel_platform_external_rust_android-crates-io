@@ -20,7 +20,6 @@ targets = [
     { triple = "aarch64-unknown-linux-musl" },
     { triple = "arm-linux-androideabi" },
     { triple = "armv7-linux-androideabi" },
-    { triple = "i686-pc-windows-gnu" },
     { triple = "i686-pc-windows-msvc" },
     { triple = "i686-unknown-linux-gnu" },
     { triple = "i686-unknown-linux-musl" },
@@ -82,7 +81,6 @@ allow = [
     "MIT",
     "MPL-2.0",
     "Unicode-3.0",
-    "Unicode-DFS-2016",
 ]
 # The confidence threshold for detecting a license from license text.
 # The higher the value, the more closely the license text must be to the

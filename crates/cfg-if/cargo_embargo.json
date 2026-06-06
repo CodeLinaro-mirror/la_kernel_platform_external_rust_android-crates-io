@@ -11,8 +11,14 @@
         }
       },
       "tests": false,
-      "generate_androidbp": false,
+      "generate_androidbp": true,
       "generate_rulesmk": true
     }
-  ]
+  ],
+  "recovery_available": true,
+  "package": {
+    "cfg-if": {
+      "target_windows": true
+    }
+  }
 }

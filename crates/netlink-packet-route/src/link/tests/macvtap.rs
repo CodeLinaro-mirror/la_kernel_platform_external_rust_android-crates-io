@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 
-use netlink_packet_utils::{nla::DefaultNla, Emitable, Parseable};
+use netlink_packet_core::{Emitable, Parseable};
 
-use crate::link::link_flag::LinkFlags;
-use crate::link::{
-    AfSpecInet, AfSpecInet6, AfSpecUnspec, Inet6CacheInfo, Inet6DevConf,
-    Inet6IfaceFlags, InetDevConf, InfoData, InfoKind, InfoMacVtap,
-    LinkAttribute, LinkHeader, LinkInfo, LinkLayerType, LinkMessage,
-    LinkMessageBuffer, LinkXdp, MacVtapMode, Map, State, Stats, Stats64,
-    XdpAttached,
+use crate::{
+    link::{
+        link_flag::LinkFlags, AfSpecInet, AfSpecInet6, AfSpecUnspec,
+        Inet6CacheInfo, Inet6DevConf, Inet6IfaceFlags, InetDevConf, InfoData,
+        InfoKind, InfoMacVtap, LinkAttribute, LinkHeader, LinkInfo,
+        LinkLayerType, LinkMessage, LinkMessageBuffer, LinkMode, LinkXdp,
+        MacVtapFlags, MacVtapMacAddressMode, MacVtapMode, Map, State, Stats,
+        Stats64, XdpAttached,
+    },
+    AddressFamily,
 };
-use crate::AddressFamily;
 
 #[test]
 fn test_macvtap_link_info() {
@@ -71,7 +73,7 @@ fn test_macvtap_link_info() {
         0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x08, 0x00, 0x07, 0x00, 0xe8, 0x03, 0x00, 0x00, 0x08, 0x00, 0x08, 0x00,
         0xe8, 0x03, 0x00, 0x00, 0x08, 0x00, 0x05, 0x00, 0x03, 0x00, 0x00, 0x00,
-        0xa0, 0x01, 0x1a, 0x00, 0x8c, 0x00, 0x02, 0x00, 0x88, 0x00, 0x01, 0x00,
+        0xa4, 0x01, 0x1a, 0x00, 0x8c, 0x00, 0x02, 0x00, 0x88, 0x00, 0x01, 0x00,
         0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
         0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -83,9 +85,9 @@ fn test_macvtap_link_info() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x27, 0x00, 0x00,
         0xe8, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-        0x10, 0x01, 0x0a, 0x00, 0x08, 0x00, 0x01, 0x00, 0xc0, 0x00, 0x00, 0x00,
+        0x14, 0x01, 0x0a, 0x00, 0x08, 0x00, 0x01, 0x00, 0xc0, 0x00, 0x00, 0x00,
         0x14, 0x00, 0x05, 0x00, 0xff, 0xff, 0x00, 0x00, 0x08, 0xb1, 0x10, 0x01,
-        0xfd, 0xa4, 0x00, 0x00, 0xe8, 0x03, 0x00, 0x00, 0xf0, 0x00, 0x02, 0x00,
+        0xfd, 0xa4, 0x00, 0x00, 0xe8, 0x03, 0x00, 0x00, 0xf4, 0x00, 0x02, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0xdc, 0x05, 0x00, 0x00,
         0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
         0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xa0, 0x0f, 0x00, 0x00,
@@ -105,7 +107,8 @@ fn test_macvtap_link_info() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0xff, 0xff, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x3e, 0x80,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x04, 0x00, 0x3e, 0x80,
     ];
 
     let expected = LinkMessage {
@@ -120,21 +123,21 @@ fn test_macvtap_link_info() {
             LinkAttribute::IfName("mtap0".to_string()),
             LinkAttribute::TxQueueLen(500),
             LinkAttribute::OperState(State::Down),
-            LinkAttribute::Mode(0),
+            LinkAttribute::Mode(LinkMode::Default),
             LinkAttribute::Mtu(1500),
             LinkAttribute::MinMtu(68),
             LinkAttribute::MaxMtu(2304),
             LinkAttribute::Group(0),
             LinkAttribute::Promiscuity(0),
-            LinkAttribute::Other(DefaultNla::new(61, vec![0, 0, 0, 0])),
+            LinkAttribute::AllMulticast(0),
             LinkAttribute::NumTxQueues(1),
             LinkAttribute::GsoMaxSegs(65535),
             LinkAttribute::GsoMaxSize(65536),
-            LinkAttribute::Other(DefaultNla::new(58, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(63, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(64, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(59, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(60, vec![255, 255, 0, 0])),
+            LinkAttribute::GroMaxSize(65536),
+            LinkAttribute::GsoIpv4MaxSize(65536),
+            LinkAttribute::GroIpv4MaxSize(65536),
+            LinkAttribute::TsoMaxSize(65536),
+            LinkAttribute::TsoMaxSegs(65535),
             LinkAttribute::NumRxQueues(1),
             LinkAttribute::Carrier(1),
             LinkAttribute::Qdisc("fq_codel".to_string()),
@@ -210,7 +213,7 @@ fn test_macvtap_link_info() {
                 LinkInfo::Kind(InfoKind::MacVtap),
                 LinkInfo::Data(InfoData::MacVtap(vec![
                     InfoMacVtap::Mode(MacVtapMode::Private),
-                    InfoMacVtap::Flags(0),
+                    InfoMacVtap::Flags(MacVtapFlags::empty()),
                     InfoMacVtap::MacAddrCount(0),
                     InfoMacVtap::BcQueueLen(1000),
                     InfoMacVtap::BcQueueLenUsed(1000),
@@ -323,12 +326,57 @@ fn test_macvtap_link_info() {
                         ndisc_evict_nocarrier: 1,
                         accept_untracked_na: 0,
                         accept_ra_min_lft: 0,
+                        force_forwarding: 0,
                     }),
                 ]),
             ]),
-            // TODO: Need to parse NLA_F_NESTED|IFLA_DEVLINK_PORT
-            LinkAttribute::Other(DefaultNla::new(32830, Vec::new())),
+            LinkAttribute::DevlinkPort(vec![]),
         ],
+    };
+
+    assert_eq!(
+        expected,
+        LinkMessage::parse(&LinkMessageBuffer::new(&raw)).unwrap()
+    );
+
+    let mut buf = vec![0; expected.buffer_len()];
+
+    expected.emit(&mut buf);
+
+    assert_eq!(buf, raw);
+}
+
+// nlmon of command:
+//      ip link set macvtap0 type macvtap \
+//          macaddr add 00:23:45:67:89:1e
+//
+// With modification on the IFLA_INFO_KIND length because iproute has bug on
+// it.
+#[test]
+fn test_macvtap_modify_mac_addr_mode() {
+    let raw: Vec<u8> = vec![
+        0x00, 0x00, 0x00, 0x00, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x28, 0x00, 0x12, 0x00, 0x0c, 0x00, 0x01, 0x00,
+        0x6d, 0x61, 0x63, 0x76, 0x74, 0x61, 0x70, 0x00, 0x18, 0x00, 0x02, 0x00,
+        0x08, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x04, 0x00,
+        0x00, 0x23, 0x45, 0x67, 0x89, 0x1e, 0x00, 0x00,
+    ];
+
+    let expected = LinkMessage {
+        header: LinkHeader {
+            interface_family: AddressFamily::Unspec,
+            index: 224,
+            link_layer_type: LinkLayerType::Netrom,
+            flags: LinkFlags::empty(),
+            change_mask: LinkFlags::empty(),
+        },
+        attributes: vec![LinkAttribute::LinkInfo(vec![
+            LinkInfo::Kind(InfoKind::MacVtap),
+            LinkInfo::Data(InfoData::MacVtap(vec![
+                InfoMacVtap::MacAddrMode(MacVtapMacAddressMode::Add),
+                InfoMacVtap::MacAddr([0, 35, 69, 103, 137, 30]),
+            ])),
+        ])],
     };
 
     assert_eq!(

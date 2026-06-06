@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 
-use netlink_packet_utils::traits::{Emitable, ParseableParametrized};
+use netlink_packet_core::{Emitable, ParseableParametrized};
 
-use crate::link::link_flag::LinkFlags;
-use crate::link::{
-    LinkAttribute, LinkHeader, LinkLayerType, LinkMessage, LinkMessageBuffer,
-    State,
+use crate::{
+    link::{
+        link_flag::LinkFlags, LinkAttribute, LinkHeader, LinkLayerType,
+        LinkMessage, LinkMessageBuffer, LinkMode, State,
+    },
+    AddressFamily,
 };
-use crate::AddressFamily;
 
 static LINK_MSG: [u8; 96] = [
     0x00, // interface family AF_UNSPEC
@@ -120,7 +121,7 @@ fn link_mssage_packet_attributes_read() {
     assert_eq!(nla.value(), &[0x00]);
     let parsed =
         LinkAttribute::parse_with_param(&nla, AddressFamily::Inet).unwrap();
-    assert_eq!(parsed, LinkAttribute::Mode(0));
+    assert_eq!(parsed, LinkAttribute::Mode(LinkMode::Default));
 
     // MTU L=8,T=4,V=65536
     let nla = attributes.next().unwrap().unwrap();
@@ -182,7 +183,7 @@ fn link_message_emit() {
         LinkAttribute::IfName("lo".into()),
         LinkAttribute::TxQueueLen(1000),
         LinkAttribute::OperState(State::Unknown),
-        LinkAttribute::Mode(0),
+        LinkAttribute::Mode(LinkMode::Default),
         LinkAttribute::Mtu(0x1_0000),
         LinkAttribute::Group(0),
         LinkAttribute::Promiscuity(0),
@@ -199,4 +200,19 @@ fn link_message_emit() {
     packet.emit(&mut buf[..]);
 
     assert_eq!(buf, &LINK_MSG[..96]);
+}
+
+#[test]
+fn link_type_mctp() {
+    const LINK_MSG_MCTP: [u8; 16] = [
+        0x00, // interface family AF_UNSPEC
+        0x00, // reserved 1
+        0x22, 0x01, // link layer type 290 = ARPHDR_MCTP
+        0x01, 0x00, 0x00, 0x00, // interface index = 1
+        0x41, 0x00, 0x01, 0x00, // flags: UP|RUNNING|LOWERUP
+        0x00, 0x00, 0x00, 0x00, // reserved 2
+    ];
+    let packet = LinkMessageBuffer::new(&LINK_MSG_MCTP);
+    assert_eq!(packet.interface_family(), AddressFamily::Unspec.into());
+    assert_eq!(packet.link_layer_type(), LinkLayerType::Mctp.into());
 }

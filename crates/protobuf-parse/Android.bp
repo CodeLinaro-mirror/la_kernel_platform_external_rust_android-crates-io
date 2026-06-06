@@ -18,8 +18,12 @@ rust_library {
     host_supported: true,
     crate_name: "protobuf_parse",
     cargo_env_compat: true,
-    cargo_pkg_version: "3.2.0",
+    cargo_pkg_version: "3.7.2",
     crate_root: "src/lib.rs",
+    srcs: [
+        "src/**/*.rs",
+        "src/proto/**/*.proto",
+    ],
     edition: "2021",
     rustlibs: [
         "libanyhow",
@@ -38,6 +42,7 @@ rust_library {
     product_available: true,
     vendor_available: true,
     min_sdk_version: "29",
+    use_expansive_default_srcs: false,
 }
 
 rust_binary {
@@ -45,8 +50,12 @@ rust_binary {
     host_supported: true,
     crate_name: "parse_and_typecheck",
     cargo_env_compat: true,
-    cargo_pkg_version: "3.2.0",
+    cargo_pkg_version: "3.7.2",
     crate_root: "src/bin/parse-and-typecheck.rs",
+    srcs: [
+        "src/**/*.rs",
+        "src/proto/**/*.proto",
+    ],
     edition: "2021",
     rustlibs: [
         "libanyhow",
@@ -66,4 +75,5 @@ rust_binary {
     product_available: true,
     vendor_available: true,
     min_sdk_version: "29",
+    use_expansive_default_srcs: false,
 }

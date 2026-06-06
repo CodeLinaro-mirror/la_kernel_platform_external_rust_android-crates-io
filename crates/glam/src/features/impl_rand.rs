@@ -13,12 +13,12 @@ macro_rules! impl_vec_types {
                 uniform::{Error as UniformError, SampleBorrow, SampleUniform, UniformSampler},
                 Distribution, StandardUniform,
             },
-            Rng,
+            RngExt,
         };
 
         impl Distribution<$vec2> for StandardUniform {
             #[inline]
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> $vec2 {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> $vec2 {
                 rng.random::<[$t; 2]>().into()
             }
         }
@@ -56,7 +56,7 @@ macro_rules! impl_vec_types {
                 let low = *low_b.borrow();
                 let high = *high_b.borrow();
 
-                if low.x >= high.x || low.y >= high.y {
+                if !low.cmple(high).all() {
                     return Err(UniformError::EmptyRange);
                 }
 
@@ -66,11 +66,11 @@ macro_rules! impl_vec_types {
                 })
             }
 
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::X {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> Self::X {
                 Self::X::from([self.x_gen.sample(rng), self.y_gen.sample(rng)])
             }
 
-            fn sample_single<R: Rng + ?Sized, B1, B2>(
+            fn sample_single<R: RngExt + ?Sized, B1, B2>(
                 low_b: B1,
                 high_b: B2,
                 rng: &mut R,
@@ -92,7 +92,7 @@ macro_rules! impl_vec_types {
                 ]))
             }
 
-            fn sample_single_inclusive<R: Rng + ?Sized, B1, B2>(
+            fn sample_single_inclusive<R: RngExt + ?Sized, B1, B2>(
                 low_b: B1,
                 high_b: B2,
                 rng: &mut R,
@@ -117,7 +117,7 @@ macro_rules! impl_vec_types {
 
         impl Distribution<$vec3> for StandardUniform {
             #[inline]
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> $vec3 {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> $vec3 {
                 rng.random::<[$t; 3]>().into()
             }
         }
@@ -156,7 +156,7 @@ macro_rules! impl_vec_types {
                 let low = *low_b.borrow();
                 let high = *high_b.borrow();
 
-                if low.x >= high.x || low.y >= high.y || low.z >= high.z {
+                if !low.cmple(high).all() {
                     return Err(UniformError::EmptyRange);
                 }
 
@@ -167,7 +167,7 @@ macro_rules! impl_vec_types {
                 })
             }
 
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::X {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> Self::X {
                 Self::X::from([
                     self.x_gen.sample(rng),
                     self.y_gen.sample(rng),
@@ -175,7 +175,7 @@ macro_rules! impl_vec_types {
                 ])
             }
 
-            fn sample_single<R: Rng + ?Sized, B1, B2>(
+            fn sample_single<R: RngExt + ?Sized, B1, B2>(
                 low_b: B1,
                 high_b: B2,
                 rng: &mut R,
@@ -198,7 +198,7 @@ macro_rules! impl_vec_types {
                 ]))
             }
 
-            fn sample_single_inclusive<R: Rng + ?Sized, B1, B2>(
+            fn sample_single_inclusive<R: RngExt + ?Sized, B1, B2>(
                 low_b: B1,
                 high_b: B2,
                 rng: &mut R,
@@ -224,7 +224,7 @@ macro_rules! impl_vec_types {
 
         impl Distribution<$vec4> for StandardUniform {
             #[inline]
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> $vec4 {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> $vec4 {
                 rng.random::<[$t; 4]>().into()
             }
         }
@@ -264,7 +264,7 @@ macro_rules! impl_vec_types {
                 let low = *low_b.borrow();
                 let high = *high_b.borrow();
 
-                if low.x >= high.x || low.y >= high.y || low.z >= high.z || low.w >= high.w {
+                if !low.cmple(high).all() {
                     return Err(UniformError::EmptyRange);
                 }
 
@@ -276,7 +276,7 @@ macro_rules! impl_vec_types {
                 })
             }
 
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::X {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> Self::X {
                 Self::X::from([
                     self.x_gen.sample(rng),
                     self.y_gen.sample(rng),
@@ -285,7 +285,7 @@ macro_rules! impl_vec_types {
                 ])
             }
 
-            fn sample_single<R: Rng + ?Sized, B1, B2>(
+            fn sample_single<R: RngExt + ?Sized, B1, B2>(
                 low_b: B1,
                 high_b: B2,
                 rng: &mut R,
@@ -309,7 +309,7 @@ macro_rules! impl_vec_types {
                 ]))
             }
 
-            fn sample_single_inclusive<R: Rng + ?Sized, B1, B2>(
+            fn sample_single_inclusive<R: RngExt + ?Sized, B1, B2>(
                 low_b: B1,
                 high_b: B2,
                 rng: &mut R,
@@ -336,7 +336,7 @@ macro_rules! impl_vec_types {
 
         #[test]
         fn test_vec2_rand_standard() {
-            use rand::{Rng, SeedableRng};
+            use rand::{RngExt, SeedableRng};
             use rand_xoshiro::Xoshiro256Plus;
             let mut rng1 = Xoshiro256Plus::seed_from_u64(0);
             let a: ($t, $t) = rng1.random();
@@ -347,7 +347,7 @@ macro_rules! impl_vec_types {
 
         #[test]
         fn test_vec3_rand_standard() {
-            use rand::{Rng, SeedableRng};
+            use rand::{RngExt, SeedableRng};
             use rand_xoshiro::Xoshiro256Plus;
             let mut rng1 = Xoshiro256Plus::seed_from_u64(0);
             let a: ($t, $t, $t) = rng1.random();
@@ -358,7 +358,7 @@ macro_rules! impl_vec_types {
 
         #[test]
         fn test_vec4_rand_standard() {
-            use rand::{Rng, SeedableRng};
+            use rand::{RngExt, SeedableRng};
             use rand_xoshiro::Xoshiro256Plus;
             let mut rng1 = Xoshiro256Plus::seed_from_u64(0);
             let a: ($t, $t, $t, $t) = rng1.random();
@@ -418,7 +418,7 @@ macro_rules! test_vec_type_uniform {
         /// convert the result into the vector type.
         #[test]
         fn $equality_test_name() {
-            use rand::{distr::Uniform, Rng, SeedableRng};
+            use rand::{distr::Uniform, RngExt, SeedableRng};
             use rand_xoshiro::Xoshiro256Plus;
 
             let mut int_rng = Xoshiro256Plus::seed_from_u64(0);
@@ -482,6 +482,14 @@ macro_rules! test_vec_type_uniform {
                 $vec::MAX / $upper_range_divisor
             );
 
+            test_uniform!(
+                new_inclusive,
+                <$t>::default(),
+                <$t>::default(),
+                $vec::default(),
+                $vec::default()
+            );
+
             macro_rules! test_sample_uniform_sampler {
                 ($sampler_function_name:ident) => {
                     let v_int = test_vec_type_uniform!(
@@ -508,6 +516,7 @@ macro_rules! test_vec_type_uniform {
     };
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_int_types {
     ($t:ty, $vec2:ident, $vec3:ident, $vec4:ident) => {
         use rand::distr::uniform::UniformInt;
@@ -524,28 +533,28 @@ macro_rules! impl_float_types {
 
         impl Distribution<$mat2> for StandardUniform {
             #[inline]
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> $mat2 {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> $mat2 {
                 $mat2::from_cols_array(&rng.random())
             }
         }
 
         impl Distribution<$mat3> for StandardUniform {
             #[inline]
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> $mat3 {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> $mat3 {
                 $mat3::from_cols_array(&rng.random())
             }
         }
 
         impl Distribution<$mat4> for StandardUniform {
             #[inline]
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> $mat4 {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> $mat4 {
                 $mat4::from_cols_array(&rng.random())
             }
         }
 
         impl Distribution<$quat> for StandardUniform {
             #[inline]
-            fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> $quat {
+            fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> $quat {
                 let z = rng.random_range::<$t, _>(-1.0..=1.0);
                 let (y, x) = math::sin_cos(rng.random_range::<$t, _>(0.0..TAU));
                 let r = math::sqrt(1.0 - z * z);
@@ -557,7 +566,7 @@ macro_rules! impl_float_types {
 
         #[test]
         fn test_mat2_rand_standard() {
-            use rand::{Rng, SeedableRng};
+            use rand::{RngExt, SeedableRng};
             use rand_xoshiro::Xoshiro256Plus;
             let mut rng1 = Xoshiro256Plus::seed_from_u64(0);
             let a = $mat2::from_cols_array(&rng1.random::<[$t; 4]>());
@@ -568,7 +577,7 @@ macro_rules! impl_float_types {
 
         #[test]
         fn test_mat3_rand_standard() {
-            use rand::{Rng, SeedableRng};
+            use rand::{RngExt, SeedableRng};
             use rand_xoshiro::Xoshiro256Plus;
             let mut rng1 = Xoshiro256Plus::seed_from_u64(0);
             let a = $mat3::from_cols_array(&rng1.random::<[$t; 9]>());
@@ -579,7 +588,7 @@ macro_rules! impl_float_types {
 
         #[test]
         fn test_mat4_rand_standard() {
-            use rand::{Rng, SeedableRng};
+            use rand::{RngExt, SeedableRng};
             use rand_xoshiro::Xoshiro256Plus;
             let mut rng1 = Xoshiro256Plus::seed_from_u64(0);
             let a = $mat4::from_cols_array(&rng1.random::<[$t; 16]>());
@@ -590,7 +599,7 @@ macro_rules! impl_float_types {
 
         #[test]
         fn test_quat_rand_standard() {
-            use rand::{Rng, SeedableRng};
+            use rand::{RngExt, SeedableRng};
             use rand_xoshiro::Xoshiro256Plus;
             let mut rng1 = Xoshiro256Plus::seed_from_u64(0);
             let a: $quat = rng1.random();
@@ -632,14 +641,14 @@ mod f32 {
 
     impl Distribution<Vec3A> for StandardUniform {
         #[inline]
-        fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Vec3A {
+        fn sample<R: RngExt + ?Sized>(&self, rng: &mut R) -> Vec3A {
             rng.random::<[f32; 3]>().into()
         }
     }
 
     #[test]
     fn test_vec3a_rand_standard() {
-        use rand::{Rng, SeedableRng};
+        use rand::{RngExt, SeedableRng};
         use rand_xoshiro::Xoshiro256Plus;
         let mut rng1 = Xoshiro256Plus::seed_from_u64(0);
         let a: (f32, f32, f32) = rng1.random();
@@ -649,6 +658,7 @@ mod f32 {
     }
 }
 
+#[cfg(feature = "f64")]
 mod f64 {
     use crate::f64::math;
     use crate::{DMat2, DMat3, DMat4, DQuat, DVec2, DVec3, DVec4};
@@ -657,48 +667,56 @@ mod f64 {
     impl_float_types!(f64, DMat2, DMat3, DMat4, DQuat, DVec2, DVec3, DVec4);
 }
 
+#[cfg(feature = "i8")]
 mod i8 {
     use crate::{I8Vec2, I8Vec3, I8Vec4};
 
     impl_int_types!(i8, I8Vec2, I8Vec3, I8Vec4);
 }
 
+#[cfg(feature = "i16")]
 mod i16 {
     use crate::{I16Vec2, I16Vec3, I16Vec4};
 
     impl_int_types!(i16, I16Vec2, I16Vec3, I16Vec4);
 }
 
+#[cfg(feature = "i32")]
 mod i32 {
     use crate::{IVec2, IVec3, IVec4};
 
     impl_int_types!(i32, IVec2, IVec3, IVec4);
 }
 
+#[cfg(feature = "i64")]
 mod i64 {
     use crate::{I64Vec2, I64Vec3, I64Vec4};
 
     impl_int_types!(i64, I64Vec2, I64Vec3, I64Vec4);
 }
 
+#[cfg(feature = "u8")]
 mod u8 {
     use crate::{U8Vec2, U8Vec3, U8Vec4};
 
     impl_int_types!(u8, U8Vec2, U8Vec3, U8Vec4);
 }
 
+#[cfg(feature = "u16")]
 mod u16 {
     use crate::{U16Vec2, U16Vec3, U16Vec4};
 
     impl_int_types!(u16, U16Vec2, U16Vec3, U16Vec4);
 }
 
+#[cfg(feature = "u32")]
 mod u32 {
     use crate::{UVec2, UVec3, UVec4};
 
     impl_int_types!(u32, UVec2, UVec3, UVec4);
 }
 
+#[cfg(feature = "u64")]
 mod u64 {
     use crate::{U64Vec2, U64Vec3, U64Vec4};
 

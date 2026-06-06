@@ -18,7 +18,7 @@ rust_library {
     host_supported: true,
     crate_name: "nix",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.29.0",
+    cargo_pkg_version: "0.31.3",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -33,6 +33,7 @@ rust_library {
         "net",
         "poll",
         "process",
+        "resource",
         "sched",
         "signal",
         "socket",
@@ -52,6 +53,7 @@ rust_library {
         "//apex_available:anyapex",
     ],
     product_available: true,
+    recovery_available: true,
     vendor_available: true,
     min_sdk_version: "29",
     // Manually translated build.rs cfg aliases.
@@ -66,6 +68,12 @@ rust_library {
             cfgs: [
                 "android",
                 "linux_android",
+            ],
+        },
+        darwin: {
+            cfgs: [
+                "apple_targets",
+                "bsd",
             ],
         },
     },

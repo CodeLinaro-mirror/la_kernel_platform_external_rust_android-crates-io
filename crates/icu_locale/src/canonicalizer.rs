@@ -35,7 +35,7 @@ use tinystr::TinyAsciiStr;
 /// assert_eq!(locale, "ja-Latn-alalc97-fonipa".parse().unwrap());
 /// ```
 ///
-/// [UTS #35: Annex C, LocaleId Canonicalization]: http://unicode.org/reports/tr35/#LocaleId_Canonicalization
+/// [UTS #35: Annex C, LocaleId Canonicalization]: https://unicode.org/reports/tr35/#LocaleId_Canonicalization
 #[derive(Debug)]
 pub struct LocaleCanonicalizer<Expander = LocaleExpander> {
     /// Data to support canonicalization.
@@ -54,7 +54,7 @@ fn uts35_rule_matches<'a, I>(
 where
     I: Iterator<Item = &'a str>,
 {
-    (language.is_default() || language == source.language)
+    (language.is_unknown() || language == source.language)
         && (script.is_none() || script == source.script)
         && (region.is_none() || region == source.region)
         && {
@@ -95,7 +95,7 @@ fn uts35_replacement<'a, I>(
 ) where
     I: Iterator<Item = &'a str>,
 {
-    if ruletype_has_language || (source.language.is_default() && !replacement.language.is_default())
+    if ruletype_has_language || (source.language.is_unknown() && !replacement.language.is_unknown())
     {
         source.language = replacement.language;
     }
@@ -165,7 +165,7 @@ fn uts35_check_language_rules(
     langid: &mut LanguageIdentifier,
     alias_data: &DataPayload<LocaleAliasesV1>,
 ) -> TransformResult {
-    if !langid.language.is_default() {
+    if !langid.language.is_unknown() {
         let lang: TinyAsciiStr<3> = langid.language.into();
         let replacement = if lang.len() == 2 {
             alias_data
@@ -270,9 +270,7 @@ impl<Expander: AsRef<LocaleExpander>> LocaleCanonicalizer<Expander> {
     #[cfg(feature = "compiled_data")]
     pub const fn new_with_expander(expander: Expander) -> Self {
         Self {
-            aliases: DataPayload::from_static_ref(
-                crate::provider::Baked::SINGLETON_LOCALE_ALIASES_V1,
-            ),
+            aliases: DataPayload::from_static_ref(Baked::SINGLETON_LOCALE_ALIASES_V1),
             expander,
         }
     }
@@ -301,7 +299,7 @@ impl<Expander: AsRef<LocaleExpander>> LocaleCanonicalizer<Expander> {
 
     /// The canonicalize method potentially updates a passed in locale in place
     /// depending up the results of running the canonicalization algorithm
-    /// from <http://unicode.org/reports/tr35/#LocaleId_Canonicalization>.
+    /// from <https://unicode.org/reports/tr35/#LocaleId_Canonicalization>.
     ///
     /// Some BCP47 canonicalization data is not part of the CLDR json package. Because
     /// of this, some canonicalizations are not performed, e.g. the canonicalization of
@@ -341,7 +339,7 @@ impl<Expander: AsRef<LocaleExpander>> LocaleCanonicalizer<Expander> {
                 continue;
             }
 
-            if !locale.id.language.is_default() {
+            if !locale.id.language.is_unknown() {
                 // If the region is specified, check sgn-region rules first
                 if let Some(region) = locale.id.region {
                     if locale.id.language == language!("sgn") {
@@ -450,7 +448,7 @@ impl<Expander: AsRef<LocaleExpander>> LocaleCanonicalizer<Expander> {
                         if modified.is_empty() {
                             modified = locale.id.variants.to_vec();
                         }
-                        #[allow(clippy::indexing_slicing)]
+                        #[expect(clippy::indexing_slicing)]
                         let _ = core::mem::replace(&mut modified[idx], updated);
                     }
                 }
@@ -519,7 +517,7 @@ impl<Expander: AsRef<LocaleExpander>> LocaleCanonicalizer<Expander> {
                 if let Ok(to) = raw_to.parse() {
                     uts35_replacement(
                         lid,
-                        !lang.is_default(),
+                        !lang.is_unknown(),
                         false,
                         false,
                         Some(raw_variants),
@@ -551,7 +549,7 @@ impl<Expander: AsRef<LocaleExpander>> LocaleCanonicalizer<Expander> {
                     if let Ok(to) = raw_to.parse() {
                         uts35_replacement(
                             lid,
-                            !from.language.is_default(),
+                            !from.language.is_unknown(),
                             from.script.is_some(),
                             from.region.is_some(),
                             Some(from.variants.iter().map(Variant::as_str)),
@@ -589,8 +587,7 @@ mod test {
                     rule.variants.iter().map(Variant::as_str),
                 ),
                 result,
-                "{}",
-                source
+                "{source}"
             );
         }
     }
@@ -613,7 +610,7 @@ mod test {
             let result = result.parse::<Locale>().unwrap();
             uts35_replacement(
                 &mut locale.id,
-                !rule_0.language.is_default(),
+                !rule_0.language.is_unknown(),
                 rule_0.script.is_some(),
                 rule_0.region.is_some(),
                 Some(rule_0.variants.iter().map(Variant::as_str)),

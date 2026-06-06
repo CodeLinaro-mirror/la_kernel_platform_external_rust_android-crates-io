@@ -1,4 +1,4 @@
-use std::borrow::{Borrow, Cow};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::rc::Rc;
@@ -23,7 +23,7 @@ use crate::template::{
     BlockParam, DecoratorTemplate, HelperTemplate, Parameter, Template, TemplateElement,
     TemplateMapping,
 };
-use crate::{partial, RenderErrorReason};
+use crate::{RenderErrorReason, partial};
 
 const HELPER_MISSING: &str = "helperMissing";
 const BLOCK_HELPER_MISSING: &str = "blockHelperMissing";
@@ -42,9 +42,11 @@ pub struct RenderContext<'reg: 'rc, 'rc> {
     // copy-on-write context
     modified_context: Option<Rc<Context>>,
 
-    partials: BTreeMap<String, &'rc Template>,
-    partial_block_stack: VecDeque<&'rc Template>,
-    partial_block_depth: isize,
+    // when rendering partials, store rendered string into partial_block_stack
+    // for `@partial-block` referencing. If it's a `{{> partial}}`, push `None`
+    // to stack and report error when child partial try to referencing
+    // `@partial-block`.
+    partial_block_stack: VecDeque<Option<String>>,
     local_helpers: BTreeMap<String, Rc<dyn HelperDef + Send + Sync + 'rc>>,
     /// current template name
     current_template: Option<&'rc String>,
@@ -63,6 +65,10 @@ pub struct RenderContext<'reg: 'rc, 'rc> {
     // The next text that we render should indent itself.
     indent_before_write: bool,
     indent_string: Option<Cow<'rc, str>>,
+
+    // Threads the recursive_lookup state from the registry down
+    // through to the context navigation layer
+    recursive_lookup: bool,
 }
 
 impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
@@ -73,9 +79,7 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
 
         let modified_context = None;
         RenderContext {
-            partials: BTreeMap::new(),
             partial_block_stack: VecDeque::new(),
-            partial_block_depth: 0,
             local_helpers: BTreeMap::new(),
             current_template: None,
             root_template,
@@ -87,6 +91,7 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
             blocks,
             modified_context,
             dev_mode_templates: None,
+            recursive_lookup: false,
         }
     }
 
@@ -161,43 +166,34 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
             Path::Local((level, name, _)) => Ok(self
                 .get_local_var(*level, name)
                 .map_or_else(|| ScopedJson::Missing, |v| ScopedJson::Derived(v.clone()))),
-            Path::Relative((segs, _)) => context.navigate(segs, &self.blocks),
+            Path::Relative((segs, _)) => {
+                context.navigate(segs, &self.blocks, self.recursive_lookup)
+            }
         }
     }
 
     /// Get registered partial in this render context
     pub fn get_partial(&self, name: &str) -> Option<&'rc Template> {
-        if name == partial::PARTIAL_BLOCK {
-            return self
-                .partial_block_stack
-                .get(self.partial_block_depth as usize)
-                .copied();
+        // resolve partial from block
+        for block in &self.blocks {
+            if let Some(partial) = block.get_local_partial(name) {
+                return Some(partial);
+            }
         }
-        self.partials.get(name).copied()
+
+        None
     }
 
-    /// Register a partial for this context
-    pub fn set_partial(&mut self, name: String, partial: &'rc Template) {
-        self.partials.insert(name, partial);
-    }
-
-    pub(crate) fn push_partial_block(&mut self, partial: &'rc Template) {
-        self.partial_block_stack.push_front(partial);
+    pub(crate) fn push_partial_block(&mut self, partial_block: Option<String>) {
+        self.partial_block_stack.push_front(partial_block);
     }
 
     pub(crate) fn pop_partial_block(&mut self) {
         self.partial_block_stack.pop_front();
     }
 
-    pub(crate) fn inc_partial_block_depth(&mut self) {
-        self.partial_block_depth += 1;
-    }
-
-    pub(crate) fn dec_partial_block_depth(&mut self) {
-        let depth = &mut self.partial_block_depth;
-        if *depth > 0 {
-            *depth -= 1;
-        }
+    pub(crate) fn peek_partial_block(&self) -> Option<&Option<String>> {
+        self.partial_block_stack.front()
     }
 
     pub(crate) fn set_indent_string(&mut self, indent: Option<Cow<'rc, str>>) {
@@ -219,11 +215,6 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
         t: Option<&'rc BTreeMap<String, Cow<'rc, Template>>>,
     ) {
         self.dev_mode_templates = t;
-    }
-
-    /// Remove a registered partial
-    pub fn remove_partial(&mut self, name: &str) {
-        self.partials.remove(name);
     }
 
     fn get_local_var(&self, level: usize, name: &str) -> Option<&Json> {
@@ -321,6 +312,10 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
     pub fn get_indent_before_write(&self) -> bool {
         self.indent_before_write
     }
+
+    pub fn set_recursive_lookup(&mut self, enabled: bool) {
+        self.recursive_lookup = enabled;
+    }
 }
 
 impl fmt::Debug for RenderContext<'_, '_> {
@@ -329,9 +324,7 @@ impl fmt::Debug for RenderContext<'_, '_> {
             .field("dev_mode_templates", &self.dev_mode_templates)
             .field("blocks", &self.blocks)
             .field("modified_context", &self.modified_context)
-            .field("partials", &self.partials)
             .field("partial_block_stack", &self.partial_block_stack)
-            .field("partial_block_depth", &self.partial_block_depth)
             .field("root_template", &self.root_template)
             .field("current_template", &self.current_template)
             .field("disable_escape", &self.disable_escape)
@@ -649,13 +642,13 @@ impl Parameter {
         rc: &mut RenderContext<'reg, 'rc>,
     ) -> Result<Cow<'rc, str>, RenderError> {
         match self {
-            Parameter::Name(ref name) => Ok(Cow::Borrowed(name)),
-            Parameter::Path(ref p) => Ok(Cow::Borrowed(p.raw())),
+            Parameter::Name(name) => Ok(Cow::Borrowed(name)),
+            Parameter::Path(p) => Ok(Cow::Borrowed(p.raw())),
             Parameter::Subexpression(_) => self
                 .expand(registry, ctx, rc)
                 .map(|v| v.value().render())
                 .map(Cow::Owned),
-            Parameter::Literal(ref j) => Ok(Cow::Owned(j.render())),
+            Parameter::Literal(j) => Ok(Cow::Owned(j.render())),
         }
     }
 
@@ -666,13 +659,13 @@ impl Parameter {
         rc: &mut RenderContext<'reg, 'rc>,
     ) -> Result<PathAndJson<'rc>, RenderError> {
         match self {
-            Parameter::Name(ref name) => {
+            Parameter::Name(name) => {
                 // FIXME: raise error when expanding with name?
                 Ok(PathAndJson::new(Some(name.to_owned()), ScopedJson::Missing))
             }
-            Parameter::Path(ref path) => {
+            Parameter::Path(path) => {
                 if let Some(rc_context) = rc.context() {
-                    let result = rc.evaluate2(rc_context.borrow(), path)?;
+                    let result = rc.evaluate2(&rc_context, path)?;
                     Ok(PathAndJson::new(
                         Some(path.raw().to_owned()),
                         ScopedJson::Derived(result.as_json().clone()),
@@ -682,8 +675,8 @@ impl Parameter {
                     Ok(PathAndJson::new(Some(path.raw().to_owned()), result))
                 }
             }
-            Parameter::Literal(ref j) => Ok(PathAndJson::new(None, ScopedJson::Constant(j))),
-            Parameter::Subexpression(ref t) => match *t.as_element() {
+            Parameter::Literal(j) => Ok(PathAndJson::new(None, ScopedJson::Constant(j))),
+            Parameter::Subexpression(t) => match *t.as_element() {
                 Expression(ref ht) => {
                     let name = ht.name.expand_as_name(registry, ctx, rc)?;
 
@@ -880,8 +873,8 @@ impl Renderable for TemplateElement {
         out: &mut dyn Output,
     ) -> Result<(), RenderError> {
         match self {
-            RawString(ref v) => indent_aware_write(v.as_ref(), rc, out),
-            Expression(ref ht) | HtmlExpression(ref ht) => {
+            RawString(v) => indent_aware_write(v.as_ref(), rc, out),
+            Expression(ht) | HtmlExpression(ht) => {
                 let is_html_expression = matches!(self, HtmlExpression(_));
                 if is_html_expression {
                     rc.set_disable_escape(true);
@@ -924,9 +917,9 @@ impl Renderable for TemplateElement {
 
                 result
             }
-            HelperBlock(ref ht) => render_helper(ht, registry, ctx, rc, out),
+            HelperBlock(ht) => render_helper(ht, registry, ctx, rc, out),
             DecoratorExpression(_) | DecoratorBlock(_) => self.eval(registry, ctx, rc),
-            PartialExpression(ref dt) | PartialBlock(ref dt) => {
+            PartialExpression(dt) | PartialBlock(dt) => {
                 let di = Decorator::try_from_template(dt, registry, ctx, rc)?;
 
                 let indent_directive_before = rc.get_indent_before_write();
@@ -1141,9 +1134,10 @@ mod test {
         let m: BTreeMap<String, String> = BTreeMap::new();
 
         let name = "invalid_template";
-        assert!(r
-            .register_template_string(name, "<h1>\n{{#if true}}\n  {{#each}}{{/each}}\n{{/if}}")
-            .is_ok());
+        assert!(
+            r.register_template_string(name, "<h1>\n{{#if true}}\n  {{#each}}{{/each}}\n{{/if}}")
+                .is_ok()
+        );
 
         if let Err(e) = r.render(name, &m) {
             assert_eq!(e.line_no.unwrap(), 3);
@@ -1158,15 +1152,17 @@ mod test {
     fn test_partial_failback_render() {
         let mut r = Registry::new();
 
-        assert!(r
-            .register_template_string("parent", "<html>{{> layout}}</html>")
-            .is_ok());
-        assert!(r
-            .register_template_string(
+        assert!(
+            r.register_template_string("parent", "<html>{{> layout}}</html>")
+                .is_ok()
+        );
+        assert!(
+            r.register_template_string(
                 "child",
                 "{{#*inline \"layout\"}}content{{/inline}}{{#> parent}}{{> seg}}{{/parent}}",
             )
-            .is_ok());
+            .is_ok()
+        );
         assert!(r.register_template_string("seg", "1234").is_ok());
 
         let r = r.render("child", &true).expect("should work");
@@ -1177,9 +1173,10 @@ mod test {
     fn test_key_with_slash() {
         let mut r = Registry::new();
 
-        assert!(r
-            .register_template_string("t", "{{#each this}}{{@key}}: {{this}}\n{{/each}}")
-            .is_ok());
+        assert!(
+            r.register_template_string("t", "{{#each this}}{{@key}}: {{this}}\n{{/each}}")
+                .is_ok()
+        );
 
         let r = r.render("t", &json!({"/foo": "bar"})).unwrap();
 
@@ -1271,9 +1268,10 @@ mod test {
     fn test_identifiers_starting_with_numbers() {
         let mut r = Registry::new();
 
-        assert!(r
-            .register_template_string("r1", "{{#if 0a}}true{{/if}}")
-            .is_ok());
+        assert!(
+            r.register_template_string("r1", "{{#if 0a}}true{{/if}}")
+                .is_ok()
+        );
         let r1 = r.render("r1", &json!({"0a": true})).unwrap();
         assert_eq!(r1, "true");
 
@@ -1299,5 +1297,24 @@ mod test {
         assert!(r.render("r4", &()).is_err());
         assert!(r.render("r5", &()).is_err());
         assert!(r.render("r6", &()).is_err());
+    }
+
+    #[test]
+    fn test_recursive_path_resolution() {
+        let mut r = Registry::new();
+        const TEMPLATE: &str = "{{#each children}}outer={{{outer}}} inner={{{inner}}}{{/each}}";
+
+        let data = json!({
+          "children": [{"inner": "inner"}],
+          "outer": "outer"
+        });
+
+        let r1 = r.render_template(TEMPLATE, &data).unwrap();
+        assert_eq!(r1, "outer= inner=inner");
+
+        r.set_recursive_lookup(true);
+
+        let r2 = r.render_template(TEMPLATE, &data).unwrap();
+        assert_eq!(r2, "outer=outer inner=inner");
     }
 }

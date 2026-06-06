@@ -52,16 +52,15 @@ impl<Wr: Writeable> Writeable for StringAndWriteable<'_, Wr> {
     }
 }
 
-pub(crate) struct FullCaseWriteable<'a, const IS_TITLE_CONTEXT: bool> {
-    data: &'a CaseMap<'a>,
+pub(crate) struct FullCaseWriteable<'a, 'data, const IS_TITLE_CONTEXT: bool> {
+    data: &'data CaseMap<'data>,
     src: &'a str,
     locale: CaseMapLocale,
     mapping: MappingKind,
     titlecase_tail_casing: TrailingCase,
 }
 
-impl<const IS_TITLE_CONTEXT: bool> Writeable for FullCaseWriteable<'_, IS_TITLE_CONTEXT> {
-    #[allow(clippy::indexing_slicing)] // last_uncopied_index and i are known to be in bounds
+impl<'a, const IS_TITLE_CONTEXT: bool> Writeable for FullCaseWriteable<'a, '_, IS_TITLE_CONTEXT> {
     fn write_to<W: fmt::Write + ?Sized>(&self, sink: &mut W) -> fmt::Result {
         let src = self.src;
         let mut mapping = self.mapping;
@@ -86,6 +85,9 @@ impl<const IS_TITLE_CONTEXT: bool> Writeable for FullCaseWriteable<'_, IS_TITLE_
     }
     fn writeable_length_hint(&self) -> writeable::LengthHint {
         writeable::LengthHint::at_least(self.src.len())
+    }
+    fn write_to_string(&self) -> alloc::borrow::Cow<'a, str> {
+        writeable::to_string_or_borrow(self, self.src.as_bytes())
     }
 }
 
@@ -407,7 +409,7 @@ impl<'data> CaseMap<'data> {
         c: char,
         context: ContextIterator,
         locale: CaseMapLocale,
-    ) -> Option<FullMappingResult> {
+    ) -> Option<FullMappingResult<'_>> {
         if locale == CaseMapLocale::Lithuanian {
             // Lithuanian retains the dot in a lowercase i when followed by accents.
             // Introduce an explicit dot above when lowercasing capital I's and J's
@@ -477,7 +479,7 @@ impl<'data> CaseMap<'data> {
         c: char,
         context: ContextIterator,
         locale: CaseMapLocale,
-    ) -> Option<FullMappingResult> {
+    ) -> Option<FullMappingResult<'_>> {
         if locale == CaseMapLocale::Turkish && c == 'i' {
             // In Turkic languages, i turns into a dotted capital I.
             return Some(FullMappingResult::CodePoint('\u{130}'));
@@ -507,7 +509,7 @@ impl<'data> CaseMap<'data> {
         c: char,
         _context: ContextIterator,
         locale: CaseMapLocale,
-    ) -> Option<FullMappingResult> {
+    ) -> Option<FullMappingResult<'_>> {
         let is_turkic = locale == CaseMapLocale::Turkish;
         match (c, is_turkic) {
             // Turkic mappings
@@ -520,19 +522,19 @@ impl<'data> CaseMap<'data> {
             (_, _) => None,
         }
     }
-    /// IS_TITLE_CONTEXT is true iff the mapping is MappingKind::Title, primarily exists
+    /// `IS_TITLE_CONTEXT` is true iff the mapping is [`MappingKind::Title`], primarily exists
     /// to avoid perf impacts on other more common modes of operation
     ///
-    /// titlecase_tail_casing is only read in IS_TITLE_CONTEXT
+    /// `titlecase_tail_casing` is only read in `IS_TITLE_CONTEXT`
     pub(crate) fn full_helper_writeable<'a: 'data, const IS_TITLE_CONTEXT: bool>(
-        &'a self,
+        &'data self,
         src: &'a str,
         locale: CaseMapLocale,
         mapping: MappingKind,
         titlecase_tail_casing: TrailingCase,
-    ) -> FullCaseWriteable<'a, IS_TITLE_CONTEXT> {
-        // Ensure that they are either both true or both false, i.e. an XNOR operation
-        debug_assert!(!(IS_TITLE_CONTEXT ^ (mapping == MappingKind::Title)));
+    ) -> FullCaseWriteable<'a, 'data, IS_TITLE_CONTEXT> {
+        // Ensure that they are either both true or both false
+        debug_assert!(IS_TITLE_CONTEXT == (mapping == MappingKind::Title));
 
         FullCaseWriteable::<IS_TITLE_CONTEXT> {
             data: self,
@@ -621,7 +623,7 @@ impl<'data> CaseMap<'data> {
     /// Maps the string to single code points and adds the associated case closure
     /// mappings.
     ///
-    /// (see docs on CaseMapper::add_string_case_closure_to)
+    /// (see docs on [`CaseMap::add_string_case_closure_to`])
     pub(crate) fn add_string_case_closure_to<S: ClosureSink>(
         &self,
         s: &str,
@@ -748,7 +750,7 @@ impl<'a> ContextIterator<'a> {
     }
     /// Checks if the preceding character is a capital I, allowing for non-Above combining characters in between.
     ///
-    /// If I_MUST_NOT_START_STRING is true, additionally will require that the capital I does not start the string
+    /// If `I_MUST_NOT_START_STRING` is true, additionally will require that the capital I does not start the string
     fn preceded_by_capital_i<const I_MUST_NOT_START_STRING: bool>(
         &self,
         mapping: &CaseMap,

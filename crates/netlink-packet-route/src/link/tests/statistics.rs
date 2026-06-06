@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 
-use netlink_packet_utils::{nla::DefaultNla, Emitable, Parseable};
+use netlink_packet_core::{Emitable, Parseable};
 
-use crate::link::link_flag::LinkFlags;
-use crate::link::{
-    AfSpecInet, AfSpecInet6, AfSpecUnspec, Icmp6Stats, Inet6CacheInfo,
-    Inet6DevConf, Inet6IfaceFlags, Inet6Stats, InetDevConf, LinkAttribute,
-    LinkHeader, LinkLayerType, LinkMessage, LinkMessageBuffer, LinkXdp, Map,
-    Prop, State, Stats, Stats64, XdpAttached,
+use crate::{
+    link::{
+        af_spec::In6AddrGenMode, link_flag::LinkFlags, AfSpecInet, AfSpecInet6,
+        AfSpecUnspec, Icmp6Stats, Inet6CacheInfo, Inet6DevConf,
+        Inet6IfaceFlags, Inet6Stats, InetDevConf, LinkAttribute, LinkHeader,
+        LinkLayerType, LinkMessage, LinkMessageBuffer, LinkMode, LinkXdp, Map,
+        Prop, State, Stats, Stats64, XdpAttached,
+    },
+    AddressFamily,
 };
-use crate::AddressFamily;
 
 // tshark capture of command `ip -s link show ens3`
 #[test]
@@ -147,7 +149,7 @@ fn test_parsing_link_statistics_on_kernel_4_18() {
             LinkAttribute::IfName("ens3".into()),
             LinkAttribute::TxQueueLen(1000),
             LinkAttribute::OperState(State::Up),
-            LinkAttribute::Mode(0),
+            LinkAttribute::Mode(LinkMode::Default),
             LinkAttribute::Mtu(1500),
             LinkAttribute::MinMtu(68),
             LinkAttribute::MaxMtu(65535),
@@ -332,6 +334,7 @@ fn test_parsing_link_statistics_on_kernel_4_18() {
                         ndisc_evict_nocarrier: 0,
                         accept_untracked_na: 0,
                         accept_ra_min_lft: 0,
+                        force_forwarding: 0,
                     }),
                     AfSpecInet6::Stats(Inet6Stats {
                         num: 37,
@@ -383,18 +386,12 @@ fn test_parsing_link_statistics_on_kernel_4_18() {
                         rate_limit_host: 0,
                     }),
                     AfSpecInet6::Token(std::net::Ipv6Addr::UNSPECIFIED),
-                    AfSpecInet6::AddrGenMode(1),
+                    AfSpecInet6::AddrGenMode(In6AddrGenMode::None),
                 ]),
             ]),
             LinkAttribute::PropList(vec![Prop::AltIfName("enp0s3".into())]),
-            LinkAttribute::Other(DefaultNla::new(
-                56,
-                vec![118, 105, 114, 116, 105, 111, 48, 0],
-            )),
-            LinkAttribute::Other(DefaultNla::new(
-                57,
-                vec![118, 105, 114, 116, 105, 111, 0],
-            )),
+            LinkAttribute::ParentDevName("virtio0".into()),
+            LinkAttribute::ParentDevBusName("virtio".into()),
         ],
     };
 
@@ -460,7 +457,7 @@ fn test_parsing_link_statistics() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x08, 0x00, 0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x2b, 0x00,
         0x05, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x36, 0x00,
-        0x10, 0xa5, 0x1d, 0x6f, 0xd2, 0x18, 0x00, 0x00, 0xa0, 0x01, 0x1a, 0x00,
+        0x10, 0xa5, 0x1d, 0x6f, 0xd2, 0x18, 0x00, 0x00, 0xa4, 0x01, 0x1a, 0x00,
         0x8c, 0x00, 0x02, 0x00, 0x88, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
         0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
@@ -472,10 +469,10 @@ fn test_parsing_link_statistics() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x10, 0x27, 0x00, 0x00, 0xe8, 0x03, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x10, 0x01, 0x0a, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x14, 0x01, 0x0a, 0x00,
         0x08, 0x00, 0x01, 0x00, 0xf0, 0x00, 0x00, 0x80, 0x14, 0x00, 0x05, 0x00,
         0xff, 0xff, 0x00, 0x00, 0xea, 0x04, 0x00, 0x00, 0x1a, 0x5e, 0x00, 0x00,
-        0xe8, 0x03, 0x00, 0x00, 0xf0, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xe8, 0x03, 0x00, 0x00, 0xf4, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x40, 0x00, 0x00, 0x00, 0xdc, 0x05, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
         0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
         0xff, 0xff, 0xff, 0xff, 0xa0, 0x0f, 0x00, 0x00, 0xe8, 0x03, 0x00, 0x00,
@@ -495,11 +492,11 @@ fn test_parsing_link_statistics() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0x00, 0x00,
         0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x14, 0x00, 0x34, 0x80, 0x0e, 0x00, 0x35, 0x00,
-        0x77, 0x6c, 0x70, 0x30, 0x73, 0x32, 0x30, 0x66, 0x33, 0x00, 0x00, 0x00,
-        0x11, 0x00, 0x38, 0x00, 0x30, 0x30, 0x30, 0x30, 0x3a, 0x30, 0x30, 0x3a,
-        0x31, 0x34, 0x2e, 0x33, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x39, 0x00,
-        0x70, 0x63, 0x69, 0x00, 0x04, 0x00, 0x3e, 0x80,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x00, 0x34, 0x80,
+        0x0e, 0x00, 0x35, 0x00, 0x77, 0x6c, 0x70, 0x30, 0x73, 0x32, 0x30, 0x66,
+        0x33, 0x00, 0x00, 0x00, 0x11, 0x00, 0x38, 0x00, 0x30, 0x30, 0x30, 0x30,
+        0x3a, 0x30, 0x30, 0x3a, 0x31, 0x34, 0x2e, 0x33, 0x00, 0x00, 0x00, 0x00,
+        0x08, 0x00, 0x39, 0x00, 0x70, 0x63, 0x69, 0x00, 0x04, 0x00, 0x3e, 0x80,
     ];
 
     let expected = LinkMessage {
@@ -518,21 +515,21 @@ fn test_parsing_link_statistics() {
             LinkAttribute::IfName("wlan0".into()),
             LinkAttribute::TxQueueLen(1000),
             LinkAttribute::OperState(State::Up),
-            LinkAttribute::Mode(1),
+            LinkAttribute::Mode(LinkMode::Dormant),
             LinkAttribute::Mtu(1500),
             LinkAttribute::MinMtu(256),
             LinkAttribute::MaxMtu(2304),
             LinkAttribute::Group(0),
             LinkAttribute::Promiscuity(0),
-            LinkAttribute::Other(DefaultNla::new(61, vec![0, 0, 0, 0])),
+            LinkAttribute::AllMulticast(0),
             LinkAttribute::NumTxQueues(1),
             LinkAttribute::GsoMaxSegs(65535),
             LinkAttribute::GsoMaxSize(65536),
-            LinkAttribute::Other(DefaultNla::new(58, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(63, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(64, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(59, vec![0, 0, 1, 0])),
-            LinkAttribute::Other(DefaultNla::new(60, vec![255, 255, 0, 0])),
+            LinkAttribute::GroMaxSize(65536),
+            LinkAttribute::GsoIpv4MaxSize(65536),
+            LinkAttribute::GroIpv4MaxSize(65536),
+            LinkAttribute::TsoMaxSize(65536),
+            LinkAttribute::TsoMaxSegs(65535),
             LinkAttribute::NumRxQueues(1),
             LinkAttribute::Carrier(1),
             LinkAttribute::Qdisc("noqueue".into()),
@@ -716,19 +713,14 @@ fn test_parsing_link_statistics() {
                         ndisc_evict_nocarrier: 1,
                         accept_untracked_na: 0,
                         accept_ra_min_lft: 0,
+                        force_forwarding: 0,
                     }),
                 ]),
             ]),
             LinkAttribute::PropList(vec![Prop::AltIfName("wlp0s20f3".into())]),
-            LinkAttribute::Other(DefaultNla::new(
-                56,
-                vec![48, 48, 48, 48, 58, 48, 48, 58, 49, 52, 46, 51, 0],
-            )),
-            LinkAttribute::Other(DefaultNla::new(57, vec![112, 99, 105, 0])),
-            LinkAttribute::Other(DefaultNla::new(
-                32830, // NLA_F_NESTED|IFLA_DEVLINK_PORT
-                vec![],
-            )),
+            LinkAttribute::ParentDevName("0000:00:14.3".into()),
+            LinkAttribute::ParentDevBusName("pci".into()),
+            LinkAttribute::DevlinkPort(vec![]),
         ],
     };
 

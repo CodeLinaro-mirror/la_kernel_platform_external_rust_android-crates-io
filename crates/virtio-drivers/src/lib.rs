@@ -42,30 +42,37 @@
 //! ```
 
 #![cfg_attr(not(test), no_std)]
-#![deny(unused_must_use, missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![deny(
+    unsafe_op_in_unsafe_fn,
+    unused_must_use,
+    missing_docs,
+    clippy::undocumented_unsafe_blocks
+)]
 #![allow(clippy::identity_op)]
 #![allow(dead_code)]
 
 #[cfg(any(feature = "alloc", test))]
 extern crate alloc;
 
-mod config;
+pub mod config;
 pub mod device;
 #[cfg(feature = "embedded-io")]
 mod embedded_io;
 mod hal;
-mod queue;
+pub mod queue;
 pub mod transport;
-mod volatile;
 
-use core::ptr::{self, NonNull};
 use device::socket::SocketError;
 use thiserror::Error;
 
 pub use self::hal::{BufferDirection, Hal, PhysAddr};
+pub use safe_mmio::UniqueMmioPointer;
 
 /// The page size in bytes supported by the library (4 KiB).
 pub const PAGE_SIZE: usize = 0x1000;
+
+const PAGE_SIZE_PHYS: PhysAddr = PAGE_SIZE as PhysAddr;
 
 /// The type returned by driver methods.
 pub type Result<T = ()> = core::result::Result<T, Error>;
@@ -120,13 +127,12 @@ fn align_up(size: usize) -> usize {
     (size + PAGE_SIZE) & !(PAGE_SIZE - 1)
 }
 
+/// Align `size` up to a page.
+fn align_up_phys(size: PhysAddr) -> PhysAddr {
+    (size + PAGE_SIZE_PHYS) & !(PAGE_SIZE_PHYS - 1)
+}
+
 /// The number of pages required to store `size` bytes, rounded up to a whole number of pages.
 fn pages(size: usize) -> usize {
     size.div_ceil(PAGE_SIZE)
-}
-
-// TODO: Use NonNull::slice_from_raw_parts once it is stable.
-/// Creates a non-null raw slice from a non-null thin pointer and length.
-fn nonnull_slice_from_raw_parts<T>(data: NonNull<T>, len: usize) -> NonNull<[T]> {
-    NonNull::new(ptr::slice_from_raw_parts_mut(data.as_ptr(), len)).unwrap()
 }

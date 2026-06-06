@@ -10,10 +10,10 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
-edition = "2018"
+edition = "2021"
 rust-version = "1.66.1"
 name = "rtnetlink"
-version = "0.17.0"
+version = "0.21.0"
 authors = ["Corentin Henry <corentinhenry@gmail.com>"]
 build = false
 autolib = false
@@ -69,6 +69,10 @@ name = "add_route"
 path = "examples/add_route.rs"
 
 [[example]]
+name = "add_route_ecmp"
+path = "examples/add_route_ecmp.rs"
+
+[[example]]
 name = "add_route_mpls"
 path = "examples/add_route_mpls.rs"
 
@@ -105,6 +109,14 @@ name = "create_macvtap"
 path = "examples/create_macvtap.rs"
 
 [[example]]
+name = "create_netkit"
+path = "examples/create_netkit.rs"
+
+[[example]]
+name = "create_netkit_advanced"
+path = "examples/create_netkit_advanced.rs"
+
+[[example]]
 name = "create_veth"
 path = "examples/create_veth.rs"
 
@@ -117,6 +129,10 @@ name = "create_vrf"
 path = "examples/create_vrf.rs"
 
 [[example]]
+name = "create_vxcan"
+path = "examples/create_vxcan.rs"
+
+[[example]]
 name = "create_vxlan"
 path = "examples/create_vxlan.rs"
 
@@ -127,6 +143,10 @@ path = "examples/create_wireguard.rs"
 [[example]]
 name = "create_xfrm"
 path = "examples/create_xfrm.rs"
+
+[[example]]
+name = "del_address"
+path = "examples/del_address.rs"
 
 [[example]]
 name = "del_link"
@@ -197,6 +217,14 @@ name = "set_bond_port"
 path = "examples/set_bond_port.rs"
 
 [[example]]
+name = "set_bridge_port"
+path = "examples/set_bridge_port.rs"
+
+[[example]]
+name = "set_bridge_vlan"
+path = "examples/set_bridge_vlan.rs"
+
+[[example]]
 name = "set_link_down"
 path = "examples/set_link_down.rs"
 
@@ -204,30 +232,30 @@ path = "examples/set_link_down.rs"
 version = "2.0.2"
 optional = true
 
-[dependencies.futures]
+[dependencies.futures-channel]
+version = "0.3.11"
+
+[dependencies.futures-util]
 version = "0.3.11"
 
 [dependencies.log]
 version = "0.4.8"
 
 [dependencies.netlink-packet-core]
-version = "0.7"
+version = "0.8"
 
 [dependencies.netlink-packet-route]
-version = "0.24"
-
-[dependencies.netlink-packet-utils]
-version = "0.5"
+version = "0.30"
 
 [dependencies.netlink-proto]
-version = "0.11"
+version = "0.12.0"
 default-features = false
 
 [dependencies.netlink-sys]
 version = "0.8"
 
 [dependencies.nix]
-version = "0.29.0"
+version = "0.30.0"
 features = [
     "fs",
     "mount",
