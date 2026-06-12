@@ -93,6 +93,7 @@ codespan-reporting
 colorchoice
 combine
 command-fds
+concurrent_arena
 config
 configparser
 const-oid
@@ -134,6 +135,7 @@ derive_arbitrary
 derive_builder
 derive_builder_core
 derive_builder_macro
+derive_destructure2
 diplomat
 diplomat-runtime
 diplomat_core
@@ -510,6 +512,8 @@ spdx
 spidev
 spin
 spki
+ssh_format
+ssh_format_error
 stable_deref_trait
 static_assertions
 strck
@@ -537,6 +541,7 @@ termcolor
 termtree
 textdistance
 textwrap
+thin-vec
 thiserror
 thiserror-impl
 thread-priority
@@ -574,6 +579,7 @@ tracing-core
 tracing-log
 tracing-subscriber
 transpose
+triomphe
 try-lock
 tryhard
 tungstenite
