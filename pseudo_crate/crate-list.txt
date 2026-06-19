@@ -18,6 +18,7 @@ anstyle
 anstyle-parse
 anstyle-query
 anyhow
+appendlist
 approx
 arbitrary
 arc-swap
@@ -43,6 +44,7 @@ async-task
 async-trait
 atomic
 atomic-waker
+atomic_float
 atty
 autocfg
 automotive_diag
@@ -74,6 +76,7 @@ byteorder
 byteorder-lite
 bytes
 bzip2-cli
+calloop
 camino
 caps
 cargo-platform
@@ -125,6 +128,7 @@ crypto-common
 csv
 csv-core
 ctrlc
+cursor-icon
 darling
 darling_core
 darling_macro
@@ -367,6 +371,7 @@ netlink-proto
 netlink-sys
 nix
 no-panic
+no_denormals
 nom
 normpath
 nu-ansi-term
@@ -427,6 +432,7 @@ plotters-backend
 plotters-svg
 png
 poll_token_derive
+polling
 polycool
 portable-atomic
 potential_utf
@@ -657,6 +663,9 @@ vulkano
 walkdir
 want
 wayland-backend
+wayland-protocols
+wayland-protocols-misc
+wayland-protocols-wlr
 wayland-scanner
 wayland-server
 wayland-sys
@@ -679,6 +688,7 @@ writeable
 wyz
 x509-cert
 x86_64
+xkbcommon
 xkeysym
 xml-rs
 yaml-rust
