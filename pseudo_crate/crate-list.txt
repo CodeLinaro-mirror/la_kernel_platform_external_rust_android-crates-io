@@ -38,6 +38,7 @@ askama
 askama_derive
 askama_macros
 askama_parser
+async-nats
 async-stream
 async-stream-impl
 async-task
@@ -88,6 +89,7 @@ cexpr
 cfg-expr
 cfg-if
 cgmath
+chacha20
 chrono
 chunked_transfer
 ciborium
@@ -280,6 +282,7 @@ if-addrs
 ignore
 image
 image-compare
+image-webp
 indexmap
 inotify
 inotify-sys
@@ -458,6 +461,7 @@ ptr_meta
 ptr_meta_derive
 pxfm
 quiche
+quick-error
 quick-xml
 quickcheck
 quote
