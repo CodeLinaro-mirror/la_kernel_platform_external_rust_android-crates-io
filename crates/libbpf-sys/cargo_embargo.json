@@ -6,7 +6,7 @@
   "package": {
     "libbpf-sys": {
       "add_toplevel_block": "android/bindgen_modules.bp.fragment",
-      "host_supported": false,
+      "host_supported": true,
       "add_module_block": "cargo2android_target.bp.fragment"
 
     }
