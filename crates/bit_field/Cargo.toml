@@ -10,8 +10,9 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
+edition = "2015"
 name = "bit_field"
-version = "0.10.3"
+version = "0.10.4"
 authors = ["Philipp Oppermann <dev@phil-opp.com>"]
 build = false
 autolib = false
@@ -23,20 +24,20 @@ description = "Simple bit field trait providing get_bit, get_bits, set_bit, and 
 documentation = "https://docs.rs/bit_field"
 readme = "README.md"
 keywords = ["no_std"]
-license = "Apache-2.0/MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/phil-opp/rust-bit-field"
 
 [package.metadata.release]
 pre-release-commit-message = "Release version {{version}}"
 
 [[package.metadata.release.pre-release-replacements]]
-exactly = 1
 file = "Changelog.md"
+search = "## Unreleased"
 replace = """
 ## Unreleased
 
 # {{version}} – {{date}}"""
-search = "## Unreleased"
+exactly = 1
 
 [lib]
 name = "bit_field"
