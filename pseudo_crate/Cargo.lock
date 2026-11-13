@@ -850,7 +850,7 @@ dependencies = [
  "vec-strings",
  "vhost 0.18.1",
  "vhost-device-vsock",
- "vhost-user-backend 0.24.0",
+ "vhost-user-backend 0.24.1",
  "virtio-bindings",
  "virtio-drivers",
  "virtio-queue 0.18.0",
@@ -11433,9 +11433,9 @@ dependencies = [
 
 [[package]]
 name = "vhost-user-backend"
-version = "0.24.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65345e6a9b7c53b97c0225b2cf7ddb42bc7732a44904856f1b88351aed569362"
+checksum = "f990acd1cc109fe2d1b7fdb14e85a0015da07a27fa7b3832241382acfb3e1633"
 dependencies = [
  "libc 0.2.189",
  "log",
