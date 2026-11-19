@@ -1,0 +1,13 @@
+diff --git a/src/unix/linux_like/android/mod.rs b/src/unix/linux_like/android/mod.rs
+index 085e16ca5..2e22a2a84 100644
+--- a/src/unix/linux_like/android/mod.rs
++++ b/src/unix/linux_like/android/mod.rs
+@@ -2625,6 +2625,8 @@ pub const SOF_TIMESTAMPING_BIND_PHC: c_uint = 1 << 15;
+ pub const SOF_TIMESTAMPING_OPT_ID_TCP: c_uint = 1 << 16;
+ pub const SOF_TIMESTAMPING_OPT_RX_FILTER: c_uint = 1 << 17;
+ 
++pub const ENOATTR: c_int = crate::ENODATA;
++
+ // linux/if_alg.h
+ pub const ALG_SET_KEY: c_int = 1;
+ pub const ALG_SET_IV: c_int = 2;
