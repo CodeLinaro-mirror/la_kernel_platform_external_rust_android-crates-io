@@ -8,11 +8,13 @@
 //!
 //! let code = QrCode::new(b"Hello").unwrap();
 //! let pic = code.render::<pic::Color>().build();
-//! println!("{}", pic);
+//! println!("{pic}");
 
 #![cfg(feature = "pic")]
 
-use std::fmt::Write;
+use alloc::format;
+use alloc::string::String;
+use core::fmt::Write;
 
 use crate::render::{Canvas as RenderCanvas, Pixel};
 use crate::types::Color as ModuleColor;
@@ -26,7 +28,7 @@ impl Pixel for Color {
     type Image = String;
 
     fn default_color(_color: ModuleColor) -> Self {
-        Color
+        Self
     }
 }
 
@@ -40,11 +42,11 @@ impl RenderCanvas for Canvas {
     type Image = String;
 
     fn new(width: u32, height: u32, _dark_pixel: Color, _light_pixel: Color) -> Self {
-        Canvas {
+        Self {
             pic: format!(
                 concat!(
                     "maxpswid={w};maxpsht={h};movewid=0;moveht=1;boxwid=1;boxht=1\n",
-                    "define p {{ box wid $3 ht $4 fill 1 with .nw at $1,-$2 }}\n",
+                    "define p {{ box wid $3 ht $4 fill 1 thickness 0.1 with .nw at $1,-$2 }}\n",
                     "box wid maxpswid ht maxpsht with .nw at 0,0\n",
                 ),
                 w = width,

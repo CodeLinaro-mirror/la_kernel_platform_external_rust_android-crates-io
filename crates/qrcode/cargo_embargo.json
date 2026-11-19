@@ -1,6 +1,9 @@
 {
   "features": [],
   "min_sdk_version": "29",
+  "module_blocklist": [
+    "qrencode"
+  ],
   "package": {
     "qrcode": {
       "device_supported": false,
