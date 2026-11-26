@@ -488,6 +488,7 @@ dependencies = [
  "icu_normalizer",
  "icu_normalizer_data",
  "icu_pattern",
+ "icu_plurals",
  "icu_plurals_data",
  "icu_properties",
  "icu_properties_data",
