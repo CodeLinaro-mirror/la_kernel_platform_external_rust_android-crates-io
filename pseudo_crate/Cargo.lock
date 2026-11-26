@@ -322,6 +322,7 @@ dependencies = [
  "configparser",
  "const-oid 0.10.3",
  "const_fn",
+ "core_maths",
  "coset",
  "cov-mark",
  "cpufeatures 0.3.1",

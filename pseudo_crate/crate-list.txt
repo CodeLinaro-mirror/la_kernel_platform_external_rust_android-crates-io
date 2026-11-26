@@ -117,6 +117,7 @@ config
 configparser
 const-oid
 const_fn
+core_maths
 coset
 cov-mark
 cpufeatures
