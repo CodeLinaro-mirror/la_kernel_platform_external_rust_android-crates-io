@@ -1,0 +1,17 @@
+name: "icu_datetime_data"
+description: "Data for the icu_datetime crate"
+third_party {
+  version: "2.2.0"
+  license_type: NOTICE
+  last_upgrade_date {
+    year: 2026
+    month: 11
+    day: 26
+  }
+  homepage: "https://crates.io/crates/icu_datetime_data"
+  identifier {
+    type: "crates.io"
+    value: "icu_datetime_data"
+    version: "2.2.0"
+  }
+}

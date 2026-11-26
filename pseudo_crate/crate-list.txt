@@ -280,6 +280,7 @@ icu_capi
 icu_casemap
 icu_casemap_data
 icu_collections
+icu_datetime_data
 icu_decimal
 icu_decimal_data
 icu_locale
