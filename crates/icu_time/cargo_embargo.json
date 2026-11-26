@@ -1,0 +1,8 @@
+{
+  "run_cargo": false,
+  "features": [
+    "alloc",
+    "compiled_data"
+  ],
+  "min_sdk_version": "29"
+}
