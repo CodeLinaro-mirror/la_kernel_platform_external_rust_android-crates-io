@@ -1,0 +1,9 @@
+{
+  "run_cargo": false,
+  "package": {
+    "icu_calendar_data": {
+      "add_module_block": "icu_calendar_data.bp.fragment"
+    }
+  },
+  "min_sdk_version": "29"
+}

@@ -474,6 +474,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-timeout",
  "hyper-util",
+ "icu_calendar_data",
  "icu_capi",
  "icu_casemap",
  "icu_casemap_data",
