@@ -201,6 +201,7 @@ fastrand
 fdeflate
 figment
 filetime
+fixed_decimal
 fixedbitset
 flagset
 flate2
