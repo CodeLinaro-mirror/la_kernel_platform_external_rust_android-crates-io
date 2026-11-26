@@ -494,6 +494,7 @@ dependencies = [
  "icu_properties_data",
  "icu_provider",
  "icu_provider_adapters",
+ "icu_time_data",
  "ident_case",
  "idna",
  "idna_adapter",

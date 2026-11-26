@@ -296,6 +296,7 @@ icu_provider
 icu_provider_adapters
 icu_provider_baked
 icu_provider_macros
+icu_time_data
 ident_case
 idna
 idna_adapter
