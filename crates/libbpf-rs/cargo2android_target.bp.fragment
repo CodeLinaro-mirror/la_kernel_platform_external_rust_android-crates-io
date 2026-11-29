@@ -1,1 +1,6 @@
-shared_libs: ["libbpf"]
+shared_libs: ["libbpf"],
+target: {
+    host: {
+        compile_multilib: "64",
+    },
+}
