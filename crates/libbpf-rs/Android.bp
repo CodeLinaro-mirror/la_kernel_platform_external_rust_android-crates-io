@@ -15,6 +15,7 @@ license {
 
 rust_library {
     name: "liblibbpf_rs",
+    host_supported: true,
     crate_name: "libbpf_rs",
     cargo_env_compat: true,
     cargo_pkg_version: "0.27.0",
@@ -41,9 +42,15 @@ rust_library {
         "//frameworks/native/services/cpustatsd",
         "//packages/modules/UprobeStats:__subpackages__",
         "//system/bpf/loader",
+        "//system/bpf/tools",
         "//system/security/security_telemetry",
     ],
     shared_libs: ["libbpf"],
+    target: {
+        host: {
+            compile_multilib: "64",
+        },
+    },
 }
 
 rust_library {

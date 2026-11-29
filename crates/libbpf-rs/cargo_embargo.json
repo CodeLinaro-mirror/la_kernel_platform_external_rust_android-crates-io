@@ -2,7 +2,7 @@
   "run_cargo": false,
   "package": {
     "libbpf-rs": {
-      "host_supported": false,
+      "host_supported": true,
       "add_module_block": "cargo2android_target.bp.fragment",
       "add_toplevel_block": "android/uprobestats.bp.fragment"
     }
@@ -14,6 +14,7 @@
       "//frameworks/native/services/cpustatsd",
       "//packages/modules/UprobeStats:__subpackages__",
       "//system/bpf/loader",
+      "//system/bpf/tools",
       "//system/security/security_telemetry"
     ]
   },
