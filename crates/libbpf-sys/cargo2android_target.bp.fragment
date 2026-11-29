@@ -1,1 +1,6 @@
-srcs : [":liblibbpf_bindgen"]
+srcs: [":liblibbpf_bindgen"],
+target: {
+    host: {
+        compile_multilib: "64",
+    },
+}
