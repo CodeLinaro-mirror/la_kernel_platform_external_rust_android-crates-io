@@ -35,6 +35,11 @@ functions run as expected.
 If the needed functions are not implemented by `libselinux`, then an error is
 returned indicating that the called crate function is unsupported.
 
+⚠️ This dynamic behavior requires `libselinux` to be linked dynamically.
+In case static linking is used, this crate assumes the linked library version is `2.8` and does not
+attempt to call `libselinux` functions provided by subsequent versions, which limits the feature
+set offered by this crate.
+
 ## 🔢 Versioning
 
 This project adheres to [Semantic Versioning].

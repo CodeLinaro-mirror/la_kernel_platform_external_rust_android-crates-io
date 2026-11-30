@@ -31,8 +31,10 @@ pub(crate) fn os_str_to_c_string(os_str: &OsStr) -> Result<CString> {
 
 pub(crate) fn c_str_ptr_to_str<'string>(ptr: *const c_char) -> Result<&'string str> {
     if ptr.is_null() {
-        let err = io::ErrorKind::InvalidInput.into();
-        Err(Error::from_io("utils::c_str_ptr_to_string()", err))
+        Err(Error::from_io(
+            "utils::c_str_ptr_to_string()",
+            io::ErrorKind::InvalidInput,
+        ))
     } else {
         unsafe { CStr::from_ptr(ptr) }.to_str().map_err(Into::into)
     }
@@ -53,12 +55,12 @@ pub(crate) fn c_str_to_non_null_ptr(c_str: &CStr) -> ptr::NonNull<c_char> {
 pub(crate) fn get_static_path(
     proc: unsafe extern "C" fn() -> *const c_char,
     proc_name: &'static str,
-) -> Result<&'static Path> {
+) -> Result<PathBuf> {
     let path_ptr = unsafe { proc() };
     if path_ptr.is_null() {
-        Err(Error::from_io(proc_name, io::ErrorKind::InvalidData.into()))
+        Err(Error::from_io(proc_name, io::ErrorKind::InvalidData))
     } else {
-        Ok(c_str_ptr_to_path(path_ptr))
+        Ok(c_str_ptr_to_path(path_ptr).into())
     }
 }
 
@@ -369,7 +371,7 @@ impl OptionalNativeFunctions {
     }
 
     unsafe extern "C" fn not_impl_selinux_restorecon_get_skipped_errors() -> c_ulong {
-        0
+        0 // Return a default value that is correct when this is not implemented, instead of an error.
     }
 
     unsafe extern "C" fn not_impl_getpidprevcon(
