@@ -24,6 +24,7 @@ oneshot-uniffi
 rand_chacha
 sha2
 syn-mid
+tokio-openssl
 typenum
 uniffi
 uniffi_checksum_derive
