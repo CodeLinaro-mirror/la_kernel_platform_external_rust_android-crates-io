@@ -2,6 +2,9 @@
   "postsubmit": [
     {
       "name": "ipnet_test_src_lib"
+    },
+    {
+      "name": "ipnet_test_tests_ipv6_compression"
     }
   ]
 }
