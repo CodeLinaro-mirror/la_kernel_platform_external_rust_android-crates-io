@@ -8,6 +8,7 @@
     "rmesg",
     "rmesg_test_src_main"
   ],
+  "ota_recovery_ramdisk_available": true,
   "package": {
     "rmesg": {
       "dep_blocklist": [
