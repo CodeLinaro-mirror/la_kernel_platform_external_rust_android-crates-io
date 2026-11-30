@@ -2,7 +2,7 @@
 Building blocks for supporting time zones.
 */
 
-use crate::{util::SmallStr, Timestamp};
+use crate::{Timestamp, util::SmallStr};
 
 mod offset;
 pub mod posix;
@@ -239,11 +239,7 @@ impl Dst {
 
 impl From<bool> for Dst {
     fn from(is_dst: bool) -> Dst {
-        if is_dst {
-            Dst::Yes
-        } else {
-            Dst::No
-        }
+        if is_dst { Dst::Yes } else { Dst::No }
     }
 }
 
@@ -293,10 +289,7 @@ mod tests {
     fn sizes() {
         use super::*;
 
-        #[cfg(feature = "alloc")]
         assert_eq!(24, core::mem::size_of::<Abbreviation>());
-        #[cfg(not(feature = "alloc"))]
-        assert_eq!(16, core::mem::size_of::<Abbreviation>());
 
         #[cfg(feature = "alloc")]
         assert_eq!(32, core::mem::size_of::<TimeZoneId>());
