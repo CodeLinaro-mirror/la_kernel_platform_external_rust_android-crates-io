@@ -12,7 +12,7 @@
 [package]
 edition = "2021"
 name = "hut"
-version = "0.5.0"
+version = "0.6.0"
 build = false
 autolib = false
 autobins = false
@@ -26,8 +26,9 @@ license = "MIT"
 repository = "https://github.com/hidutils/hut"
 
 [features]
+alloc = []
 default = ["std"]
-std = []
+std = ["alloc"]
 
 [lib]
 name = "hut"
