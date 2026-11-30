@@ -466,7 +466,7 @@ dependencies = [
  "httparse",
  "httpdate",
  "humantime",
- "hut",
+ "hut 0.6.0",
  "hyper",
  "hyper-rustls",
  "hyper-timeout",
@@ -4771,7 +4771,7 @@ version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6bba4f2ebef8032ef0125a72c7052481c9d63e50f1d48d35c0933ae11aa58c6d"
 dependencies = [
- "hut",
+ "hut 0.5.0",
  "thiserror 2.0.21",
 ]
 
@@ -4855,6 +4855,12 @@ name = "hut"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c882ba3379c41a5713a111ea16bddf8d337c439630db6ec5f7ece7d1e7e29c5c"
+
+[[package]]
+name = "hut"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb57da32c03f060bb0849eac18e18cfa328dafef8f175b9d5afbad6938ecf11d"
 
 [[package]]
 name = "hybrid-array"
