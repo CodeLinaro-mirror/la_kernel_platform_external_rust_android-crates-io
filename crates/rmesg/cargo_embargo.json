@@ -5,14 +5,18 @@
   ],
   "min_sdk_version": "29",
   "module_blocklist": [
-    "rmesg"
+    "rmesg",
+    "rmesg_test_src_main"
   ],
   "package": {
     "rmesg": {
       "dep_blocklist": [
         "libclap",
+        "libcriterion",
         "libenum_display_derive",
-        "libnum"
+        "libnum",
+        "librand",
+        "libtokio_stream"
       ],
       "no_presubmit": true,
       "patch": "patches/Android.bp.patch"
