@@ -300,6 +300,8 @@ fn yuv_p16_to_image_ant<
             let y_plane = &y_plane[..image.width as usize];
             let u_plane = &u_plane[..image.width as usize];
             let v_plane = &v_plane[..image.width as usize];
+            // Row handlers size their tail from `rgba.len()`, so drop the stride padding.
+            let rgba = &mut rgba[..image.width as usize * channels];
             if let Some(handler) = wide_row_handler {
                 return handler(y_plane, u_plane, v_plane, rgba, &chroma_range, &i_transform);
             }
@@ -851,3 +853,140 @@ build_cnv!(
     "rgba",
     YuvEndianness::BigEndian
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Converter = fn(
+        &YuvPlanarImage<u16>,
+        &mut [u8],
+        u32,
+        YuvRange,
+        YuvStandardMatrix,
+    ) -> Result<(), YuvError>;
+
+    #[test]
+    fn p16_to_rgb8_any_width_matches_wider_image() {
+        // More than twice the widest SIMD row chunk (64 pixels with AVX-512), so every tail
+        // length is converted both with and without full chunks in front of it.
+        const WIDE: usize = 160;
+        const HEIGHT: usize = 3;
+
+        let cases: [(Converter, YuvChromaSubsampling, usize, u32); 5] = [
+            (i010_to_rgb, YuvChromaSubsampling::Yuv420, 3, 10),
+            (i012_to_bgra, YuvChromaSubsampling::Yuv420, 4, 12),
+            (i210_to_rgba, YuvChromaSubsampling::Yuv422, 4, 10),
+            (i212_to_bgr, YuvChromaSubsampling::Yuv422, 3, 12),
+            (i410_to_rgba, YuvChromaSubsampling::Yuv444, 4, 10),
+        ];
+
+        for (convert, subsampling, channels, bit_depth) in cases {
+            let (chroma_width, chroma_height) = match subsampling {
+                YuvChromaSubsampling::Yuv420 => (WIDE / 2, HEIGHT.div_ceil(2)),
+                YuvChromaSubsampling::Yuv422 => (WIDE / 2, HEIGHT),
+                YuvChromaSubsampling::Yuv444 => (WIDE, HEIGHT),
+            };
+            let max = (1u32 << bit_depth) - 1;
+            let plane = |len: usize, seed: u32| -> Vec<u16> {
+                (0..len as u32)
+                    .map(|i| ((i.wrapping_mul(2654435761).wrapping_add(seed) >> 13) & max) as u16)
+                    .collect()
+            };
+            let y = plane(WIDE * HEIGHT, 1);
+            let u = plane(chroma_width * chroma_height, 2);
+            let v = plane(chroma_width * chroma_height, 3);
+
+            // A narrower image is the left part of the wide one: same planes and strides.
+            let image = |width: usize| YuvPlanarImage {
+                y_plane: &y,
+                y_stride: WIDE as u32,
+                u_plane: &u,
+                u_stride: chroma_width as u32,
+                v_plane: &v,
+                v_stride: chroma_width as u32,
+                width: width as u32,
+                height: HEIGHT as u32,
+            };
+
+            for range in [YuvRange::Limited, YuvRange::Full] {
+                let matrix = YuvStandardMatrix::Bt709;
+                let wide_stride = WIDE * channels;
+                let mut wide_rgb = vec![0u8; wide_stride * HEIGHT];
+                convert(
+                    &image(WIDE),
+                    &mut wide_rgb,
+                    wide_stride as u32,
+                    range,
+                    matrix,
+                )
+                .unwrap();
+
+                for width in 1..WIDE {
+                    let stride = width * channels;
+                    let mut rgb = vec![0u8; stride * HEIGHT];
+                    convert(&image(width), &mut rgb, stride as u32, range, matrix).unwrap();
+                    for row in 0..HEIGHT {
+                        assert_eq!(
+                            rgb[row * stride..(row + 1) * stride],
+                            wide_rgb[row * wide_stride..row * wide_stride + stride],
+                            "{subsampling:?} {bit_depth}-bit, width {width}, row {row}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn p16_to_rgb8_keeps_row_padding() {
+        let cases: [(Converter, YuvChromaSubsampling, usize); 6] = [
+            (i010_to_rgba, YuvChromaSubsampling::Yuv420, 4),
+            (i210_to_rgb, YuvChromaSubsampling::Yuv422, 3),
+            (i410_to_rgba, YuvChromaSubsampling::Yuv444, 4),
+            (i412_to_rgb, YuvChromaSubsampling::Yuv444, 3),
+            (i412_to_rgba, YuvChromaSubsampling::Yuv444, 4),
+            (i212_to_bgra, YuvChromaSubsampling::Yuv422, 4),
+        ];
+        for (convert, subsampling, channels) in cases {
+            for width in [1usize, 3, 7, 8, 9, 15, 17, 33, 65] {
+                let height = 3;
+                let chroma_width = match subsampling {
+                    YuvChromaSubsampling::Yuv444 => width,
+                    _ => width.div_ceil(2),
+                };
+                let y = vec![256u16; width * height];
+                let uv = vec![512u16; chroma_width * height];
+                let image = YuvPlanarImage {
+                    y_plane: &y,
+                    y_stride: width as u32,
+                    u_plane: &uv,
+                    u_stride: chroma_width as u32,
+                    v_plane: &uv,
+                    v_stride: chroma_width as u32,
+                    width: width as u32,
+                    height: height as u32,
+                };
+                let row = width * channels;
+                for padding in [1, 3, 5, 64] {
+                    let stride = row + padding;
+                    let mut dst = vec![0xA5u8; stride * (height - 1) + row];
+                    convert(
+                        &image,
+                        &mut dst,
+                        stride as u32,
+                        YuvRange::Full,
+                        YuvStandardMatrix::Bt709,
+                    )
+                    .unwrap();
+                    for (r, line) in dst.chunks(stride).enumerate() {
+                        assert!(
+                            line[row..].iter().all(|&x| x == 0xA5),
+                            "{subsampling:?}, {channels} channels, width {width}, padding {padding}: row {r} padding overwritten"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
