@@ -22,38 +22,89 @@ have been moved to a separate document (link above).
       data. In this case the library should never panic, but return rich error types (preferably use
       `thiserror`) so the library user knows what's wrong.
   * The FF-A descriptors, packed structs and bit shifting magic should be private for the library,
-    never exposed to the library user (i.e. `ffa_v1_1` and later modules).
+    never exposed to the library user (i.e. the `ffa_v1_3` module).
     * The implementation of such data structures should strictly follow the FF-A specification.
     * Preferably write a doc comment for each such definition that specifies where it comes from in
       the spec (i.e. Table x.y or chapter x.y.z)
     * The data structures should derive the necessary `zerocopy` traits.
 
+Descriptor packing and parsing helpers require buffers aligned to at least 8 bytes.
+
 ## FF-A version handling
 
 The FF-A specification allows different components of a system to use different versions of the
 specification. The version used at a specific FF-A instance (i.e. an interface between two FF-A
-components) is discovered at runtime, either by parsing FF-A manifests or using `FFA_VERSION`. The
-FF-A specification's minor version updates usually introduce changes in a way that the message
-encoding and parsing stays backwards compatible. However, there were some significant changes prior
-to FF-A v1.3 because of SMCCC updates which added support for using more registers for argument
-passing and also the standardisation of the FF-A version renegotiation. To avoid adding complexity
-this crate implements the register usage convention as defined in FF-A v1.3, which might not be
-compatible with earlier versions.
+components) is discovered at runtime, either by parsing FF-A manifests or using `FFA_VERSION`.
+
+FF-A minor versions are generally specified in a backwards-compatible way for ABI encoding: existing
+function IDs keep their register layout, while new behaviour is added through new function IDs, new
+fields in descriptors, flags, or previously reserved values. Because of this, the crate does not
+carry a negotiated FF-A version through every pack/unpack operation.
+
+However, there were some significant changes prior to FF-A v1.3 because of SMCCC updates which added
+support for using more registers for argument passing and also the standardisation of the FF-A
+version renegotiation. To avoid adding complexity this crate implements the register usage
+convention as defined in FF-A v1.3, which might not be compatible with earlier versions.
+
+Following FF-A v1.3's reserved-field policy, conversion helpers ignore undefined (SBZ) fields on
+input and zero them on output. Validation still rejects invalid encodings in defined fields and
+enforces conditional MBZ requirements where the helper has the necessary context. Raw ABI-specific
+payloads and flags require the caller to apply any rules that depend on the originating ABI or
+transaction state.
+
+`FFA_VERSION` responses return a version or SMCCC error code directly in `w0`, without a function
+ID. Decode them with `VersionOut::try_from(regs[0] as u32)`; `Interface::try_from` expects a function
+ID. Forwarded framework version responses use `DirectMsgArgs::VersionResp { version: VersionOut }`
+and can be decoded through `Interface::try_from`. Both response forms support `NOT_SUPPORTED` (-1)
+and `INVALID_PARAMETER` (-3), which are SMCCC codes rather than FF-A error codes.
 
 ## Implemented features
 
-  * Supports converting FF-A interface types between Rust types and the FF-A register ABI.
-  * Memory transaction descriptor handling for `FFA_MEM_*` interfaces (partial).
-  * FF-A v1.1+ boot information protocol.
-  * FF-A partiton information descriptor.
+  * Register ABI conversion for supported FF-A interfaces.
+  * Common FF-A types: function ID, error code, version, endpoint and vCPU ID, feature ID, RX/TX
+    buffer address, memory operation buffer address, UUID register conversion helpers, etc.
+  * Status reporting interface encodings and success-argument helpers.
+  * Setup and discovery interface encodings.
+  * CPU cycle management interface encodings, including the FF-A v1.3 SMC64 function IDs.
+  * Messaging interface encodings and framework message argument helpers for direct request/response.
+  * Notification interface encodings and notification success-argument helpers.
+  * Interrupt management interface encoding.
+  * Secondary entry point registration interface encoding.
+  * Partition information descriptor packing/parsing for the FF-A v1.3 descriptor format.
+  * Boot information blob packing/parsing for the FF-A v1.3 boot information header and descriptor
+    format.
+  * Memory management transaction interface register encodings.
+  * Memory management permission, fragmentation and time-slicing interface register encodings.
+  * Memory management descriptor helpers for memory region attributes, memory access permissions,
+    endpoint memory access descriptors, composite/constituent memory region descriptors, memory
+    transaction descriptors and memory relinquish descriptors.
+  * SPMC manifest parsing from a flattened device tree (enable the `manifest-fdt` feature).
+    This parser uses the [Trusted Firmware-A manifest bindings](https://trustedfirmware-a.readthedocs.io/en/latest/components/ffa-manifest-binding.html).
 
 ## Future plans
 
-  * Refactor FF-A descriptor versioning scheme and update all descriptor definitions to FF-A v1.3.
-  * Remove version argument for FF-A interface encoding/decoding (tentative).
   * Implement missing interfaces and features of FF-A v1.3 and later.
+  * Add typed memory management flag and descriptor fields, stricter per-ABI descriptor validation.
   * Increase test coverage.
   * Create more detailed documentation to capture which parts of FF-A are currently supported.
+
+## Fuzzing
+
+For running the fuzzers locally, make sure you have a nightly rust toolchain and `cargo-fuzz`
+installed. The `fuzzer_corpus` example generates seed corpora and requires the Device Tree Compiler
+(`dtc`) on `PATH`:
+
+```sh
+rustup install nightly
+cargo install cargo-fuzz
+cargo run --example fuzzer_corpus
+```
+
+You can run individual fuzzers with `cargo +nightly fuzz run <fuzzer_name>`, or
+run them all with `fuzz/run_all.sh`. A coverage report can be generated with
+`fuzz/get_coverage.sh`. Coverage generation requires `cargo-binutils`, `lcov`, and the nightly
+`llvm-tools` component (`rustup component add llvm-tools --toolchain nightly`). The report will be
+placed in `fuzz/lcov/index.html`.
 
 ## License
 
