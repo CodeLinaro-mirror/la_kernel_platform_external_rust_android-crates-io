@@ -9,10 +9,9 @@ Change-Id: I8db6ec0239fca889b39317c91f75bf0ddc4f3741
  1 file changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/scripts/pdl/ast.py b/scripts/pdl/ast.py
-index 4aff1cc..5ade0fa 100644
 --- a/scripts/pdl/ast.py
 +++ b/scripts/pdl/ast.py
-@@ -66,7 +66,7 @@ class Constraint(Node):
+@@ -66,7 +66,7 @@
  @dataclass
  class Field(Node):
      parent: Node = field(init=False)
@@ -21,9 +20,9 @@ index 4aff1cc..5ade0fa 100644
      # Backlink to the (optional) optional field referencing
      # this field as condition.
      cond_for: Optional['Field'] = field(init=False, default=None)
-@@ -277,8 +277,14 @@ def convert_(obj: object) -> object:
-         loc = SourceRange(loc['file'], SourceLocation(**loc['start']), SourceLocation(**loc['end']))
-         constructor = constructors_.get(kind)
+@@ -285,8 +285,14 @@
+         if not constructor:
+             raise Exception(f'Unknown kind {kind}')
          members = {'loc': loc, 'kind': kind}
 +        cond = None
          for name, value in obj.items():
@@ -40,4 +39,3 @@ index 4aff1cc..5ade0fa 100644
      raise Exception('Unhandled json object type')
 -- 
 2.42.0.869.gea05f2083d-goog
-

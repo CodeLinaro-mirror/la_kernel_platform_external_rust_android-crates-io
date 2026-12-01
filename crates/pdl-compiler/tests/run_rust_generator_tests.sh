@@ -28,17 +28,14 @@ cargo run --all-features --bin pdlc -- \
     --exclude-declaration Struct_Checksum_Field_FromStart \
     --exclude-declaration Struct_Checksum_Field_FromEnd_ \
     --exclude-declaration Struct_Checksum_Field_FromEnd \
-    --exclude-declaration PartialParent5 \
-    --exclude-declaration PartialParent12 \
-    --exclude-declaration PartialChild5_A \
-    --exclude-declaration PartialChild5_B \
-    --exclude-declaration PartialChild12_A \
-    --exclude-declaration PartialChild12_B \
     --exclude-declaration Packet_Array_Field_UnsizedElement_SizeModifier \
     --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier_ \
     --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier \
     --exclude-declaration Packet_Array_ElementSize_UnsizedCustomField \
     --exclude-declaration Packet_Array_ElementSize_SizedCustomField \
+    --exclude-declaration ArraySizeChild \
+    --exclude-declaration ArrayCountChild \
+    --exclude-declaration PackedGrandChild \
     > "$OUT_DIR/canonical_test/src/le_backend.rs"
 cargo run --all-features --bin pdlc -- \
     "tests/canonical/le_test_file.pdl" \
@@ -64,6 +61,9 @@ cargo run --all-features --bin pdlc -- \
     --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier \
     --exclude-declaration Packet_Array_ElementSize_UnsizedCustomField \
     --exclude-declaration Packet_Array_ElementSize_SizedCustomField \
+    --exclude-declaration ArraySizeChild \
+    --exclude-declaration ArrayCountChild \
+    --exclude-declaration PackedGrandChild \
     > "$OUT_DIR/canonical_test/src/be_backend.rs"
 cargo run --all-features --bin pdlc -- \
     "$OUT_DIR/be_test_file.pdl" \

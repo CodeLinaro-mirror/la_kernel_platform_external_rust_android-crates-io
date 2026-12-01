@@ -16,34 +16,142 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
 
+#if __has_include(<version>)
+#include <version>
+#endif
+
+#if defined(__cpp_lib_span)
+#include <span>
+#endif
+
+#if defined(__cpp_lib_ranges)
+#include <ranges>
+#endif
+
+namespace pdl::packet {
+class weak_slice;
+}  // namespace pdl::packet
+
+#if defined(__cpp_lib_ranges)
+// The weak slice does not own its bytes: iterators remain valid after the
+// slice is destroyed, which allows e.g. `std::ranges::find(view.GetPayload(),
+// x)`. The specialization must precede any use of the trait with weak_slice.
+template <>
+inline constexpr bool
+    std::ranges::enable_borrowed_range<pdl::packet::weak_slice> = true;
+#endif
+
 namespace pdl::packet {
 
-/// Representation of a raw packet slice.
-/// The slice contains a shared pointer to the source packet bytes, and points
-/// to a subrange within this byte buffer.
+/// Representation of raw packet data.
+/// The slice keeps an owning reference to the source data.
 class slice {
  public:
-  slice() = default;
-  slice(slice const&) = default;
   slice(std::shared_ptr<const std::vector<uint8_t>> packet)
       : packet_(std::move(packet)), offset_(0), size_(packet_->size()) {}
-
   slice(std::shared_ptr<const std::vector<uint8_t>> packet, size_t offset,
         size_t size)
-      : packet_(std::move(packet)), offset_(offset), size_(size) {}
+      : packet_(std::move(packet)), offset_(offset), size_(size) {
+    assert(offset_ <= packet_->size());
+    assert(size_ <= packet_->size());
+    assert(offset_ + size_ <= packet_->size());
+  }
+
+ private:
+  std::shared_ptr<const std::vector<uint8_t>> packet_;
+  size_t offset_{0};
+  size_t size_{0};
+
+  friend class weak_slice;
+};
+
+/// Representation of raw packet data.
+/// The weak slice only keeps a non owning reference to the source data
+/// and cannot outlive its input data.
+///
+/// The weak slice is a contiguous range of bytes: it can be iterated with
+/// range-based for loops, passed to standard algorithms, and converted to
+/// and from `std::span<const uint8_t>` when the standard library provides
+/// it (C++20).
+class weak_slice {
+ public:
+  using value_type = uint8_t;
+  using element_type = uint8_t const;
+  using size_type = size_t;
+  using difference_type = std::ptrdiff_t;
+  using pointer = uint8_t const*;
+  using const_pointer = uint8_t const*;
+  using reference = uint8_t const&;
+  using const_reference = uint8_t const&;
+  using iterator = uint8_t const*;
+  using const_iterator = uint8_t const*;
+
+  constexpr weak_slice() noexcept = default;
+  constexpr weak_slice(uint8_t const* data, size_t size) noexcept
+      : data_(data), size_(size) {}
+  weak_slice(slice const& slice)
+      : weak_slice(slice.packet_->data() + slice.offset_, slice.size_) {}
+
+#if defined(__cpp_lib_span)
+  /// Borrow the bytes of a span. The span's data must outlive the slice.
+  constexpr weak_slice(std::span<const uint8_t> bytes) noexcept
+      : data_(bytes.data()), size_(bytes.size()) {}
+
+  /// View the slice as a span.
+  constexpr operator std::span<const uint8_t>() const noexcept {
+    return {data_, size_};
+  }
+
+  /// Return the slice as a span (explicit form of the conversion).
+  [[nodiscard]] constexpr std::span<const uint8_t> span() const noexcept {
+    return {data_, size_};
+  }
+#endif
+
+  [[nodiscard]] constexpr const_pointer data() const noexcept { return data_; }
+  [[nodiscard]] constexpr size_t size() const noexcept { return size_; }
+  [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+
+  [[nodiscard]] constexpr iterator begin() const noexcept { return data_; }
+  [[nodiscard]] constexpr iterator end() const noexcept {
+    return data_ + size_;
+  }
+  [[nodiscard]] constexpr const_iterator cbegin() const noexcept {
+    return data_;
+  }
+  [[nodiscard]] constexpr const_iterator cend() const noexcept {
+    return data_ + size_;
+  }
+
+  /// Return the byte at `index`, which must be lower than the slice size.
+  [[nodiscard]] constexpr uint8_t operator[](size_t index) const {
+    assert(index < size_);
+    return data_[index];
+  }
 
   /// Return a new slice that contains the selected subrange within the
-  /// current slice. The range ['offset', 'offset' + 'slice') must be
-  /// contained within the bonuds of the current slice.
-  slice subrange(size_t offset, size_t size) const {
-    assert((offset + size) <= size_);
-    return slice(packet_, offset_ + offset, size);
+  /// current slice. The range ['offset', 'offset' + 'size') must be
+  /// contained within the bounds of the current slice.
+  [[nodiscard]] weak_slice subrange(size_t offset, size_t size) const {
+    assert(offset <= size_ && size <= size_ - offset);
+    return weak_slice(data_ + offset, size);
+  }
+
+  /// Return a new slice that contains the first N bytes of the slice.
+  weak_slice take(size_t size) {
+    assert(size <= size_);
+    weak_slice out(data_, size);
+    data_ += size;
+    size_ -= size;
+    return out;
   }
 
   /// Read a scalar value encoded in little-endian.
@@ -56,9 +164,10 @@ class slice {
     assert(N <= size_);
     T value = 0;
     for (size_t n = 0; n < N; n++) {
-      value |= (T)at(n) << (8 * n);
+      value |= (T)data_[n] << (8 * n);
     }
-    skip(N);
+    data_ += N;
+    size_ -= N;
     return value;
   }
 
@@ -72,89 +181,57 @@ class slice {
     assert(N <= size_);
     T value = 0;
     for (size_t n = 0; n < N; n++) {
-      value = (value << 8) | (T)at(n);
+      value = (value << 8) | (T)data_[n];
     }
-    skip(N);
+    data_ += N;
+    size_ -= N;
     return value;
-  }
-
-  /// Return the value of the byte at the given offset.
-  /// `offset` must be within the bounds of the slice.
-  uint8_t at(size_t offset) const {
-    assert(offset <= size_);
-    return packet_->at(offset_ + offset);
   }
 
   /// Skip `size` bytes at the front of the slice.
   /// `size` must be lower than or equal to the slice size.
   void skip(size_t size) {
     assert(size <= size_);
-    offset_ += size;
+    data_ += size;
     size_ -= size;
   }
 
   /// Empty the slice.
   void clear() { size_ = 0; }
 
-  /// Return the size of the slice in bytes.
-  size_t size() const { return size_; }
-
   /// Return the contents of the slice as a byte vector.
-  std::vector<uint8_t> bytes() const {
-    return std::vector<uint8_t>(packet_->cbegin() + offset_,
-                                packet_->cbegin() + offset_ + size_);
+  [[nodiscard]] std::vector<uint8_t> bytes() const {
+    return std::vector<uint8_t>(cbegin(), cend());
   }
 
-  bool operator==(slice const& other) const {
-    return size_ == other.size_ &&
-           std::equal(packet_->begin() + offset_,
-                      packet_->begin() + offset_ + size_,
-                      other.packet_->begin());
+  [[nodiscard]] bool operator==(weak_slice const& other) const {
+    return size_ == other.size_ && std::equal(cbegin(), cend(), other.cbegin());
+  }
+  [[nodiscard]] bool operator!=(weak_slice const& other) const {
+    return !(*this == other);
   }
 
  private:
-  std::shared_ptr<const std::vector<uint8_t>> packet_;
-  size_t offset_{0};
+  uint8_t const* data_{nullptr};
   size_t size_{0};
 };
 
-/// Interface class for generated packet builders.
-class Builder {
- public:
-  virtual ~Builder() = default;
-
-  /// Method implemented by generated packet builders.
-  /// The packet fields are concatenated to the output vector.
-  virtual void Serialize(std::vector<uint8_t>&) const {}
-
-  /// Method implemented by generated packet builders.
-  /// Returns the size of the serialized packet in bytes.
-  virtual size_t GetSize() const { return 0; }
-
-  /// Write a scalar value encoded in little-endian.
-  template <typename T, size_t N = sizeof(T)>
-  static void write_le(std::vector<uint8_t>& output, T value) {
-    static_assert(N <= sizeof(T));
-    for (size_t n = 0; n < N; n++) {
-      output.push_back(value >> (8 * n));
-    }
+/// Write a scalar value encoded in little-endian.
+template <typename T, size_t N = sizeof(T)>
+inline void write_le(std::vector<uint8_t>& output, T value) {
+  static_assert(N <= sizeof(T));
+  for (size_t n = 0; n < N; n++) {
+    output.push_back(value >> (8 * n));
   }
+}
 
-  /// Write a scalar value encoded in big-endian.
-  template <typename T, size_t N = sizeof(T)>
-  static void write_be(std::vector<uint8_t>& output, T value) {
-    static_assert(N <= sizeof(T));
-    for (size_t n = 0; n < N; n++) {
-      output.push_back(value >> (8 * (N - 1 - n)));
-    }
+/// Write a scalar value encoded in big-endian.
+template <typename T, size_t N = sizeof(T)>
+inline void write_be(std::vector<uint8_t>& output, T value) {
+  static_assert(N <= sizeof(T));
+  for (size_t n = 0; n < N; n++) {
+    output.push_back(value >> (8 * (N - 1 - n)));
   }
-
-  /// Helper method to serialize the packet to a byte vector.
-  virtual std::vector<uint8_t> SerializeToBytes() const {
-    std::vector<uint8_t> output;
-    Serialize(output);
-    return output;
-  }
-};
+}
 
 }  // namespace pdl::packet

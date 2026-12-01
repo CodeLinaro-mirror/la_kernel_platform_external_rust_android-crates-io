@@ -14,7 +14,7 @@
 
 //! Rust compiler backend.
 
-use crate::{analyzer, ast};
+use crate::{analyzer, ast, backends::common};
 use quote::{format_ident, quote};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -713,7 +713,7 @@ fn generate_derived_packet_decl(
         let value_str = constraint_value_str(&parent_data_fields, c);
         quote! {
             if parent.#field_id() != #value {
-                return Err(DecodeError::InvalidFieldValue {
+                return Err(DecodeError::ConstraintValueError {
                     packet: #packet_name,
                     field: #field_name,
                     expected: #value_str,
@@ -740,7 +740,7 @@ fn generate_derived_packet_decl(
                         #( #cloned_field_ids: parent.#cloned_field_ids.clone(), )*
                     })
                 } else {
-                    Err(DecodeError::TrailingBytes)
+                    Err(DecodeError::TrailingBytesError)
                 }
             }
         }
@@ -982,30 +982,6 @@ fn generate_enum_decl(id: &str, tags: &[ast::Tag], width: usize) -> proc_macro2:
             .next()
     }
 
-    // Determine if the enum is complete, i.e. all values in the backing
-    // integer range have a matching tag in the original declaration.
-    fn enum_is_complete(tags: &[ast::Tag], max: usize) -> bool {
-        let mut ranges = tags
-            .iter()
-            .filter_map(|tag| match tag {
-                ast::Tag::Value(tag) => Some((tag.value, tag.value)),
-                ast::Tag::Range(tag) => Some(tag.range.clone().into_inner()),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        ranges.sort_unstable();
-        ranges.first().unwrap().0 == 0
-            && ranges.last().unwrap().1 == max
-            && ranges.windows(2).all(|window| {
-                if let [left, right] = window { left.1 == right.0 - 1 } else { false }
-            })
-    }
-
-    // Determine if the enum is primitive, i.e. does not contain any tag range.
-    fn enum_is_primitive(tags: &[ast::Tag]) -> bool {
-        tags.iter().all(|tag| matches!(tag, ast::Tag::Value(_)))
-    }
-
     // Return the maximum value for the scalar type.
     fn scalar_max(width: usize) -> usize {
         if width >= usize::BITS as usize { usize::MAX } else { (1 << width) - 1 }
@@ -1028,8 +1004,8 @@ fn generate_enum_decl(id: &str, tags: &[ast::Tag], width: usize) -> proc_macro2:
     let range_max = scalar_max(width);
     let default_tag = enum_default_tag(tags);
     let is_open = default_tag.is_some();
-    let is_complete = enum_is_complete(tags, scalar_max(width));
-    let is_primitive = enum_is_primitive(tags);
+    let is_complete = common::is_complete_enum(tags, scalar_max(width));
+    let is_primitive = common::is_primitive_enum(tags);
     let name = id.to_ident();
 
     // Generate the variant cases for the enum declaration.
@@ -1055,24 +1031,32 @@ fn generate_enum_decl(id: &str, tags: &[ast::Tag], width: usize) -> proc_macro2:
     }
 
     // Generate the default enum value.
-    // The default value is the first tag of the enum.
-    // If the first tag identifies a range, then the first value
-    // of the range is used.
-    let default_value = match &tags[0] {
-        ast::Tag::Value(ast::TagValue { id, .. }) => {
+    // The default value is the first tag of the enum that is not the default
+    // (`Other`) tag. If the first tag identifies a range, then the first value
+    // of the range is used. If the enum declares no tag other than the default
+    // tag, the default tag is used.
+    let default_value = match tags.iter().find(|tag| !matches!(tag, ast::Tag::Other(_))) {
+        Some(ast::Tag::Value(ast::TagValue { id, .. })) => {
             let id = format_tag_ident(id);
             quote! { #name::#id }
         }
-        ast::Tag::Range(ast::TagRange { tags, .. }) if !tags.is_empty() => {
+        Some(ast::Tag::Range(ast::TagRange { tags, .. })) if !tags.is_empty() => {
             let id = format_tag_ident(&tags[0].id);
             quote! { #name::#id }
         }
-        ast::Tag::Range(ast::TagRange { id, range, .. }) => {
+        Some(ast::Tag::Range(ast::TagRange { id, range, .. })) => {
             let id = format_tag_ident(id);
             let value = format_value(*range.start());
             quote! { #name::#id(Private(#value)) }
         }
-        ast::Tag::Other(_) => todo!(),
+        // `find` skips `Tag::Other`, so the remaining case is an enum whose
+        // only declared tag is the default tag.
+        _ => {
+            let id =
+                format_tag_ident(&default_tag.as_ref().expect("enum declares at least one tag").id);
+            let value = format_value(0);
+            quote! { #name::#id(Private(#value)) }
+        }
     };
 
     // Generate the cases for parsing the enum value from an integer.
@@ -1240,7 +1224,7 @@ fn generate_custom_field_decl(
         impl Packet for #id {
             fn decode(mut buf: &[u8]) -> Result<(Self, &[u8]), DecodeError> {
                 if buf.len() < #size {
-                    return Err(DecodeError::InvalidLengthError {
+                    return Err(DecodeError::LengthError {
                         obj: #name,
                         wanted: #size,
                         got: buf.len(),
@@ -1422,8 +1406,6 @@ mod tests {
         };
     }
 
-    test_pdl!(packet_decl_empty, "packet Foo {}");
-
     test_pdl!(packet_decl_8bit_scalar, " packet Foo { x:  8 }");
     test_pdl!(packet_decl_24bit_scalar, "packet Foo { x: 24 }");
     test_pdl!(packet_decl_64bit_scalar, "packet Foo { x: 64 }");
@@ -1482,6 +1464,15 @@ mod tests {
             A = 0,
             B = 1,
             C = 2..255,
+        }
+
+        enum OpenWithDefaultTagFirst : 8 {
+            UNKNOWN = ..,
+            A = 0,
+        }
+
+        enum OpenWithOnlyDefaultTag : 8 {
+            UNKNOWN = ..,
         }
         "#
     );

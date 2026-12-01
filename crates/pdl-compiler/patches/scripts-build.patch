@@ -3,25 +3,13 @@ new file mode 100644
 index 0000000..05bee6b
 --- /dev/null
 +++ a/scripts/Android.bp
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,31 @@
 +// Python generator.
 +python_binary_host {
 +    name: "pdl_python_generator",
 +    main: "generate_python_backend.py",
 +    srcs: [
 +        "generate_python_backend.py",
-+        "pdl/ast.py",
-+        "pdl/core.py",
-+        "pdl/utils.py",
-+    ],
-+}
-+
-+// C++ generator.
-+python_binary_host {
-+    name: "pdl_cxx_generator",
-+    main: "generate_cxx_backend.py",
-+    srcs: [
-+        "generate_cxx_backend.py",
 +        "pdl/ast.py",
 +        "pdl/core.py",
 +        "pdl/utils.py",
