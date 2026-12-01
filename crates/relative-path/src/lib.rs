@@ -27,7 +27,7 @@
 //! Add `relative-path` to your `Cargo.toml`:
 //!
 //! ```toml
-//! relative-path = "2.0.3"
+//! relative-path = "2.0.4"
 //! ```
 //!
 //! Start using relative paths:
@@ -282,15 +282,12 @@
 //! # Ok::<_, Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`None`]: https://doc.rust-lang.org/std/option/enum.Option.html
-//! [`normalize`]: https://docs.rs/relative-path/1/relative_path/struct.RelativePath.html#method.normalize
+//! [`normalize`]: RelativePath::normalize
 //! [`Path`]: https://doc.rust-lang.org/std/path/struct.Path.html
-//! [`RelativePath`]: https://docs.rs/relative-path/1/relative_path/struct.RelativePath.html
-//! [`RelativePathBuf`]: https://docs.rs/relative-path/1/relative_path/struct.RelativePathBuf.html
 //! [`std::env::current_dir`]: https://doc.rust-lang.org/std/env/fn.current_dir.html
 //! [`std::path`]: https://doc.rust-lang.org/std/path/index.html
-//! [`to_logical_path`]: https://docs.rs/relative-path/1/relative_path/struct.RelativePath.html#method.to_logical_path
-//! [`to_path`]: https://docs.rs/relative-path/1/relative_path/struct.RelativePath.html#method.to_path
+//! [`to_logical_path`]: RelativePath::to_logical_path
+//! [`to_path`]: RelativePath::to_path
 //! [windows-reserved]: https://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx
 //! [windows-case]: https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity
 //! [`relative-path-utils` crate]: https://docs.rs/relative-path-utils
@@ -1838,7 +1835,7 @@ impl fmt::Display for Display<'_> {
     }
 }
 
-/// [`serde::de::Deserialize`] implementation for [`Box<RelativePath>`].
+/// [`serde_core::de::Deserialize`] implementation for [`Box<RelativePath>`].
 ///
 /// ```
 /// use serde::Deserialize;
@@ -1891,7 +1888,7 @@ impl<'de> serde_core::de::Deserialize<'de> for Box<RelativePath> {
     }
 }
 
-/// [`serde::de::Deserialize`] implementation for a [`RelativePath`] reference.
+/// [`serde_core::de::Deserialize`] implementation for a [`RelativePath`] reference.
 ///
 /// ```
 /// use serde::Deserialize;
@@ -1947,7 +1944,7 @@ impl<'de: 'a, 'a> serde_core::de::Deserialize<'de> for &'a RelativePath {
     }
 }
 
-/// [`serde::ser::Serialize`] implementation for [`RelativePath`].
+/// [`serde_core::ser::Serialize`] implementation for [`RelativePath`].
 ///
 /// ```
 /// use serde::Serialize;
