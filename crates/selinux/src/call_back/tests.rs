@@ -2,6 +2,8 @@ use alloc::fmt;
 use core::mem;
 use std::os::raw::{c_char, c_int, c_void};
 
+use serial_test::serial;
+
 fn template<T>(call_back: <T as super::CallBack>::CallBackType)
 where
     T: super::CallBack + Default + fmt::Debug,
@@ -11,22 +13,19 @@ where
 
     let _ignored = format!("{:?}", T::default());
 
-    let old_call_back = T::get_call_back();
+    let old_call_back = T::get_call_back().unwrap();
 
-    T::set_call_back(None);
-    assert!(T::get_call_back().is_none());
-
-    let call_back: Option<<T as super::CallBack>::CallBackType> = Some(call_back);
     assert_ne!(old_call_back, call_back);
 
     T::set_call_back(call_back);
-    assert_eq!(T::get_call_back(), call_back);
+    assert_eq!(T::get_call_back(), Some(call_back));
 
     T::set_call_back(old_call_back);
-    assert_eq!(T::get_call_back(), old_call_back);
+    assert_eq!(T::get_call_back(), Some(old_call_back));
 }
 
 #[test]
+#[serial]
 fn log() {
     // # Safety
     //
@@ -42,21 +41,25 @@ fn log() {
 }
 
 #[test]
+#[serial]
 fn audit() {
     template::<super::Audit>(audit_call_back);
 }
 
 #[test]
+#[serial]
 fn context_validation() {
     template::<super::ContextValidation>(context_validation_call_back);
 }
 
 #[test]
+#[serial]
 fn enforcing_change() {
     template::<super::EnforcingChange>(enforcing_change_call_back);
 }
 
 #[test]
+#[serial]
 fn security_policy_reload() {
     template::<super::SecurityPolicyReload>(security_policy_reload_call_back);
 }

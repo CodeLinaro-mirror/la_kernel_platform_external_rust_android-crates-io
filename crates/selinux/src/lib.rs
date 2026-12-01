@@ -1,6 +1,8 @@
+// Supported platforms: Linux/Android in userland, but not the Linux kernel.
+// Until we have a method to detect the Linux kernel at build time, this is the best we can do here.
 #![cfg(any(target_os = "linux", target_os = "android"))]
 #![doc = include_str!("../README.md")]
-#![doc(html_root_url = "https://docs.rs/selinux/0.6.3")]
+#![doc(html_root_url = "https://docs.rs/selinux/0.7.1")]
 //
 // https://rust-lang.github.io/api-guidelines/checklist.html
 //
@@ -33,6 +35,7 @@ use alloc::ffi::CString;
 use core::ffi::CStr;
 use core::marker::PhantomData;
 use core::mem::MaybeUninit;
+use core::num::NonZero;
 use core::{cmp, fmt, mem, ptr, slice, str};
 use std::collections::{HashMap, hash_map};
 use std::io;
@@ -125,7 +128,7 @@ impl SecurityContextColors {
 #[derive(Debug, Eq)]
 pub struct SecurityContext<'context> {
     context: ptr::NonNull<c_char>,
-    size: Option<usize>,
+    size: NonZero<usize>,
     is_raw: bool,
     context_owned: bool,
     _phantom_data: PhantomData<&'context c_char>,
@@ -153,36 +156,16 @@ impl<'context> SecurityContext<'context> {
     /// Return the security context's byte slice.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
-        self.size.map_or_else(
-            || unsafe { CStr::from_ptr(self.context.as_ptr()).to_bytes() },
-            |size| unsafe { slice::from_raw_parts(self.context.as_ptr().cast(), size) },
-        )
+        unsafe { slice::from_raw_parts(self.context.as_ptr().cast(), self.size.get()) }
     }
 
     /// Return the string value of this security context.
-    ///
-    /// If the context is empty, then this returns `Ok(None)`.
-    pub fn to_c_string(&self) -> Result<Option<Cow<'_, CStr>>> {
-        if let Some(size) = self.size {
-            let bytes = unsafe { slice::from_raw_parts(self.context.as_ptr().cast(), size) };
-            if bytes.is_empty() {
-                Ok(None)
-            } else if bytes.last().copied() == Some(0) {
-                if let Ok(result) = CStr::from_bytes_with_nul(bytes) {
-                    Ok(Some(Cow::Borrowed(result)))
-                } else {
-                    let op = "CStr::from_bytes_with_nul()";
-                    Err(Error::from_io(op, io::ErrorKind::InvalidData.into()))
-                }
-            } else if let Ok(result) = CString::new(bytes) {
-                Ok(Some(Cow::Owned(result)))
-            } else {
-                let op = "CString::new()";
-                Err(Error::from_io(op, io::ErrorKind::InvalidData.into()))
-            }
+    pub fn to_c_str(&self) -> Result<&CStr> {
+        if let Ok(result) = CStr::from_bytes_with_nul(self.as_bytes()) {
+            Ok(result)
         } else {
-            let result = unsafe { CStr::from_ptr(self.context.as_ptr()) };
-            Ok(Some(Cow::Borrowed(result)))
+            let op = "CStr::from_bytes_with_nul()";
+            Err(Error::from_io(op, io::ErrorKind::InvalidData))
         }
     }
 
@@ -192,10 +175,10 @@ impl<'context> SecurityContext<'context> {
     /// When the returned instance get dropped, it will **NOT** deallocate
     /// the provided context.
     #[must_use]
-    pub fn from_c_str(c_context: &'context CStr, raw_format: bool) -> SecurityContext<'context> {
+    pub fn from_c_str(c_context: &'context CStr, raw_format: bool) -> Self {
         Self {
             context: c_str_to_non_null_ptr(c_context),
-            size: Some(c_context.to_bytes().len()),
+            size: unsafe { NonZero::new_unchecked(c_context.count_bytes().saturating_add(1)) },
             is_raw: raw_format,
             context_owned: false,
             _phantom_data: PhantomData,
@@ -517,8 +500,8 @@ impl<'context> SecurityContext<'context> {
     ///
     /// See: `setfscreatecon()`.
     #[doc(alias = "setfscreatecon")]
-    pub fn set_for_new_file_system_objects(&self, raw_format: bool) -> Result<()> {
-        let (proc, proc_name): (unsafe extern "C" fn(_) -> _, _) = if raw_format {
+    pub fn set_for_new_file_system_objects(&self) -> Result<()> {
+        let (proc, proc_name): (unsafe extern "C" fn(_) -> _, _) = if self.is_raw {
             (selinux_sys::setfscreatecon_raw, "setfscreatecon_raw()")
         } else {
             (selinux_sys::setfscreatecon, "setfscreatecon()")
@@ -555,8 +538,8 @@ impl<'context> SecurityContext<'context> {
     ///
     /// See: `setkeycreatecon()`.
     #[doc(alias = "setkeycreatecon")]
-    pub fn set_for_new_kernel_key_rings(&self, raw_format: bool) -> Result<()> {
-        let (proc, proc_name): (unsafe extern "C" fn(_) -> _, _) = if raw_format {
+    pub fn set_for_new_kernel_key_rings(&self) -> Result<()> {
+        let (proc, proc_name): (unsafe extern "C" fn(_) -> _, _) = if self.is_raw {
             (selinux_sys::setkeycreatecon_raw, "setkeycreatecon_raw()")
         } else {
             (selinux_sys::setkeycreatecon, "setkeycreatecon()")
@@ -593,8 +576,8 @@ impl<'context> SecurityContext<'context> {
     ///
     /// See: `setsockcreatecon()`.
     #[doc(alias = "setsockcreatecon")]
-    pub fn set_for_new_labeled_sockets(&self, raw_format: bool) -> Result<()> {
-        let (proc, proc_name): (unsafe extern "C" fn(_) -> _, _) = if raw_format {
+    pub fn set_for_new_labeled_sockets(&self) -> Result<()> {
+        let (proc, proc_name): (unsafe extern "C" fn(_) -> _, _) = if self.is_raw {
             (selinux_sys::setsockcreatecon_raw, "setsockcreatecon_raw()")
         } else {
             (selinux_sys::setsockcreatecon, "setsockcreatecon()")
@@ -631,12 +614,11 @@ impl<'context> SecurityContext<'context> {
             } else {
                 Err(Error::from_io_path(proc_name, path.as_ref(), err))
             }
+        } else if let Some(context) = ptr::NonNull::new(context) {
+            #[allow(clippy::cast_sign_loss)]
+            Self::from_ptr(context, Some(r as c_uint), raw_format, true).map(Some)
         } else {
-            Ok(ptr::NonNull::new(context).map(|context| {
-                #[allow(clippy::cast_sign_loss)]
-                let size = (r >= 0_i32).then_some(r as c_uint);
-                Self::from_ptr(context, size, raw_format)
-            }))
+            Ok(None)
         }
     }
 
@@ -655,14 +637,9 @@ impl<'context> SecurityContext<'context> {
     /// See: `lsetfilecon()`, `setfilecon()`.
     #[doc(alias = "lsetfilecon")]
     #[doc(alias = "setfilecon")]
-    pub fn set_for_path(
-        &self,
-        path: impl AsRef<Path>,
-        follow_symbolic_links: bool,
-        raw_format: bool,
-    ) -> Result<()> {
+    pub fn set_for_path(&self, path: impl AsRef<Path>, follow_symbolic_links: bool) -> Result<()> {
         let (proc, proc_name): (unsafe extern "C" fn(_, _) -> _, _) =
-            match (follow_symbolic_links, raw_format) {
+            match (follow_symbolic_links, self.is_raw) {
                 (false, false) => (selinux_sys::lsetfilecon, "lsetfilecon()"),
                 (false, true) => (selinux_sys::lsetfilecon_raw, "lsetfilecon_raw()"),
                 (true, false) => (selinux_sys::setfilecon, "setfilecon()"),
@@ -697,12 +674,11 @@ impl<'context> SecurityContext<'context> {
             } else {
                 Err(Error::from_io(proc_name, err))
             }
+        } else if let Some(context) = ptr::NonNull::new(context) {
+            #[allow(clippy::cast_sign_loss, clippy::as_conversions)]
+            Self::from_ptr(context, Some(r as c_uint), raw_format, true).map(Some)
         } else {
-            Ok(ptr::NonNull::new(context).map(|context| {
-                #[allow(clippy::cast_sign_loss, clippy::as_conversions)]
-                let size = (r >= 0_i32).then_some(r as c_uint);
-                Self::from_ptr(context, size, raw_format)
-            }))
+            Ok(None)
         }
     }
 
@@ -909,7 +885,7 @@ impl<'context> SecurityContext<'context> {
         target_class: SecurityClass,
         new_context: &Self,
     ) -> Result<()> {
-        if self.is_raw != target_context.is_raw {
+        if self.is_raw != target_context.is_raw || self.is_raw != new_context.is_raw {
             return Err(Error::SecurityContextFormatMismatch);
         }
 
@@ -1002,7 +978,20 @@ impl<'context> SecurityContext<'context> {
             )
         };
 
-        Ok(r == 0_i32)
+        if r != -1_i32 {
+            return Ok(true);
+        }
+
+        let err = io::Error::last_os_error();
+        if err.kind() == io::ErrorKind::PermissionDenied {
+            Ok(false)
+        } else {
+            Err(Error::from_io_name(
+                "selinux_check_access()",
+                requested_permission,
+                err,
+            ))
+        }
     }
 
     /// Check whether a SELinux tty security context is defined as
@@ -1028,14 +1017,14 @@ impl<'context> SecurityContext<'context> {
         }
     }
 
-    /// Return the color string for this SELinux security context.
+    /// Return the colors associated with this SELinux security context.
     ///
     /// See: `selinux_raw_context_to_color()`.
     #[doc(alias = "selinux_raw_context_to_color")]
-    pub fn to_color(&self) -> Result<SecurityContextColors> {
+    pub fn colors(&self) -> Result<SecurityContextColors> {
         if !self.is_raw {
             let raw_context = self.to_raw_format()?;
-            return raw_context.to_color();
+            return raw_context.colors();
         }
 
         let mut color_ptr: *mut c_char = ptr::null_mut();
@@ -1048,8 +1037,10 @@ impl<'context> SecurityContext<'context> {
         } else {
             CAllocatedBlock::new(color_ptr).map_or_else(
                 || {
-                    let err = io::ErrorKind::InvalidData.into();
-                    Err(Error::from_io("selinux_raw_context_to_color()", err))
+                    Err(Error::from_io(
+                        "selinux_raw_context_to_color()",
+                        io::ErrorKind::InvalidData,
+                    ))
                 },
                 |c_color| Self::parse_context_color(c_color.as_c_str().to_bytes()),
             )
@@ -1116,20 +1107,56 @@ impl<'context> SecurityContext<'context> {
         let mut context: *mut c_char = ptr::null_mut();
         if unsafe { proc(&raw mut context) } == -1_i32 {
             Err(Error::last_io_error(proc_name))
+        } else if let Some(context) = ptr::NonNull::new(context) {
+            Self::from_ptr(context, None, raw_format, true).map(Some)
         } else {
-            Ok(ptr::NonNull::new(context).map(|c| Self::from_ptr(c, None, raw_format)))
+            Ok(None)
         }
     }
 
-    fn from_ptr(context: ptr::NonNull<c_char>, size: Option<c_uint>, raw_format: bool) -> Self {
-        #[allow(clippy::as_conversions)]
-        Self {
-            context,
-            size: size.map(|size| size as usize),
-            is_raw: raw_format,
-            context_owned: true,
-            _phantom_data: PhantomData,
+    fn size_with_null_terminator(
+        context: ptr::NonNull<c_char>,
+        size: Option<c_uint>,
+    ) -> Result<NonZero<usize>> {
+        let Some(size) = size else {
+            unsafe {
+                let size = CStr::from_ptr(context.as_ptr()).count_bytes();
+                return Ok(NonZero::new_unchecked(size.saturating_add(1)));
+            };
+        };
+
+        let Some(size) = NonZero::new(size as usize) else {
+            return if unsafe { context.read() } == 0 {
+                Ok(unsafe { NonZero::new_unchecked(1) }) // Empty string, NULL terminated.
+            } else {
+                Err(Error::UnexpectedSecurityContextFormat)
+            };
+        };
+
+        if unsafe { context.byte_add(size.get() - 1).read() } == 0 {
+            Ok(size) // size already includes the NULL terminator.
+        } else if unsafe { context.byte_add(size.get()).read() } == 0 {
+            Ok(size.saturating_add(1)) // Include NULL terminator.
+        } else {
+            Err(Error::UnexpectedSecurityContextFormat)
         }
+    }
+
+    fn from_ptr(
+        context: ptr::NonNull<c_char>,
+        size: Option<c_uint>,
+        raw_format: bool,
+        owned: bool,
+    ) -> Result<Self> {
+        let size = Self::size_with_null_terminator(context, size)?;
+
+        Ok(Self {
+            context,
+            size,
+            is_raw: raw_format,
+            context_owned: owned,
+            _phantom_data: PhantomData,
+        })
     }
 
     fn from_result(
@@ -1140,11 +1167,10 @@ impl<'context> SecurityContext<'context> {
     ) -> Result<Self> {
         if result == -1_i32 {
             Err(Error::last_io_error(proc_name))
+        } else if let Some(context) = ptr::NonNull::new(context) {
+            Self::from_ptr(context, None, raw_format, true)
         } else {
-            ptr::NonNull::new(context).map_or_else(
-                || Err(Error::from_io(proc_name, io::ErrorKind::InvalidData.into())),
-                |context| Ok(Self::from_ptr(context, None, raw_format)),
-            )
+            Err(Error::from_io(proc_name, io::ErrorKind::InvalidData))
         }
     }
 
@@ -1157,17 +1183,14 @@ impl<'context> SecurityContext<'context> {
     ) -> Result<Self> {
         if result == -1_i32 {
             Err(Error::last_io_error(proc_name))
+        } else if let Some(context) = ptr::NonNull::new(context) {
+            Self::from_ptr(context, None, raw_format, true)
         } else {
-            ptr::NonNull::new(context).map_or_else(
-                || {
-                    Err(Error::IO1Name {
-                        operation: proc_name,
-                        name: name.into(),
-                        source: io::ErrorKind::InvalidData.into(),
-                    })
-                },
-                |context| Ok(Self::from_ptr(context, None, raw_format)),
-            )
+            Err(Error::from_io_name(
+                proc_name,
+                name,
+                io::ErrorKind::InvalidData,
+            ))
         }
     }
 
@@ -1181,14 +1204,14 @@ impl<'context> SecurityContext<'context> {
         if result == -1_i32 {
             let err = io::Error::last_os_error();
             Err(Error::from_io_pid(proc_name, process_id, err))
+        } else if let Some(context) = ptr::NonNull::new(context) {
+            Self::from_ptr(context, None, raw_format, true)
         } else {
-            ptr::NonNull::new(context).map_or_else(
-                || {
-                    let err = io::ErrorKind::InvalidData.into();
-                    Err(Error::from_io_pid(proc_name, process_id, err))
-                },
-                |context| Ok(Self::from_ptr(context, None, raw_format)),
-            )
+            Err(Error::from_io_pid(
+                proc_name,
+                process_id,
+                io::ErrorKind::InvalidData,
+            ))
         }
     }
 
@@ -1204,9 +1227,10 @@ impl<'context> SecurityContext<'context> {
             .filter_map(|s| u32::from_str_radix(s, 16).ok())
             .filter(|&n| n <= 0x00ff_ffff_u32)
             .map(|n| RGB {
-                red: (n & 0xff_u32) as u8,
+                // #RRGGBB => 0xRRGGBB
+                red: ((n >> 16) & 0xff_u32) as u8,
                 green: ((n >> 8) & 0xff_u32) as u8,
-                blue: ((n >> 16) & 0xff_u32) as u8,
+                blue: (n & 0xff_u32) as u8,
             })
             .collect();
 
@@ -1233,7 +1257,7 @@ impl<'context> SecurityContext<'context> {
             Err(Error::from_io_name(
                 "selinux_raw_context_to_color()",
                 String::from_utf8_lossy(bytes),
-                io::ErrorKind::InvalidData.into(),
+                io::ErrorKind::InvalidData,
             ))
         }
     }
@@ -1351,7 +1375,7 @@ impl SecurityContextList {
             Err(Error::last_io_error(proc_name))
         } else {
             ptr::NonNull::new(context_list).map_or_else(
-                || Err(Error::from_io(proc_name, io::ErrorKind::InvalidData.into())),
+                || Err(Error::from_io(proc_name, io::ErrorKind::InvalidData)),
                 |context_list| {
                     Ok(Self {
                         context_list,
@@ -1371,19 +1395,16 @@ impl SecurityContextList {
     /// provided context.
     /// Deallocation of the context will only happen when the whole list gets
     /// dropped.
-    #[must_use]
-    pub fn get(&'_ self, index: usize, raw_format: bool) -> Option<SecurityContext<'_>> {
-        if index < self.count {
-            let context = unsafe { *self.context_list.as_ptr().wrapping_add(index) };
-            ptr::NonNull::new(context).map(|context| SecurityContext {
-                context,
-                size: None,
-                is_raw: raw_format,
-                context_owned: false,
-                _phantom_data: PhantomData,
-            })
+    pub fn get(&'_ self, index: usize, raw_format: bool) -> Result<Option<SecurityContext<'_>>> {
+        if index >= self.count {
+            return Ok(None);
+        }
+
+        let context = unsafe { *self.context_list.as_ptr().wrapping_add(index) };
+        if let Some(context) = ptr::NonNull::new(context) {
+            SecurityContext::from_ptr(context, None, raw_format, false).map(Some)
         } else {
-            None
+            Ok(None)
         }
     }
 
@@ -1422,7 +1443,14 @@ impl PartialEq for SecurityContextList {
         let mut that_ptr = that.context_list.as_ptr();
 
         while this_ptr < this_end {
-            if unsafe { CStr::from_ptr(*this_ptr) != CStr::from_ptr(*that_ptr) } {
+            let str_ptr0 = unsafe { *this_ptr };
+            let str_ptr1 = unsafe { *that_ptr };
+
+            if (str_ptr0.is_null() != str_ptr1.is_null())
+                || (!str_ptr0.is_null()
+                    && !str_ptr1.is_null()
+                    && unsafe { CStr::from_ptr(str_ptr0) != CStr::from_ptr(str_ptr1) })
+            {
                 return false;
             }
 
@@ -1462,11 +1490,16 @@ impl fmt::Display for SecurityClass {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name_ptr = unsafe { selinux_sys::security_class_to_string(self.0) };
         if name_ptr.is_null() {
-            write!(f, "<invalid-class>")
-        } else {
-            let c_name = unsafe { CStr::from_ptr(name_ptr) };
-            write!(f, "{}", c_name.to_string_lossy())
+            return write!(f, "<invalid-class>");
         }
+
+        // Do not keep referencing this C string pointer for a long time, in order to avoid
+        // interfering with calls to selinux_flush_class_cache() which deallocates it.
+        let name = unsafe { CStr::from_ptr(name_ptr) }
+            .to_string_lossy()
+            .into_owned();
+
+        write!(f, "{name}")
     }
 }
 
@@ -1480,8 +1513,10 @@ impl SecurityClass {
     /// Create a new security class, if given a non-zero `class`.
     pub fn new(class: selinux_sys::security_class_t) -> Result<Self> {
         if class == 0 {
-            let err = io::ErrorKind::NotFound.into();
-            Err(Error::from_io("SecurityClass::new()", err))
+            Err(Error::from_io(
+                "SecurityClass::new()",
+                io::ErrorKind::NotFound,
+            ))
         } else {
             Ok(Self(class))
         }
@@ -1496,8 +1531,10 @@ impl SecurityClass {
         let c_name = str_to_c_string(name)?;
         let r = unsafe { selinux_sys::string_to_security_class(c_name.as_ptr()) };
         if r == 0 {
-            let err = io::ErrorKind::NotFound.into();
-            Err(Error::from_io("string_to_security_class()", err))
+            Err(Error::from_io(
+                "string_to_security_class()",
+                io::ErrorKind::NotFound,
+            ))
         } else {
             Ok(Self(r))
         }
@@ -1506,21 +1543,21 @@ impl SecurityClass {
     /// Return the name of the `access_vector` of this security class.
     ///
     /// See: `security_av_perm_to_string()`.
-    ///
-    /// # Safety
-    ///
-    /// The returned string must not be **modified** or **freed**.
     #[doc(alias = "security_av_perm_to_string")]
-    pub unsafe fn access_vector_bit_name(
+    pub fn access_vector_bit_name(
         &self,
         access_vector: selinux_sys::access_vector_t,
-    ) -> Result<&'static CStr> {
+    ) -> Result<CString> {
         let name_ptr = unsafe { selinux_sys::security_av_perm_to_string(self.0, access_vector) };
         if name_ptr.is_null() {
-            let err = io::ErrorKind::NotFound.into();
-            Err(Error::from_io("security_av_perm_to_string()", err))
+            Err(Error::from_io(
+                "security_av_perm_to_string()",
+                io::ErrorKind::NotFound,
+            ))
         } else {
-            unsafe { Ok(CStr::from_ptr(name_ptr)) }
+            // Do not keep referencing this C string pointer for a long time, in order to avoid
+            // interfering with calls to selinux_flush_class_cache() which deallocates it.
+            unsafe { Ok(CStr::from_ptr(name_ptr).into()) }
         }
     }
 
@@ -1533,8 +1570,10 @@ impl SecurityClass {
         let c_name = str_to_c_string(name)?;
         let r = unsafe { selinux_sys::string_to_av_perm(self.0, c_name.as_ptr()) };
         if r == 0 {
-            let err = io::ErrorKind::NotFound.into();
-            Err(Error::from_io("string_to_av_perm()", err))
+            Err(Error::from_io(
+                "string_to_av_perm()",
+                io::ErrorKind::NotFound,
+            ))
         } else {
             Ok(r)
         }
@@ -1555,9 +1594,8 @@ impl SecurityClass {
         if r == -1_i32 {
             Err(Error::last_io_error("security_av_string()"))
         } else {
-            CAllocatedBlock::new(name_ptr).ok_or_else(|| {
-                Error::from_io("security_av_string()", io::ErrorKind::NotFound.into())
-            })
+            CAllocatedBlock::new(name_ptr)
+                .ok_or_else(|| Error::from_io("security_av_string()", io::ErrorKind::NotFound))
         }
     }
 }
@@ -1570,8 +1608,10 @@ impl TryFrom<FileAccessMode> for SecurityClass {
     fn try_from(mode: FileAccessMode) -> Result<Self> {
         let r = unsafe { selinux_sys::mode_to_security_class(mode.mode()) };
         if r == 0 {
-            let err = io::ErrorKind::NotFound.into();
-            Err(Error::from_io("mode_to_security_class()", err))
+            Err(Error::from_io(
+                "mode_to_security_class()",
+                io::ErrorKind::NotFound,
+            ))
         } else {
             Ok(Self(r))
         }
@@ -2000,7 +2040,7 @@ pub fn protection_checking_mode() -> Result<ProtectionCheckingMode> {
 fn dynamic_mapping_into_native_form<'mapping, 'key, 'value, K, V, O>(
     mapping: &'mapping [(K, V)],
     c_string_storage: &mut HashMap<&'key str, CString>,
-) -> Result<Vec<selinux_sys::security_class_mapping>>
+) -> Result<Box<[selinux_sys::security_class_mapping]>>
 where
     'mapping: 'key,
     'value: 'key,
@@ -2014,8 +2054,10 @@ where
         let mut element: selinux_sys::security_class_mapping = unsafe { mem::zeroed() };
 
         if permissions.as_ref().len() >= element.perms.len() {
-            let err = io::ErrorKind::InvalidInput.into();
-            return Err(Error::from_io("SELinux::set_dynamic_mapping()", err));
+            return Err(Error::from_io(
+                "SELinux::set_dynamic_mapping()",
+                io::ErrorKind::InvalidInput,
+            ));
         }
 
         element.name = match c_string_storage.entry(name.as_ref()) {
@@ -2041,7 +2083,7 @@ where
         c_map.push(element);
     }
     c_map.push(unsafe { mem::zeroed() }); // End of the array.
-    Ok(c_map)
+    Ok(c_map.into_boxed_slice())
 }
 
 /// Establishes a mapping from a user-provided ordering of object classes
@@ -2064,7 +2106,7 @@ where
     let mut c_string_storage = HashMap::<&str, CString>::with_capacity(mapping.len() * 3);
     let mut c_map = dynamic_mapping_into_native_form(mapping, &mut c_string_storage)?;
 
-    let r = unsafe { selinux_sys::selinux_set_mapping(c_map.as_mut_ptr()) };
+    let r = unsafe { selinux_sys::selinux_set_mapping((*c_map).as_mut_ptr()) };
     ret_val_to_result("selinux_set_mapping()", r)
 }
 
@@ -2073,8 +2115,17 @@ where
 /// This function requires `libselinux` version `3.1` or later.
 ///
 /// See: `selinux_flush_class_cache()`.
+///
+/// # Safety
+///
+/// The underlying function `selinux_flush_class_cache()`, called by this method, deallocates
+/// C strings previously returned from other functions.
+/// If this thread, or other threads are currently holding references to those C strings,
+/// then a use-after-free bug can occur.
+/// In order to call this function correctly, please ensure no thread is currently referencing
+/// these strings.
 #[doc(alias = "selinux_flush_class_cache")]
-pub fn flush_class_cache() -> Result<()> {
+pub unsafe fn flush_class_cache() -> Result<()> {
     Error::clear_errno();
     unsafe { (OptionalNativeFunctions::get().selinux_flush_class_cache)() }
 
@@ -2128,18 +2179,18 @@ pub fn se_user_and_level(
     };
 
     if r == -1_i32 {
-        Err(Error::last_io_error(proc_name))
-    } else if se_user_ptr.is_null() || level_ptr.is_null() {
-        Err(Error::from_io(proc_name, io::ErrorKind::InvalidData.into()))
-    } else {
-        let se_user = CAllocatedBlock::new(se_user_ptr)
-            .ok_or_else(|| Error::from_io(proc_name, io::ErrorKind::InvalidInput.into()))?;
-
-        let level = CAllocatedBlock::new(level_ptr)
-            .ok_or_else(|| Error::from_io(proc_name, io::ErrorKind::InvalidInput.into()))?;
-
-        Ok((se_user, level))
+        return Err(Error::last_io_error(proc_name));
     }
+
+    let se_user = CAllocatedBlock::new(se_user_ptr)
+        .ok_or_else(|| Error::from_io(proc_name, io::ErrorKind::InvalidData));
+
+    let level = CAllocatedBlock::new(level_ptr)
+        .ok_or_else(|| Error::from_io(proc_name, io::ErrorKind::InvalidData));
+
+    let se_user = se_user?;
+    let level = level?;
+    Ok((se_user, level))
 }
 
 /// Force a reset of the loaded configuration.
@@ -2161,6 +2212,6 @@ pub fn default_type_for_role(role: &str) -> Result<CAllocatedBlock<c_char>> {
         Err(Error::last_io_error("get_default_type()"))
     } else {
         CAllocatedBlock::new(c_type)
-            .ok_or_else(|| Error::from_io("get_default_type()", io::ErrorKind::InvalidData.into()))
+            .ok_or_else(|| Error::from_io("get_default_type()", io::ErrorKind::InvalidData))
     }
 }
