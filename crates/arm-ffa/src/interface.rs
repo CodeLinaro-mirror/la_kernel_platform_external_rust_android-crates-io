@@ -38,14 +38,20 @@ pub enum Interface {
         is_32bit: bool,
     },
     Version {
+        /// Ignored when querying the negotiated version; encoded as zero in that case.
         input_version: Version,
         flags: VersionFlags,
     },
+    /// Response to `FFA_VERSION`, with a version or SMCCC error code in w0.
+    ///
+    /// This response has no function ID, so [`Interface::try_from`] cannot decode it.
+    /// Decode w0 using [`VersionOut::try_from`] instead.
     VersionOut {
         output_version: VersionOut,
     },
     Features {
         feat_id: Feature,
+        /// Defined for function ID queries only; ignored and encoded as zero for Feature IDs.
         input_properties: u32,
     },
     RxAcquire {
@@ -56,6 +62,7 @@ pub enum Interface {
     },
     RxTxMap {
         addr: RxTxAddr,
+        /// Number of pages in bits\[5:0\]; upper bits are ignored and encoded as zero.
         page_cnt: u32,
     },
     RxTxUnmap {
@@ -68,6 +75,7 @@ pub enum Interface {
     PartitionInfoGetRegs {
         uuid: Uuid,
         start_index: u16,
+        /// Ignored and encoded as zero when `start_index` is zero.
         info_tag: u16,
     },
     IdGet,
@@ -145,10 +153,6 @@ pub enum Interface {
     },
     MemPermGet {
         addr: MemAddr,
-        /// The actual number of pages queried by the call.  It is calculated by adding one to the
-        /// corresponding register's value, i.e. zero in the register means one page. For FF-A v1.2
-        /// and lower the register value MBZ, so the page count is always 1. For higher versions the
-        /// page count can be any nonzero value.
         page_cnt: u32,
     },
     MemPermSet {
@@ -208,6 +212,39 @@ pub enum Interface {
         is_32bit: bool,
     },
     El3IntrHandle,
+}
+
+/// Decodes an interface whose first register contains a function ID.
+///
+/// `FFA_VERSION` responses have no function ID; decode their w0 with [`VersionOut::try_from`].
+impl TryFrom<&[u64]> for Interface {
+    type Error = crate::Error;
+
+    fn try_from(value: &[u64]) -> Result<Self, crate::Error> {
+        let func_id = FuncId::try_from(value[0] as u32)?;
+
+        let need_regs = if func_id.is_32bit() { 8 } else { 18 };
+        if value.len() < need_regs {
+            return Err(Error::InvalidRegisterCount {
+                expected: need_regs,
+                actual: value.len(),
+            });
+        }
+
+        // The list of function IDs that are passed to `unpack_regs18()` must match the list of
+        // function IDs that the function handles.
+        match func_id {
+            FuncId::ConsoleLog64
+            | FuncId::Success64
+            | FuncId::MsgSendDirectReq64
+            | FuncId::MsgSendDirectResp64
+            | FuncId::MsgSendDirectReq64_2
+            | FuncId::MsgSendDirectResp64_2 => {
+                Interface::unpack_regs18(func_id, value.first_chunk().unwrap())
+            }
+            _ => Interface::unpack_regs8(func_id, value.first_chunk().unwrap()),
+        }
+    }
 }
 
 impl Interface {
@@ -350,53 +387,13 @@ impl Interface {
     /// Returns the FF-A version that has introduced the function ID.
     pub fn minimum_ffa_version(&self) -> Version {
         if matches!(self, Self::VersionOut { .. }) {
-            return Version(1, 0);
+            return Version::V1_0;
         }
 
         self.function_id().unwrap().minimum_ffa_version()
     }
 
-    /// Parse interface from register contents. The caller must ensure that the `regs` argument has
-    /// the correct length: at least 8 registers for SMC32 calls and at least 18 for SMC64 calls.
-    pub fn from_regs(version: Version, regs: &[u64]) -> Result<Self, Error> {
-        let func_id = FuncId::try_from(regs[0] as u32)?;
-
-        if version < func_id.minimum_ffa_version() {
-            return Err(Error::InvalidVersionForFunctionId(version, func_id));
-        }
-
-        if func_id.is_32bit() {
-            if regs.len() < 8 {
-                return Err(Error::InvalidRegisterCount {
-                    expected: 8,
-                    actual: regs.len(),
-                });
-            }
-
-            Interface::unpack_regs8(version, func_id, regs.first_chunk().unwrap())
-        } else {
-            if regs.len() < 18 {
-                return Err(Error::InvalidRegisterCount {
-                    expected: 18,
-                    actual: regs.len(),
-                });
-            }
-
-            match func_id {
-                FuncId::ConsoleLog64
-                | FuncId::Success64
-                | FuncId::MsgSendDirectReq64
-                | FuncId::MsgSendDirectResp64
-                | FuncId::MsgSendDirectReq64_2
-                | FuncId::MsgSendDirectResp64_2 => {
-                    Interface::unpack_regs18(version, func_id, regs.first_chunk().unwrap())
-                }
-                _ => Interface::unpack_regs8(version, func_id, regs.first_chunk().unwrap()),
-            }
-        }
-    }
-
-    fn unpack_regs8(version: Version, func_id: FuncId, regs: &[u64; 8]) -> Result<Self, Error> {
+    fn unpack_regs8(func_id: FuncId, regs: &[u64; 8]) -> Result<Self, Error> {
         let msg = match func_id {
             FuncId::Error32 | FuncId::Error64 => Self::Error {
                 is_32bit: matches!(func_id, FuncId::Error32),
@@ -420,13 +417,21 @@ impl Interface {
                 target_info: (regs[1] as u32).into(),
                 interrupt_id: regs[2] as u32,
             },
-            FuncId::Version => Self::Version {
-                input_version: (regs[1] as u32).try_into()?,
-                flags: (regs[2] as u32).try_into()?,
-            },
+            FuncId::Version => {
+                let flags = VersionFlags::try_from(regs[2] as u32)?;
+
+                Self::Version {
+                    input_version: flags.unpack_version(regs[1] as u32)?,
+                    flags,
+                }
+            }
             FuncId::Features => Self::Features {
                 feat_id: (regs[1] as u32).into(),
-                input_properties: regs[2] as u32,
+                input_properties: if regs[1] & (1 << 31) != 0 {
+                    regs[2] as u32
+                } else {
+                    0
+                },
             },
             FuncId::RxAcquire => Self::RxAcquire {
                 vm_id: regs[1] as u16,
@@ -439,7 +444,7 @@ impl Interface {
                     rx: regs[2] as u32,
                     tx: regs[1] as u32,
                 };
-                let page_cnt = regs[3] as u32;
+                let page_cnt = regs[3] as u32 & 0x3f;
 
                 Self::RxTxMap { addr, page_cnt }
             }
@@ -448,7 +453,7 @@ impl Interface {
                     rx: regs[2],
                     tx: regs[1],
                 };
-                let page_cnt = regs[3] as u32;
+                let page_cnt = regs[3] as u32 & 0x3f;
 
                 Self::RxTxMap { addr, page_cnt }
             }
@@ -465,7 +470,7 @@ impl Interface {
 
                 Self::PartitionInfoGet {
                     uuid: UuidHelper::from_u32_regs(uuid_words),
-                    flags: PartitionInfoGetFlags::try_from(regs[5] as u32)?,
+                    flags: PartitionInfoGetFlags::from(regs[5] as u32),
                 }
             }
             FuncId::PartitionInfoGetRegs => {
@@ -475,18 +480,14 @@ impl Interface {
                 Self::PartitionInfoGetRegs {
                     uuid: UuidHelper::from_u64_regs([regs[1], regs[2]]),
                     start_index,
-                    info_tag: if start_index == 0 && info_tag != 0 {
-                        return Err(Error::InvalidInformationTag(info_tag));
-                    } else {
-                        info_tag
-                    },
+                    info_tag: if start_index == 0 { 0 } else { info_tag },
                 }
             }
             FuncId::IdGet => Self::IdGet,
             FuncId::SpmIdGet => Self::SpmIdGet,
             FuncId::MsgWait32 | FuncId::MsgWait64 => Self::MsgWait {
                 is_32bit: matches!(func_id, FuncId::MsgWait32),
-                flags: MsgWaitFlags::try_from(regs[2] as u32)?,
+                flags: MsgWaitFlags::from(regs[2] as u32),
             },
             FuncId::Yield32 | FuncId::Yield64 => Self::Yield {
                 is_32bit: matches!(func_id, FuncId::Yield32),
@@ -506,17 +507,21 @@ impl Interface {
             },
             FuncId::MsgSend2 => Self::MsgSend2 {
                 sender_vm_id: (regs[1] >> 16) as u16,
-                flags: (regs[2] as u32).try_into()?,
+                flags: (regs[2] as u32).into(),
             },
             FuncId::MsgSendDirectReq32 => Self::MsgSendDirectReq {
                 src_id: (regs[1] >> 16) as u16,
                 dst_id: regs[1] as u16,
                 args: if (regs[2] as u32 & DirectMsgArgs::FWK_MSG_BITS) != 0 {
-                    match regs[2] as u32 {
-                        DirectMsgArgs::VERSION_REQ => DirectMsgArgs::VersionReq {
-                            version: Version::try_from(regs[3] as u32)?,
-                            flags: VersionFlags::try_from(regs[4] as u32)?,
-                        },
+                    match regs[2] as u32 & DirectMsgArgs::FWK_MSG_MASK {
+                        DirectMsgArgs::VERSION_REQ => {
+                            let flags = VersionFlags::try_from(regs[4] as u32)?;
+
+                            DirectMsgArgs::VersionReq {
+                                version: flags.unpack_version(regs[3] as u32)?,
+                                flags,
+                            }
+                        }
                         DirectMsgArgs::POWER_PSCI_REQ => DirectMsgArgs::PowerPsciReq32 {
                             params: [
                                 regs[3] as u32,
@@ -526,7 +531,7 @@ impl Interface {
                             ],
                         },
                         DirectMsgArgs::POWER_WARM_BOOT_REQ => DirectMsgArgs::PowerWarmBootReq {
-                            boot_type: WarmBootType::try_from(regs[3] as u32)?,
+                            boot_type: WarmBootType::try_from(regs[3] as u32 & 1)?,
                         },
                         DirectMsgArgs::VM_CREATED => DirectMsgArgs::VmCreated {
                             handle: memory_management::Handle::from([
@@ -558,16 +563,10 @@ impl Interface {
                 src_id: (regs[1] >> 16) as u16,
                 dst_id: regs[1] as u16,
                 args: if (regs[2] as u32 & DirectMsgArgs::FWK_MSG_BITS) != 0 {
-                    match regs[2] as u32 {
-                        DirectMsgArgs::VERSION_RESP => {
-                            if regs[3] as i32 == VersionOut::SMCCC_NOT_SUPPORTED {
-                                DirectMsgArgs::VersionResp { version: None }
-                            } else {
-                                DirectMsgArgs::VersionResp {
-                                    version: Some(Version::try_from(regs[3] as u32)?),
-                                }
-                            }
-                        }
+                    match regs[2] as u32 & DirectMsgArgs::FWK_MSG_MASK {
+                        DirectMsgArgs::VERSION_RESP => DirectMsgArgs::VersionResp {
+                            version: VersionOut::try_from(regs[3] as u32)?,
+                        },
                         DirectMsgArgs::POWER_PSCI_RESP => DirectMsgArgs::PowerPsciResp {
                             psci_status: regs[3] as i32,
                         },
@@ -692,12 +691,10 @@ impl Interface {
             FuncId::MemRelinquish => Self::MemRelinquish,
             FuncId::MemReclaim => Self::MemReclaim {
                 handle: memory_management::Handle::from([regs[1] as u32, regs[2] as u32]),
-                flags: (regs[3] as u32).try_into()?,
+                flags: (regs[3] as u32).into(),
             },
             FuncId::MemPermGet32 => {
-                if (version <= Version(1, 2) && regs[2] != 0)
-                    || (regs[2] as u32).checked_add(1).is_none()
-                {
+                if (regs[2] as u32).checked_add(1).is_none() {
                     return Err(Error::MemoryManagementError(
                         memory_management::Error::InvalidPageCount,
                     ));
@@ -709,9 +706,7 @@ impl Interface {
                 }
             }
             FuncId::MemPermGet64 => {
-                if (version <= Version(1, 2) && regs[2] != 0)
-                    || (regs[2] as u32).checked_add(1).is_none()
-                {
+                if (regs[2] as u32).checked_add(1).is_none() {
                     return Err(Error::MemoryManagementError(
                         memory_management::Error::InvalidPageCount,
                     ));
@@ -748,45 +743,26 @@ impl Interface {
                 frag_len: regs[3] as u32,
                 endpoint_id: (regs[4] >> 16) as u16,
             },
-            FuncId::ConsoleLog32 => {
-                let char_cnt = regs[1] as u8;
-                if char_cnt > ConsoleLogChars32::MAX_LENGTH {
-                    return Err(Error::InvalidCharacterCount(char_cnt));
-                }
-
-                Self::ConsoleLog {
-                    chars: ConsoleLogChars::Chars32(ConsoleLogChars32 {
-                        char_cnt,
-                        char_lists: [
-                            regs[2] as u32,
-                            regs[3] as u32,
-                            regs[4] as u32,
-                            regs[5] as u32,
-                            regs[6] as u32,
-                            regs[7] as u32,
-                        ],
-                    }),
-                }
-            }
-            FuncId::NotificationBitmapCreate => {
-                let tentative_vm_id = regs[1] as u32;
-                if (tentative_vm_id >> 16) != 0 {
-                    return Err(Error::InvalidVmId(tentative_vm_id));
-                }
-                Self::NotificationBitmapCreate {
-                    vm_id: tentative_vm_id as u16,
-                    vcpu_cnt: regs[2] as u32,
-                }
-            }
-            FuncId::NotificationBitmapDestroy => {
-                let tentative_vm_id = regs[1] as u32;
-                if (tentative_vm_id >> 16) != 0 {
-                    return Err(Error::InvalidVmId(tentative_vm_id));
-                }
-                Self::NotificationBitmapDestroy {
-                    vm_id: tentative_vm_id as u16,
-                }
-            }
+            FuncId::ConsoleLog32 => Self::ConsoleLog {
+                chars: ConsoleLogChars::Chars32(ConsoleLogChars32::from_raw_parts(
+                    regs[1] as u8,
+                    [
+                        regs[2] as u32,
+                        regs[3] as u32,
+                        regs[4] as u32,
+                        regs[5] as u32,
+                        regs[6] as u32,
+                        regs[7] as u32,
+                    ],
+                )?),
+            },
+            FuncId::NotificationBitmapCreate => Self::NotificationBitmapCreate {
+                vm_id: regs[1] as u16,
+                vcpu_cnt: regs[2] as u32,
+            },
+            FuncId::NotificationBitmapDestroy => Self::NotificationBitmapDestroy {
+                vm_id: regs[1] as u16,
+            },
             FuncId::NotificationBind => Self::NotificationBind {
                 sender_id: (regs[1] >> 16) as u16,
                 receiver_id: regs[1] as u16,
@@ -801,7 +777,7 @@ impl Interface {
             FuncId::NotificationSet => Self::NotificationSet {
                 sender_id: (regs[1] >> 16) as u16,
                 receiver_id: regs[1] as u16,
-                flags: (regs[2] as u32).try_into()?,
+                flags: (regs[2] as u32).into(),
                 bitmap: (regs[4] << 32) | (regs[3] & 0xffff_ffff),
             },
             FuncId::NotificationGet => Self::NotificationGet {
@@ -821,9 +797,7 @@ impl Interface {
         Ok(msg)
     }
 
-    fn unpack_regs18(version: Version, func_id: FuncId, regs: &[u64; 18]) -> Result<Self, Error> {
-        assert!(version >= Version(1, 2));
-
+    fn unpack_regs18(func_id: FuncId, regs: &[u64; 18]) -> Result<Self, Error> {
         let msg = match func_id {
             FuncId::Success64 => Self::Success {
                 target_info: (regs[1] as u32).into(),
@@ -833,7 +807,7 @@ impl Interface {
                 src_id: (regs[1] >> 16) as u16,
                 dst_id: regs[1] as u16,
                 args: if (regs[2] & DirectMsgArgs::FWK_MSG_BITS as u64) != 0 {
-                    match regs[2] as u32 {
+                    match regs[2] as u32 & DirectMsgArgs::FWK_MSG_MASK {
                         DirectMsgArgs::POWER_PSCI_REQ => DirectMsgArgs::PowerPsciReq64 {
                             params: regs[3..7].try_into().unwrap(),
                         },
@@ -863,19 +837,12 @@ impl Interface {
                 dst_id: regs[1] as u16,
                 args: DirectMsg2Args(regs[4..18].try_into().unwrap()),
             },
-            FuncId::ConsoleLog64 => {
-                let char_cnt = regs[1] as u8;
-                if char_cnt > ConsoleLogChars64::MAX_LENGTH {
-                    return Err(Error::InvalidCharacterCount(char_cnt));
-                }
-
-                Self::ConsoleLog {
-                    chars: ConsoleLogChars::Chars64(ConsoleLogChars64 {
-                        char_cnt,
-                        char_lists: regs[2..18].try_into().unwrap(),
-                    }),
-                }
-            }
+            FuncId::ConsoleLog64 => Self::ConsoleLog {
+                chars: ConsoleLogChars::Chars64(ConsoleLogChars64::from_raw_parts(
+                    regs[1] as u8,
+                    regs[2..18].try_into().unwrap(),
+                )?),
+            },
 
             _ => panic!(
                 "Invalid number of registers (18) for function {:#x?}",
@@ -888,61 +855,57 @@ impl Interface {
 
     /// Create register contents for an interface. The caller must ensure that the `regs` argument
     /// has the correct length: at least 8 registers for SMC32 calls and at least 18 for SMC64 calls
-    pub fn to_regs(&self, version: Version, regs: &mut [u64]) {
-        if self.is_32bit() {
-            self.pack_regs8(version, regs.first_chunk_mut::<8>().unwrap());
-        } else {
-            match self {
-                Interface::ConsoleLog {
-                    chars: ConsoleLogChars::Chars64(_),
-                    ..
-                }
-                | Interface::Success {
-                    args: SuccessArgs::Args64(_),
-                    ..
-                }
-                | Interface::MsgSendDirectReq {
-                    args: DirectMsgArgs::Args64(_),
-                    ..
-                }
-                | Interface::MsgSendDirectResp {
-                    args: DirectMsgArgs::Args64(_),
-                    ..
-                }
-                | Interface::MsgSendDirectReq2 { .. }
-                | Interface::MsgSendDirectResp2 { .. } => {
-                    self.pack_regs18(version, regs.first_chunk_mut::<18>().unwrap());
-                }
-                _ => {
-                    self.pack_regs8(version, regs.first_chunk_mut::<8>().unwrap());
+    pub fn to_regs(&self, regs: &mut [u64]) {
+        match self {
+            Interface::ConsoleLog {
+                chars: ConsoleLogChars::Chars64(_),
+                ..
+            }
+            | Interface::Success {
+                args: SuccessArgs::Args64(_),
+                ..
+            }
+            | Interface::MsgSendDirectReq {
+                args: DirectMsgArgs::Args64(_),
+                ..
+            }
+            | Interface::MsgSendDirectResp {
+                args: DirectMsgArgs::Args64(_),
+                ..
+            }
+            | Interface::MsgSendDirectReq2 { .. }
+            | Interface::MsgSendDirectResp2 { .. } => {
+                self.pack_regs18(regs.first_chunk_mut().unwrap());
+            }
+            _ => {
+                self.pack_regs8(regs.first_chunk_mut().unwrap());
+                if !self.is_32bit() {
                     regs[8..18].fill(0);
                 }
             }
         }
     }
 
-    fn pack_regs8(&self, version: Version, a: &mut [u64; 8]) {
+    fn pack_regs8(&self, a: &mut [u64; 8]) {
         a.fill(0);
 
         if let Some(function_id) = self.function_id() {
-            assert!(function_id.minimum_ffa_version() <= version);
-
             a[0] = function_id as u64;
         }
 
-        match *self {
+        match self {
             Interface::Error {
                 target_info,
                 error_code,
                 error_arg,
                 ..
             } => {
-                a[1] = u32::from(target_info).into();
-                a[2] = (error_code as u32).into();
-                a[3] = error_arg.into();
+                a[1] = u32::from(*target_info).into();
+                a[2] = (*error_code as u32).into();
+                a[3] = (*error_arg).into();
             }
             Interface::Success { target_info, args } => {
-                a[1] = u32::from(target_info).into();
+                a[1] = u32::from(*target_info).into();
                 match args {
                     SuccessArgs::Args32(regs) => {
                         a[2] = regs[0].into();
@@ -960,93 +923,90 @@ impl Interface {
                 interrupt_id,
                 ..
             } => {
-                a[1] = u32::from(target_info).into();
-                a[2] = interrupt_id.into();
+                a[1] = u32::from(*target_info).into();
+                a[2] = (*interrupt_id).into();
             }
             Interface::Version {
                 input_version,
                 flags,
             } => {
-                a[1] = u32::from(input_version).into();
-                a[2] = u32::from(flags).into();
+                a[1] = flags.pack_version(*input_version).into();
+                a[2] = u32::from(*flags).into();
             }
             Interface::VersionOut { output_version } => {
-                a[0] = u32::from(output_version).into();
+                a[0] = u32::from(*output_version).into();
             }
             Interface::Features {
                 feat_id,
                 input_properties,
             } => {
-                a[1] = u32::from(feat_id).into();
-                a[2] = input_properties.into();
+                a[1] = u32::from(*feat_id).into();
+                if a[1] & (1 << 31) != 0 {
+                    a[2] = (*input_properties).into();
+                }
             }
-            Interface::RxAcquire { vm_id } => {
-                a[1] = vm_id.into();
-            }
-            Interface::RxRelease { vm_id } => {
-                a[1] = vm_id.into();
+            Interface::RxAcquire { vm_id } | Interface::RxRelease { vm_id } => {
+                a[1] = (*vm_id).into();
             }
             Interface::RxTxMap { addr, page_cnt } => {
                 match addr {
                     RxTxAddr::Addr32 { rx, tx } => {
-                        a[1] = tx.into();
-                        a[2] = rx.into();
+                        a[1] = (*tx).into();
+                        a[2] = (*rx).into();
                     }
                     RxTxAddr::Addr64 { rx, tx } => {
-                        a[1] = tx;
-                        a[2] = rx;
+                        a[1] = *tx;
+                        a[2] = *rx;
                     }
                 }
-                a[3] = page_cnt.into();
+                a[3] = (*page_cnt & 0x3f).into();
             }
             Interface::RxTxUnmap { id } => {
-                a[1] = (u32::from(id) << 16).into();
+                a[1] = (u32::from(*id) << 16).into();
             }
             Interface::PartitionInfoGet { uuid, flags } => {
-                let uuid_words: [u32; 4] = UuidHelper::to_u32_regs(uuid);
+                let uuid_words: [u32; 4] = UuidHelper::to_u32_regs(*uuid);
 
                 a[1] = uuid_words[0].into();
                 a[2] = uuid_words[1].into();
                 a[3] = uuid_words[2].into();
                 a[4] = uuid_words[3].into();
-                a[5] = u32::from(flags).into();
+                a[5] = u32::from(*flags).into();
             }
             Interface::PartitionInfoGetRegs {
                 uuid,
                 start_index,
                 info_tag,
             } => {
-                if start_index == 0 && info_tag != 0 {
-                    panic!("Information Tag MBZ if start index is 0: {:#x?}", self);
-                }
-                [a[1], a[2]] = UuidHelper::to_u64_regs(uuid);
-                a[3] = (u64::from(info_tag) << 16) | u64::from(start_index);
+                [a[1], a[2]] = UuidHelper::to_u64_regs(*uuid);
+                let info_tag = if *start_index == 0 { 0 } else { *info_tag };
+                a[3] = (u64::from(info_tag) << 16) | u64::from(*start_index);
             }
             Interface::MsgWait { flags, .. } => {
-                a[2] = u32::from(flags).into();
+                a[2] = u32::from(*flags).into();
             }
             Interface::IdGet | Interface::SpmIdGet | Interface::Yield { .. } => {}
             Interface::Run { target_info, .. } => {
-                a[1] = u32::from(target_info).into();
+                a[1] = u32::from(*target_info).into();
             }
             Interface::NormalWorldResume { .. } => {}
             Interface::SecondaryEpRegister { entrypoint } => match entrypoint {
-                SecondaryEpRegisterAddr::Addr32(addr) => a[1] = addr as u64,
-                SecondaryEpRegisterAddr::Addr64(addr) => a[1] = addr,
+                SecondaryEpRegisterAddr::Addr32(addr) => a[1] = *addr as u64,
+                SecondaryEpRegisterAddr::Addr64(addr) => a[1] = *addr,
             },
             Interface::MsgSend2 {
                 sender_vm_id,
                 flags,
             } => {
-                a[1] = (sender_vm_id as u64) << 16;
-                a[2] = u32::from(flags).into();
+                a[1] = (*sender_vm_id as u64) << 16;
+                a[2] = u32::from(*flags).into();
             }
             Interface::MsgSendDirectReq {
                 src_id,
                 dst_id,
                 args,
             } => {
-                a[1] = ((src_id as u64) << 16) | dst_id as u64;
+                a[1] = ((*src_id as u64) << 16) | *dst_id as u64;
                 match args {
                     DirectMsgArgs::Args32(args) => {
                         a[3] = args[0].into();
@@ -1057,8 +1017,8 @@ impl Interface {
                     }
                     DirectMsgArgs::VersionReq { version, flags } => {
                         a[2] = DirectMsgArgs::VERSION_REQ.into();
-                        a[3] = u32::from(version).into();
-                        a[4] = u32::from(flags).into();
+                        a[3] = flags.pack_version(*version).into();
+                        a[4] = u32::from(*flags).into();
                     }
                     DirectMsgArgs::PowerPsciReq32 { params } => {
                         a[2] = DirectMsgArgs::POWER_PSCI_REQ.into();
@@ -1076,21 +1036,21 @@ impl Interface {
                     }
                     DirectMsgArgs::PowerWarmBootReq { boot_type } => {
                         a[2] = DirectMsgArgs::POWER_WARM_BOOT_REQ.into();
-                        a[3] = u32::from(boot_type).into();
+                        a[3] = u32::from(*boot_type).into();
                     }
                     DirectMsgArgs::VmCreated { handle, vm_id } => {
                         a[2] = DirectMsgArgs::VM_CREATED.into();
-                        let handle_regs: [u32; 2] = handle.into();
+                        let handle_regs: [u32; 2] = (*handle).into();
                         a[3] = handle_regs[0].into();
                         a[4] = handle_regs[1].into();
-                        a[5] = vm_id.into();
+                        a[5] = (*vm_id).into();
                     }
                     DirectMsgArgs::VmDestructed { handle, vm_id } => {
                         a[2] = DirectMsgArgs::VM_DESTRUCTED.into();
-                        let handle_regs: [u32; 2] = handle.into();
+                        let handle_regs: [u32; 2] = (*handle).into();
                         a[3] = handle_regs[0].into();
                         a[4] = handle_regs[1].into();
-                        a[5] = vm_id.into();
+                        a[5] = (*vm_id).into();
                     }
                     _ => panic!("Malformed MsgSendDirectReq interface"),
                 }
@@ -1100,7 +1060,7 @@ impl Interface {
                 dst_id,
                 args,
             } => {
-                a[1] = ((src_id as u64) << 16) | dst_id as u64;
+                a[1] = ((*src_id as u64) << 16) | *dst_id as u64;
                 match args {
                     DirectMsgArgs::Args32(args) => {
                         a[3] = args[0].into();
@@ -1111,22 +1071,19 @@ impl Interface {
                     }
                     DirectMsgArgs::VersionResp { version } => {
                         a[2] = DirectMsgArgs::VERSION_RESP.into();
-                        match version {
-                            None => a[3] = (i32::from(FfaError::NotSupported) as u32).into(),
-                            Some(ver) => a[3] = u32::from(ver).into(),
-                        }
+                        a[3] = u32::from(*version).into();
                     }
                     DirectMsgArgs::PowerPsciResp { psci_status } => {
                         a[2] = DirectMsgArgs::POWER_PSCI_RESP.into();
-                        a[3] = (psci_status as u32).into();
+                        a[3] = (*psci_status as u32).into();
                     }
                     DirectMsgArgs::VmCreatedAck { sp_status } => {
                         a[2] = DirectMsgArgs::VM_CREATED_ACK.into();
-                        a[3] = (i32::from(sp_status) as u32).into();
+                        a[3] = (i32::from(*sp_status) as u32).into();
                     }
                     DirectMsgArgs::VmDestructedAck { sp_status } => {
                         a[2] = DirectMsgArgs::VM_DESTRUCTED_ACK.into();
-                        a[3] = (i32::from(sp_status) as u32).into();
+                        a[3] = (i32::from(*sp_status) as u32).into();
                     }
                     _ => panic!("Malformed MsgSendDirectResp interface"),
                 }
@@ -1135,51 +1092,29 @@ impl Interface {
                 total_len,
                 frag_len,
                 buf,
-            } => {
-                a[1] = total_len.into();
-                a[2] = frag_len.into();
-                (a[3], a[4]) = match buf {
-                    Some(MemOpBuf::Buf32 { addr, page_cnt }) => (addr.into(), page_cnt.into()),
-                    Some(MemOpBuf::Buf64 { addr, page_cnt }) => (addr, page_cnt.into()),
-                    None => (0, 0),
-                };
             }
-            Interface::MemLend {
+            | Interface::MemLend {
+                total_len,
+                frag_len,
+                buf,
+            }
+            | Interface::MemShare {
+                total_len,
+                frag_len,
+                buf,
+            }
+            | Interface::MemRetrieveReq {
                 total_len,
                 frag_len,
                 buf,
             } => {
-                a[1] = total_len.into();
-                a[2] = frag_len.into();
+                a[1] = (*total_len).into();
+                a[2] = (*frag_len).into();
                 (a[3], a[4]) = match buf {
-                    Some(MemOpBuf::Buf32 { addr, page_cnt }) => (addr.into(), page_cnt.into()),
-                    Some(MemOpBuf::Buf64 { addr, page_cnt }) => (addr, page_cnt.into()),
-                    None => (0, 0),
-                };
-            }
-            Interface::MemShare {
-                total_len,
-                frag_len,
-                buf,
-            } => {
-                a[1] = total_len.into();
-                a[2] = frag_len.into();
-                (a[3], a[4]) = match buf {
-                    Some(MemOpBuf::Buf32 { addr, page_cnt }) => (addr.into(), page_cnt.into()),
-                    Some(MemOpBuf::Buf64 { addr, page_cnt }) => (addr, page_cnt.into()),
-                    None => (0, 0),
-                };
-            }
-            Interface::MemRetrieveReq {
-                total_len,
-                frag_len,
-                buf,
-            } => {
-                a[1] = total_len.into();
-                a[2] = frag_len.into();
-                (a[3], a[4]) = match buf {
-                    Some(MemOpBuf::Buf32 { addr, page_cnt }) => (addr.into(), page_cnt.into()),
-                    Some(MemOpBuf::Buf64 { addr, page_cnt }) => (addr, page_cnt.into()),
+                    Some(MemOpBuf::Buf32 { addr, page_cnt }) => {
+                        ((*addr).into(), (*page_cnt).into())
+                    }
+                    Some(MemOpBuf::Buf64 { addr, page_cnt }) => (*addr, (*page_cnt).into()),
                     None => (0, 0),
                 };
             }
@@ -1187,28 +1122,22 @@ impl Interface {
                 total_len,
                 frag_len,
             } => {
-                a[1] = total_len.into();
-                a[2] = frag_len.into();
+                a[1] = (*total_len).into();
+                a[2] = (*frag_len).into();
             }
             Interface::MemRelinquish => {}
             Interface::MemReclaim { handle, flags } => {
-                let handle_regs: [u32; 2] = handle.into();
+                let handle_regs: [u32; 2] = (*handle).into();
                 a[1] = handle_regs[0].into();
                 a[2] = handle_regs[1].into();
-                a[3] = u32::from(flags).into();
+                a[3] = u32::from(*flags).into();
             }
             Interface::MemPermGet { addr, page_cnt } => {
                 a[1] = match addr {
-                    MemAddr::Addr32(addr) => addr.into(),
-                    MemAddr::Addr64(addr) => addr,
+                    MemAddr::Addr32(addr) => (*addr).into(),
+                    MemAddr::Addr64(addr) => *addr,
                 };
-                a[2] = if version <= Version(1, 2) {
-                    assert_eq!(page_cnt, 1);
-                    0
-                } else {
-                    assert_ne!(page_cnt, 0);
-                    (page_cnt - 1).into()
-                }
+                a[2] = page_cnt.checked_sub(1).unwrap().into();
             }
             Interface::MemPermSet {
                 addr,
@@ -1216,19 +1145,14 @@ impl Interface {
                 mem_perm,
             } => {
                 a[1] = match addr {
-                    MemAddr::Addr32(addr) => addr.into(),
-                    MemAddr::Addr64(addr) => addr,
+                    MemAddr::Addr32(addr) => (*addr).into(),
+                    MemAddr::Addr64(addr) => *addr,
                 };
-                a[2] = page_cnt.into();
-                a[3] = u32::from(mem_perm).into();
+                a[2] = (*page_cnt).into();
+                a[3] = u32::from(*mem_perm).into();
             }
-            Interface::MemOpPause { handle } => {
-                let handle_regs: [u32; 2] = handle.into();
-                a[1] = handle_regs[0].into();
-                a[2] = handle_regs[1].into();
-            }
-            Interface::MemOpResume { handle } => {
-                let handle_regs: [u32; 2] = handle.into();
+            Interface::MemOpPause { handle } | Interface::MemOpResume { handle } => {
+                let handle_regs: [u32; 2] = (*handle).into();
                 a[1] = handle_regs[0].into();
                 a[2] = handle_regs[1].into();
             }
@@ -1237,29 +1161,29 @@ impl Interface {
                 frag_offset,
                 endpoint_id,
             } => {
-                let handle_regs: [u32; 2] = handle.into();
+                let handle_regs: [u32; 2] = (*handle).into();
                 a[1] = handle_regs[0].into();
                 a[2] = handle_regs[1].into();
-                a[3] = frag_offset.into();
-                a[4] = (u32::from(endpoint_id) << 16).into();
+                a[3] = (*frag_offset).into();
+                a[4] = (u32::from(*endpoint_id) << 16).into();
             }
             Interface::MemFragTx {
                 handle,
                 frag_len,
                 endpoint_id,
             } => {
-                let handle_regs: [u32; 2] = handle.into();
+                let handle_regs: [u32; 2] = (*handle).into();
                 a[1] = handle_regs[0].into();
                 a[2] = handle_regs[1].into();
-                a[3] = frag_len.into();
-                a[4] = (u32::from(endpoint_id) << 16).into();
+                a[3] = (*frag_len).into();
+                a[4] = (u32::from(*endpoint_id) << 16).into();
             }
             Interface::ConsoleLog { chars } => match chars {
                 ConsoleLogChars::Chars32(ConsoleLogChars32 {
                     char_cnt,
                     char_lists,
                 }) => {
-                    a[1] = char_cnt.into();
+                    a[1] = (*char_cnt).into();
                     a[2] = char_lists[0].into();
                     a[3] = char_lists[1].into();
                     a[4] = char_lists[2].into();
@@ -1270,11 +1194,11 @@ impl Interface {
                 _ => panic!("{:#x?} requires 18 registers", chars),
             },
             Interface::NotificationBitmapCreate { vm_id, vcpu_cnt } => {
-                a[1] = vm_id.into();
-                a[2] = vcpu_cnt.into();
+                a[1] = (*vm_id).into();
+                a[2] = (*vcpu_cnt).into();
             }
             Interface::NotificationBitmapDestroy { vm_id } => {
-                a[1] = vm_id.into();
+                a[1] = (*vm_id).into();
             }
             Interface::NotificationBind {
                 sender_id,
@@ -1282,8 +1206,8 @@ impl Interface {
                 flags,
                 bitmap,
             } => {
-                a[1] = (u64::from(sender_id) << 16) | u64::from(receiver_id);
-                a[2] = u32::from(flags).into();
+                a[1] = (u64::from(*sender_id) << 16) | u64::from(*receiver_id);
+                a[2] = u32::from(*flags).into();
                 a[3] = bitmap & 0xffff_ffff;
                 a[4] = bitmap >> 32;
             }
@@ -1292,7 +1216,7 @@ impl Interface {
                 receiver_id,
                 bitmap,
             } => {
-                a[1] = (u64::from(sender_id) << 16) | u64::from(receiver_id);
+                a[1] = (u64::from(*sender_id) << 16) | u64::from(*receiver_id);
                 a[3] = bitmap & 0xffff_ffff;
                 a[4] = bitmap >> 32;
             }
@@ -1302,8 +1226,8 @@ impl Interface {
                 flags,
                 bitmap,
             } => {
-                a[1] = (u64::from(sender_id) << 16) | u64::from(receiver_id);
-                a[2] = u32::from(flags).into();
+                a[1] = (u64::from(*sender_id) << 16) | u64::from(*receiver_id);
+                a[2] = u32::from(*flags).into();
                 a[3] = bitmap & 0xffff_ffff;
                 a[4] = bitmap >> 32;
             }
@@ -1312,8 +1236,8 @@ impl Interface {
                 endpoint_id,
                 flags,
             } => {
-                a[1] = (u64::from(vcpu_id) << 16) | u64::from(endpoint_id);
-                a[2] = u32::from(flags).into();
+                a[1] = (u64::from(*vcpu_id) << 16) | u64::from(*endpoint_id);
+                a[2] = u32::from(*flags).into();
             }
             Interface::NotificationInfoGet { .. } => {}
             Interface::El3IntrHandle => {}
@@ -1321,18 +1245,16 @@ impl Interface {
         }
     }
 
-    fn pack_regs18(&self, version: Version, a: &mut [u64; 18]) {
+    fn pack_regs18(&self, a: &mut [u64; 18]) {
         a.fill(0);
 
         if let Some(function_id) = self.function_id() {
-            assert!(function_id.minimum_ffa_version() <= version);
-
             a[0] = function_id as u64;
         }
 
-        match *self {
+        match self {
             Interface::Success { target_info, args } => {
-                a[1] = u32::from(target_info).into();
+                a[1] = u32::from(*target_info).into();
                 match args {
                     SuccessArgs::Args64(regs) => a[2..18].copy_from_slice(&regs[..16]),
                     _ => panic!("{:#x?} requires 8 registers", args),
@@ -1348,9 +1270,9 @@ impl Interface {
                 dst_id,
                 args,
             } => {
-                a[1] = ((src_id as u64) << 16) | dst_id as u64;
+                a[1] = ((*src_id as u64) << 16) | *dst_id as u64;
                 match args {
-                    DirectMsgArgs::Args64(args) => a[3..18].copy_from_slice(&args.map(u64::from)),
+                    DirectMsgArgs::Args64(args) => a[3..18].copy_from_slice(args),
                     _ => panic!("Malformed MsgSendDirectReq/Resp interface"),
                 }
             }
@@ -1361,8 +1283,8 @@ impl Interface {
                 uuid,
                 args,
             } => {
-                a[1] = ((src_id as u64) << 16) | dst_id as u64;
-                [a[2], a[3]] = UuidHelper::to_u64_regs(uuid);
+                a[1] = ((*src_id as u64) << 16) | *dst_id as u64;
+                [a[2], a[3]] = UuidHelper::to_u64_regs(*uuid);
                 a[4..18].copy_from_slice(&args.0[..14]);
             }
             Interface::MsgSendDirectResp2 {
@@ -1370,7 +1292,7 @@ impl Interface {
                 dst_id,
                 args,
             } => {
-                a[1] = ((src_id as u64) << 16) | dst_id as u64;
+                a[1] = ((*src_id as u64) << 16) | *dst_id as u64;
                 a[2] = 0;
                 a[3] = 0;
                 a[4..18].copy_from_slice(&args.0[..14]);
@@ -1380,7 +1302,7 @@ impl Interface {
                     char_cnt,
                     char_lists,
                 }) => {
-                    a[1] = char_cnt.into();
+                    a[1] = (*char_cnt).into();
                     a[2..18].copy_from_slice(&char_lists[..16])
                 }
                 _ => panic!("{:#x?} requires 8 registers", char_lists),
@@ -1397,6 +1319,14 @@ impl Interface {
         }
     }
 
+    /// Helper function to create an `FFA_SUCCESS` interface with arguments.
+    pub fn success(args: impl Into<SuccessArgs>) -> Self {
+        Self::Success {
+            target_info: TargetInfo::default(),
+            args: args.into(),
+        }
+    }
+
     /// Helper function to create an `FFA_ERROR` interface with an error code.
     pub fn error(error_code: FfaError, is_32bit: bool) -> Self {
         Self::Error {
@@ -1407,6 +1337,14 @@ impl Interface {
         }
     }
 }
+
+/// This exists only to instantiate <&mut Interface as Debug>::fmt, to work around a Rust / LLVM bug
+/// causing code duplication in RF-A.
+///
+/// See https://github.com/rust-lang/rust/issues/162544 for details.
+#[allow(dead_code)]
+static INSTANTIATE_MUT_INTERFACE_AS_DEBUG_FMT: fn(iface: &mut Interface) -> ! =
+    |iface| panic!("{:?}", iface);
 
 #[cfg(test)]
 mod tests {
@@ -1436,7 +1374,6 @@ mod tests {
         let test_info_tag = 0b1101_1101;
         let test_start_index = 0b1101;
         let start_index_and_tag = (test_info_tag << 16) | test_start_index;
-        let version = Version(1, 2);
 
         // From spec:
         // Bytes[0...7] of UUID with byte 0 in the low-order bits.
@@ -1460,7 +1397,7 @@ mod tests {
             | ((uuid_bytes[9] as u64) << 8)
             | (uuid_bytes[8] as u64);
 
-        // First, test for wrong tag:
+        // An initial request ignores the SBZ information tag.
         {
             let mut regs = [0u64; 18];
             regs[0] = FuncId::PartitionInfoGetRegs as u64;
@@ -1468,9 +1405,17 @@ mod tests {
             regs[2] = reg_x2;
             regs[3] = test_info_tag << 16;
 
-            assert!(Interface::from_regs(version, &regs).is_err_and(
-                |e| e == Error::InvalidInformationTag(test_info_tag.try_into().unwrap())
+            let interface = Interface::try_from(&regs[..]).unwrap();
+            assert!(matches!(
+                interface,
+                Interface::PartitionInfoGetRegs {
+                    start_index: 0,
+                    info_tag: 0,
+                    ..
+                }
             ));
+            interface.to_regs(&mut regs);
+            assert_eq!(regs[3], 0);
         }
 
         // Test for regs -> Interface -> regs
@@ -1482,7 +1427,7 @@ mod tests {
             orig_regs[3] = start_index_and_tag;
 
             let mut test_regs = orig_regs;
-            let interface = Interface::from_regs(version, &test_regs).unwrap();
+            let interface = Interface::try_from(&test_regs[..]).unwrap();
             match &interface {
                 Interface::PartitionInfoGetRegs {
                     info_tag,
@@ -1496,7 +1441,7 @@ mod tests {
                 _ => panic!("Expecting Interface::PartitionInfoGetRegs!"),
             }
             test_regs.fill(0);
-            interface.to_regs(version, &mut test_regs);
+            interface.to_regs(&mut test_regs);
             assert_eq!(orig_regs, test_regs);
         }
 
@@ -1509,7 +1454,7 @@ mod tests {
             };
 
             let mut regs: [u64; 18] = [0; 18];
-            interface.to_regs(version, &mut regs);
+            interface.to_regs(&mut regs);
 
             assert_eq!(Some(FuncId::PartitionInfoGetRegs), interface.function_id());
             assert_eq!(regs[0], interface.function_id().unwrap() as u64);
@@ -1517,7 +1462,7 @@ mod tests {
             assert_eq!(regs[2], reg_x2);
             assert_eq!(regs[3], (test_info_tag << 16) | test_start_index);
 
-            assert_eq!(Interface::from_regs(version, &regs).unwrap(), interface);
+            assert_eq!(Interface::try_from(&regs[..]).unwrap(), interface);
         }
     }
 
@@ -1551,7 +1496,6 @@ mod tests {
         let test_sender = 0b1101_1101;
         let test_receiver = 0b1101;
         let test_sender_receiver = (test_sender << 16) | test_receiver;
-        let version = Version(1, 2);
 
         // Test for regs -> Interface -> regs
         {
@@ -1562,7 +1506,7 @@ mod tests {
             orig_regs[3] = reg_x3;
 
             let mut test_regs = orig_regs;
-            let interface = Interface::from_regs(version, &test_regs).unwrap();
+            let interface = Interface::try_from(&test_regs[..]).unwrap();
             match &interface {
                 Interface::MsgSendDirectReq2 {
                     dst_id,
@@ -1577,7 +1521,7 @@ mod tests {
                 _ => panic!("Expecting Interface::MsgSendDirectReq2!"),
             }
             test_regs.fill(0);
-            interface.to_regs(version, &mut test_regs);
+            interface.to_regs(&mut test_regs);
             assert_eq!(orig_regs, test_regs);
         }
 
@@ -1593,7 +1537,7 @@ mod tests {
             };
 
             let mut regs: [u64; 18] = [0; 18];
-            interface.to_regs(version, &mut regs);
+            interface.to_regs(&mut regs);
 
             assert_eq!(Some(FuncId::MsgSendDirectReq64_2), interface.function_id());
             assert_eq!(regs[0], interface.function_id().unwrap() as u64);
@@ -1602,7 +1546,7 @@ mod tests {
             assert_eq!(regs[3], reg_x3);
             assert_eq!(regs[4], 0);
 
-            assert_eq!(Interface::from_regs(version, &regs).unwrap(), interface);
+            assert_eq!(Interface::try_from(&regs[..]).unwrap(), interface);
         }
     }
 
@@ -1636,7 +1580,7 @@ mod tests {
             addr: MemAddr::Addr32(0xabcd),
             page_cnt: 6,
         }
-        .to_regs(Version(1, 3), &mut out_regs);
+        .to_regs(&mut out_regs);
 
         assert_eq!(expected_regs, out_regs);
 
@@ -1646,31 +1590,20 @@ mod tests {
             addr: MemAddr::Addr32(0xabcd),
             page_cnt: 1,
         }
-        .to_regs(Version(1, 2), &mut out_regs);
+        .to_regs(&mut out_regs);
 
         assert_eq!(expected_regs, out_regs);
     }
 
     #[test]
     #[should_panic]
-    fn mem_perm_get_pack_fail1() {
-        let mut out_regs = [0u64; 18];
-        Interface::MemPermGet {
-            addr: MemAddr::Addr32(0xabcd),
-            page_cnt: 2,
-        }
-        .to_regs(Version(1, 2), &mut out_regs);
-    }
-
-    #[test]
-    #[should_panic]
-    fn mem_perm_get_pack_fail2() {
+    fn mem_perm_get_pack_fail() {
         let mut out_regs = [0u64; 18];
         Interface::MemPermGet {
             addr: MemAddr::Addr32(0xabcd),
             page_cnt: 0,
         }
-        .to_regs(Version(1, 3), &mut out_regs);
+        .to_regs(&mut out_regs);
     }
 
     #[test]
@@ -1682,24 +1615,17 @@ mod tests {
         in_regs[2] = 5;
 
         assert_eq!(
-            Interface::from_regs(Version(1, 3), &in_regs),
+            Interface::try_from(&in_regs[..]),
             Ok(Interface::MemPermGet {
                 addr: MemAddr::Addr32(0xabcd),
                 page_cnt: 6,
             }),
         );
 
-        assert_eq!(
-            Interface::from_regs(Version(1, 2), &in_regs),
-            Err(Error::MemoryManagementError(
-                memory_management::Error::InvalidPageCount
-            )),
-        );
-
         in_regs[2] = 0;
 
         assert_eq!(
-            Interface::from_regs(Version(1, 2), &in_regs),
+            Interface::try_from(&in_regs[..]),
             Ok(Interface::MemPermGet {
                 addr: MemAddr::Addr32(0xabcd),
                 page_cnt: 1,
@@ -1709,7 +1635,7 @@ mod tests {
         in_regs[2] = u32::MAX.into();
 
         assert_eq!(
-            Interface::from_regs(Version(1, 3), &in_regs),
+            Interface::try_from(&in_regs[..]),
             Err(Error::MemoryManagementError(
                 memory_management::Error::InvalidPageCount
             )),
@@ -1792,15 +1718,100 @@ mod tests {
 
     #[test]
     fn ffa_version_serde() {
-        test_regs_serde!(
-            Interface::Version {
-                input_version: Version(1, 3),
-                flags: VersionFlags {
-                    query_type: VersionQueryType::QueryCompatibility
-                }
-            },
-            [0x84000063, 0x0001_0003, 0x0000_0001]
-        );
+        for (query_type, flags, input_version, raw_version) in [
+            (VersionQueryType::Negotiate, 0, Version::V1_3, 0x0001_0003),
+            (VersionQueryType::Negotiate, 0, Version::NULL, 0),
+            (
+                VersionQueryType::QueryCompatibility,
+                1,
+                Version::V1_3,
+                0x0001_0003,
+            ),
+            (VersionQueryType::QueryNegotiated, 2, Version::NULL, 0),
+        ] {
+            test_regs_serde!(
+                Interface::Version {
+                    input_version,
+                    flags: VersionFlags { query_type }
+                },
+                [0x84000063, raw_version, flags]
+            );
+            test_regs_serde!(
+                Interface::MsgSendDirectReq {
+                    src_id: 0xdead,
+                    dst_id: 0xbeef,
+                    args: DirectMsgArgs::VersionReq {
+                        version: input_version,
+                        flags: VersionFlags { query_type }
+                    }
+                },
+                [0x8400006f, 0xdead_beef, 0x8000_0008, raw_version, flags]
+            );
+        }
+    }
+
+    #[test]
+    fn ffa_version_query_validation() {
+        for (mut regs, version_reg, flags_reg) in [
+            ([0x84000063, 0, 0, 0, 0, 0, 0, 0], 1, 2),
+            ([0x8400006f, 0xdead_beef, 0x8000_0008, 0, 0, 0, 0, 0], 3, 4),
+        ] {
+            // Bit 31 is MBZ for negotiation and compatibility queries.
+            for flags in [0, 1] {
+                regs[flags_reg] = flags;
+                regs[version_reg] = 0x8001_0003;
+                assert_eq!(
+                    Interface::try_from(&regs[..]),
+                    Err(Error::InvalidVersion(0x8001_0003))
+                );
+            }
+
+            // Query type 3 is invalid even with an otherwise valid input version.
+            regs[flags_reg] = 3;
+            regs[version_reg] = 0x0001_0003;
+            assert_eq!(
+                Interface::try_from(&regs[..]),
+                Err(Error::InvalidVersionQueryType(3))
+            );
+
+            // Table 13.5 makes the entire input version SBZ for QueryNegotiated.
+            // Both it and the undefined flag bits must be ignored and zeroed.
+            regs[flags_reg] = 0xffff_ffff_ffff_fffe;
+            regs[version_reg] = u64::MAX;
+            let interface = Interface::try_from(&regs[..]).unwrap();
+            let input_version = match interface {
+                Interface::Version { input_version, .. } => input_version,
+                Interface::MsgSendDirectReq {
+                    args: DirectMsgArgs::VersionReq { version, .. },
+                    ..
+                } => version,
+                _ => panic!("Expected a version request"),
+            };
+            assert_eq!(input_version, Version::NULL);
+
+            let mut encoded = [u64::MAX; 8];
+            interface.to_regs(&mut encoded);
+            regs[flags_reg] = 2;
+            regs[version_reg] = 0;
+            assert_eq!(encoded, regs);
+        }
+    }
+
+    #[test]
+    fn ffa_version_out() {
+        for (output_version, raw) in [
+            (VersionOut::Version(Version::NULL), 0),
+            (VersionOut::Version(Version::V1_3), 0x0001_0003),
+            (VersionOut::NotSupported, 0xffff_ffff),
+            (VersionOut::InvalidParameter, 0xffff_fffd),
+        ] {
+            let interface = Interface::VersionOut { output_version };
+            let mut regs = [u64::MAX; 8];
+            interface.to_regs(&mut regs);
+            assert_eq!(regs, [raw, 0, 0, 0, 0, 0, 0, 0]);
+            // Version replies have no FID: decode w0 directly.
+            assert_eq!(VersionOut::try_from(regs[0] as u32), Ok(output_version));
+        }
     }
 
     #[test]
@@ -1840,6 +1851,20 @@ mod tests {
     }
 
     #[test]
+    fn ffa_features_unknown_function_id_serde() {
+        // Bit 31 selects a function ID even when its low byte matches a known feature ID.
+        for func_id in [0x84000101, 0x84000102, 0x84000103] {
+            test_regs_serde!(
+                Interface::Features {
+                    feat_id: Feature::Unknown(func_id),
+                    input_properties: 32
+                },
+                [0x84000064, u64::from(func_id), 32]
+            );
+        }
+    }
+
+    #[test]
     fn ffa_rx_acquire_serde() {
         test_regs_serde!(Interface::RxAcquire { vm_id: 0xbeef }, [0x84000084, 0xbeef]);
     }
@@ -1857,9 +1882,9 @@ mod tests {
                     rx: 0xbeef,
                     tx: 0xfeed_dead
                 },
-                page_cnt: 0x1234_abcd
+                page_cnt: 0x0d
             },
-            [0x84000066, 0xfeed_dead, 0xbeef, 0x1234_abcd]
+            [0x84000066, 0xfeed_dead, 0xbeef, 0x0d]
         );
         test_regs_serde!(
             Interface::RxTxMap {
@@ -1867,14 +1892,9 @@ mod tests {
                     rx: 0xdead_1234_beef,
                     tx: 0xaaaa_bbbb_feed_dead
                 },
-                page_cnt: 0x1234_abcd
+                page_cnt: 0x0d
             },
-            [
-                0xC4000066,
-                0xaaaa_bbbb_feed_dead,
-                0xdead_1234_beef,
-                0x1234_abcd
-            ]
+            [0xC4000066, 0xaaaa_bbbb_feed_dead, 0xdead_1234_beef, 0x0d]
         );
     }
 
@@ -1939,7 +1959,7 @@ mod tests {
         );
         test_args_serde!(
             SuccessArgs::Args64([
-                0x0018_2222_0002_0004,
+                0x0030_2222_0002_0004,
                 0,
                 0,
                 0,
@@ -2278,48 +2298,44 @@ mod tests {
     }
 
     #[test]
-    fn ffa_version_req() {
-        test_regs_serde!(
-            Interface::MsgSendDirectReq {
+    fn ffa_version_resp() {
+        for (version, raw) in [
+            (VersionOut::Version(Version::NULL), 0),
+            (VersionOut::Version(Version::V1_3), 0x0001_0003),
+            (VersionOut::NotSupported, 0xffff_ffff),
+            (VersionOut::InvalidParameter, 0xffff_fffd),
+        ] {
+            let interface = Interface::MsgSendDirectResp {
                 src_id: 0xdead,
                 dst_id: 0xbeef,
-                args: DirectMsgArgs::VersionReq {
-                    version: Version(1, 3),
-                    flags: VersionFlags {
-                        query_type: VersionQueryType::QueryCompatibility
-                    }
-                }
-            },
-            [
-                0x8400006F,
+                args: DirectMsgArgs::VersionResp { version },
+            };
+            test_regs_serde!(interface, [0x84000070, 0xdead_beef, 0x8000_0009, raw]);
+
+            // Only w3 is meaningful, irrespective of the high bits of x3.
+            let regs = [
+                0x84000070,
                 0xdead_beef,
-                0x8000_0008,
-                0x0001_0003,
-                0x0000_0001
-            ]
-        );
+                0x8000_0009,
+                0xffff_ffff_0000_0000 | raw,
+                0,
+                0,
+                0,
+                0,
+            ];
+            assert_eq!(Interface::try_from(&regs[..]), Ok(interface));
+        }
     }
 
     #[test]
-    fn ffa_version_resp() {
-        test_regs_serde!(
-            Interface::MsgSendDirectResp {
-                src_id: 0xdead,
-                dst_id: 0xbeef,
-                args: DirectMsgArgs::VersionResp {
-                    version: Some(Version(1, 2))
-                }
-            },
-            [0x84000070, 0xdead_beef, 0x8000_0009, 0x0001_0002]
-        );
-        test_regs_serde!(
-            Interface::MsgSendDirectResp {
-                src_id: 0xdead,
-                dst_id: 0xbeef,
-                args: DirectMsgArgs::VersionResp { version: None }
-            },
-            [0x84000070, 0xdead_beef, 0x8000_0009, u32::MAX as u64]
-        );
+    fn ffa_version_resp_rejects_invalid_encodings() {
+        for raw in [0xffff_fffe, 0xffff_fffc, 0x8000_0000, 0x8001_0003] {
+            let regs = [0x84000070, 0xdead_beef, 0x8000_0009, raw, 0, 0, 0, 0];
+            assert_eq!(
+                Interface::try_from(&regs[..]),
+                Err(Error::InvalidVersion(raw as u32))
+            );
+        }
     }
 
     #[test]
