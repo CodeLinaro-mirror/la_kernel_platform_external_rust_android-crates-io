@@ -83,8 +83,11 @@ pub enum Error {
 }
 
 impl Error {
-    pub(crate) fn from_io(operation: &'static str, source: io::Error) -> Self {
-        Error::IO { source, operation }
+    pub(crate) fn from_io(operation: &'static str, source: impl Into<io::Error>) -> Self {
+        Error::IO {
+            source: source.into(),
+            operation,
+        }
     }
 
     pub(crate) fn last_io_error(operation: &'static str) -> Self {
@@ -97,10 +100,10 @@ impl Error {
     pub(crate) fn from_io_pid(
         operation: &'static str,
         process_id: pid_t,
-        source: io::Error,
+        source: impl Into<io::Error>,
     ) -> Self {
         Error::IO1Process {
-            source,
+            source: source.into(),
             operation,
             process_id,
         }
@@ -109,10 +112,10 @@ impl Error {
     pub(crate) fn from_io_path(
         operation: &'static str,
         path: impl Into<PathBuf>,
-        source: io::Error,
+        source: impl Into<io::Error>,
     ) -> Self {
         Error::IO1Path {
-            source,
+            source: source.into(),
             operation,
             path: path.into(),
         }
@@ -121,10 +124,10 @@ impl Error {
     pub(crate) fn from_io_name(
         operation: &'static str,
         name: impl Into<String>,
-        source: io::Error,
+        source: impl Into<io::Error>,
     ) -> Self {
         Error::IO1Name {
-            source,
+            source: source.into(),
             operation,
             name: name.into(),
         }

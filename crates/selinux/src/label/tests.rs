@@ -1,11 +1,12 @@
+use core::assert_matches;
 use core::ptr;
 use std::collections::HashSet;
-use std::os::raw::c_void;
 use std::path::Path;
 
-use assert_matches::assert_matches;
+use serial_test::serial;
 
 #[test]
+#[serial]
 fn labeler_new_file() {
     let mut labeler1 = super::Labeler::<super::back_end::File>::new(&[], false).unwrap();
     assert_eq!(labeler1.as_ptr(), labeler1.as_mut_ptr());
@@ -18,28 +19,37 @@ fn labeler_new_file() {
 }
 
 #[test]
+#[serial]
 fn labeler_log_statistics() {
     let labeler = super::Labeler::<super::back_end::File>::new(&[], false).unwrap();
     labeler.log_statistics();
 }
 
 #[test]
+#[serial]
 fn labeler_digest() {
+    static ONE_BYTE: u8 = 0_u8;
+
     #[allow(clippy::as_conversions)]
-    let options = &[(selinux_sys::SELABEL_OPT_DIGEST, ptr::dangling::<c_void>())];
+    let options = &[(
+        selinux_sys::SELABEL_OPT_DIGEST,
+        (&raw const ONE_BYTE).cast(),
+    )];
     let labeler = super::Labeler::<super::back_end::File>::new(options, false).unwrap();
 
     let digest = labeler.digest().unwrap();
-    assert!(!digest.digest().is_empty());
-    assert!(!digest.spec_files().is_empty());
+    assert_ne!(digest.digest(), []);
+    assert_ne!(digest.spec_files(), &[] as &[&Path]);
 }
 
 #[test]
+#[serial]
 fn labeler_restorecon_default() {
     let _labeler = super::Labeler::restorecon_default(false).unwrap();
 }
 
 #[test]
+#[serial]
 fn labeler_look_up() {
     for &raw_format in &[false, true] {
         let labeler = super::Labeler::<super::back_end::File>::new(&[], raw_format).unwrap();
@@ -48,6 +58,7 @@ fn labeler_look_up() {
 }
 
 #[test]
+#[serial]
 fn labeler_look_up_by_path() {
     for &raw_format in &[false, true] {
         let labeler = super::Labeler::<super::back_end::File>::new(&[], raw_format).unwrap();
@@ -56,6 +67,7 @@ fn labeler_look_up_by_path() {
 }
 
 #[test]
+#[serial]
 fn labeler_look_up_best_match_by_path() {
     for &raw_format in &[false, true] {
         #[allow(clippy::as_conversions)]
@@ -69,12 +81,14 @@ fn labeler_look_up_best_match_by_path() {
 }
 
 #[test]
+#[serial]
 fn labeler_partial_match_by_path() {
     let labeler = super::Labeler::<super::back_end::File>::new(&[], false).unwrap();
     let _is_match = labeler.partial_match_by_path("/lib").unwrap();
 }
 
 #[test]
+#[serial]
 fn labeler_get_digests_all_partial_matches_by_path() {
     let labeler = super::Labeler::<super::back_end::File>::new(&[], false).unwrap();
 
@@ -85,6 +99,7 @@ fn labeler_get_digests_all_partial_matches_by_path() {
 }
 
 #[test]
+#[serial]
 fn digest() {
     let sf_two_nulls = &[ptr::null(), ptr::null()];
 
@@ -98,23 +113,23 @@ fn digest() {
         (ptr::null(), 0, sf_two_nulls.as_ptr(), sf_two_nulls.len()),
     ] {
         let digest = super::Digest::new(dg_ptr, dg_len, sf_ptr, sf_len);
-        assert!(digest.digest().is_empty());
-        assert!(digest.spec_files().is_empty());
+        assert_eq!(digest.digest(), []);
+        assert_eq!(digest.spec_files(), &[] as &[&Path]);
     }
 
     let digest = super::Digest::new(b"xyz".as_ptr(), 3, ptr::null_mut(), 0);
     assert_eq!(digest.digest(), b"xyz");
-    assert!(digest.spec_files().is_empty());
+    assert_eq!(digest.spec_files(), &[] as &[&Path]);
 
     let spec_files = &[c"abc".as_ptr(), ptr::null(), c"A".as_ptr()];
     let digest = super::Digest::new(ptr::null_mut(), 0, spec_files.as_ptr(), spec_files.len());
-    assert!(digest.digest().is_empty());
+    assert_eq!(digest.digest(), []);
     assert_eq!(digest.spec_files().len(), 1);
     assert_eq!(digest.spec_files()[0], Path::new("abc"));
 
     let spec_files = &[c"abc".as_ptr(), c"abcdef".as_ptr(), c"A".as_ptr()];
     let digest = super::Digest::new(ptr::null_mut(), 0, spec_files.as_ptr(), spec_files.len());
-    assert!(digest.digest().is_empty());
+    assert_eq!(digest.digest(), []);
     assert_eq!(digest.spec_files().len(), 3);
     assert_eq!(digest.spec_files()[0], Path::new("abc"));
     assert_eq!(digest.spec_files()[1], Path::new("abcdef"));
@@ -128,7 +143,7 @@ fn digest() {
     assert_eq!(digest.spec_files()[1], Path::new("abcdef"));
     assert_eq!(digest.spec_files()[2], Path::new("A"));
 
-    let _ignored = format!("{:?}", &digest);
+    let _ignored = format!("{digest:?}");
     let digest_clone = digest.clone();
     assert_eq!(digest, digest_clone);
     assert!(digest >= digest_clone);
@@ -138,6 +153,7 @@ fn digest() {
 }
 
 #[test]
+#[serial]
 fn partial_matches_digests() {
     let pmd = super::PartialMatchesDigests {
         match_result: super::PartialMatchesResult::NoMatchOrMissing,
@@ -149,8 +165,6 @@ fn partial_matches_digests() {
         pmd.match_result(),
         super::PartialMatchesResult::NoMatchOrMissing
     );
-    assert!(pmd.is_empty());
-    assert_eq!(pmd.len(), 0);
     assert_eq!(pmd.xattr_digest(), None);
     assert_eq!(pmd.calculated_digest(), None);
 
@@ -161,8 +175,6 @@ fn partial_matches_digests() {
         digest_size: 10,
     };
     assert_eq!(pmd.match_result(), super::PartialMatchesResult::Match);
-    assert!(!pmd.is_empty());
-    assert_eq!(pmd.len(), 10);
     assert_eq!(pmd.xattr_digest(), None);
     assert_eq!(pmd.calculated_digest(), None);
 
@@ -176,8 +188,6 @@ fn partial_matches_digests() {
         digest_size: 3,
     };
     assert_eq!(pmd.match_result(), super::PartialMatchesResult::Match);
-    assert!(!pmd.is_empty());
-    assert_eq!(pmd.len(), 3);
     assert_eq!(pmd.xattr_digest(), Some(b"abc".as_slice()));
     assert_eq!(pmd.calculated_digest(), None);
 
@@ -194,10 +204,8 @@ fn partial_matches_digests() {
         digest_size: 3,
     };
     assert_eq!(pmd.match_result(), super::PartialMatchesResult::Match);
-    assert!(!pmd.is_empty());
-    assert_eq!(pmd.len(), 3);
     assert_eq!(pmd.xattr_digest(), Some(b"abc".as_slice()));
     assert_eq!(pmd.calculated_digest(), Some(b"xyz".as_slice()));
 
-    let _ignored = format!("{:?}", &pmd);
+    let _ignored = format!("{pmd:?}");
 }

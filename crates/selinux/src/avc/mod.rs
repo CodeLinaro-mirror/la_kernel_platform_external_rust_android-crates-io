@@ -6,18 +6,52 @@ use core::marker::PhantomData;
 use core::ptr;
 use std::io;
 use std::os::raw::{c_char, c_int, c_uint, c_void};
-
-//use reference_counted_singleton::{RCSRef, RefCountedSingleton};
-
-use parking_lot::Mutex;
+use std::sync::Mutex;
 
 use crate::SecurityContext;
 use crate::errors::{Error, Result};
 use crate::utils::{ret_val_to_result, str_to_c_string};
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug)]
 #[repr(transparent)]
 struct SELinuxOption(selinux_sys::selinux_opt);
+
+impl Eq for SELinuxOption {}
+
+impl PartialEq for SELinuxOption {
+    fn eq(&self, other: &Self) -> bool {
+        if self.0.type_ != other.0.type_ {
+            return false;
+        }
+
+        match self.0.type_ {
+            selinux_sys::AVC_OPT_SETENFORCE => self.0.value.is_null() == other.0.value.is_null(),
+
+            _ => self.0.value == other.0.value,
+        }
+    }
+}
+
+impl Ord for SELinuxOption {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        let cmp_types = self.0.type_.cmp(&other.0.type_);
+        if cmp_types != core::cmp::Ordering::Equal {
+            return cmp_types;
+        }
+
+        match self.0.type_ {
+            selinux_sys::AVC_OPT_SETENFORCE => self.0.value.is_null().cmp(&other.0.value.is_null()),
+
+            _ => self.0.value.cmp(&other.0.value),
+        }
+    }
+}
+
+impl PartialOrd for SELinuxOption {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 // SAFETY: `selinux_sys::selinux_opt` is treated as an opaque byte sequence.
 // In particular, the pointer inside `selinux_sys::selinux_opt` is never dereferenced.
@@ -64,10 +98,13 @@ impl AccessVectorCache {
         let options_ptr = if count == 0 {
             ptr::null_mut()
         } else {
-            options.as_mut_ptr().cast()
+            (*options).as_mut_ptr().cast()
         };
 
-        let mut avc = AVC.lock();
+        let mut avc = AVC
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
         if let Some(existing_avc) = Weak::upgrade(&*avc) {
             if *existing_avc.options == *options {
                 // Initializing, while still initialized, using the same set of options.
@@ -75,8 +112,10 @@ impl AccessVectorCache {
             } else {
                 // Initializing, while still initialized, with a different set of options,
                 // is an error.
-                let err = io::ErrorKind::AlreadyExists.into();
-                Err(Error::from_io("AccessVectorCache::initialize()", err))
+                Err(Error::from_io(
+                    "AccessVectorCache::initialize()",
+                    io::ErrorKind::AlreadyExists,
+                ))
             }
         } else {
             // First initialization, or reinitialization.
@@ -139,7 +178,7 @@ impl AccessVectorCache {
     #[doc(alias = "avc_sid_to_context")]
     pub fn security_context_from_security_id<'context>(
         &'context self,
-        mut security_id: SecurityID,
+        mut security_id: SecurityID<'context>,
     ) -> Result<SecurityContext<'context>> {
         let is_raw = security_id.is_raw_format();
         let (proc, proc_name): (unsafe extern "C" fn(_, _) -> _, _) = if is_raw {

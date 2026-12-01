@@ -5,7 +5,7 @@ use alloc::ffi::CString;
 use core::ffi::CStr;
 use core::hash::Hash;
 use core::marker::PhantomData;
-use core::{cmp, iter, ptr, slice};
+use core::{cmp, iter, mem, ptr, slice};
 use std::io;
 use std::os::raw::{c_char, c_int, c_void};
 use std::path::Path;
@@ -49,12 +49,24 @@ impl<T: BackEnd> Labeler<T> {
         self.pointer.as_ptr()
     }
 
+    /// Consumes this object and return the managed raw pointer to [`selinux_sys::selabel_handle`]
+    /// without dropping the labeler object, effectively giving ownership of the pointer
+    /// to the caller.
+    ///
+    /// ⚠️ Failing to call `selinux_sys::selabel_close()` on the returned pointer leaks memory.
+    #[must_use]
+    pub fn into_ptr(self) -> ptr::NonNull<selinux_sys::selabel_handle> {
+        let ptr = self.pointer;
+        mem::forget(self);
+        ptr
+    }
+
     /// Initialize a labeling handle to be used for lookup operations.
     ///
     /// See: `selabel_open()`.
     #[doc(alias = "selabel_open")]
     pub fn new(options: &[(c_int, *const c_void)], raw_format: bool) -> Result<Self> {
-        let options: Vec<selinux_sys::selinux_opt> = options
+        let options: Box<[selinux_sys::selinux_opt]> = options
             .iter()
             .map(|&(type_, value)| selinux_sys::selinux_opt {
                 type_,
@@ -66,7 +78,7 @@ impl<T: BackEnd> Labeler<T> {
         let options_ptr = if count == 0 {
             ptr::null()
         } else {
-            options.as_ptr()
+            (*options).as_ptr()
         };
 
         let pointer = unsafe { selinux_sys::selabel_open(T::BACK_END, options_ptr, count) };
@@ -228,8 +240,8 @@ impl Labeler<back_end::File> {
             (selinux_sys::selabel_lookup_best_match, proc_name)
         };
 
-        let aliases_storage: Vec<CString>;
-        let mut aliases: Vec<*const c_char>;
+        let aliases_storage: Box<[CString]>;
+        let mut aliases: Box<[*const c_char]>;
 
         let aliases_ptr = if alias_paths.is_empty() {
             ptr::null_mut()
@@ -239,7 +251,7 @@ impl Labeler<back_end::File> {
                 .map(AsRef::as_ref)
                 .map(Path::as_os_str)
                 .map(os_str_to_c_string)
-                .collect::<Result<Vec<CString>>>()?;
+                .collect::<Result<_>>()?;
 
             aliases = aliases_storage
                 .iter()
@@ -248,7 +260,7 @@ impl Labeler<back_end::File> {
                 .chain(iter::once(ptr::null()))
                 .collect();
 
-            aliases.as_mut_ptr()
+            (*aliases).as_mut_ptr()
         };
 
         let mut context: *mut c_char = ptr::null_mut();
@@ -272,6 +284,9 @@ impl Labeler<back_end::File> {
     #[doc(alias = "selabel_partial_match")]
     pub fn partial_match_by_path(&self, path: impl AsRef<Path>) -> Result<bool> {
         let c_path = os_str_to_c_string(path.as_ref().as_os_str())?;
+
+        // selabel_partial_match() does not provide a way to check for any errors encountered
+        // during matching.
         Ok(unsafe { selinux_sys::selabel_partial_match(self.pointer.as_ptr(), c_path.as_ptr()) })
     }
 
@@ -290,6 +305,9 @@ impl Labeler<back_end::File> {
         let mut calculated_digest_ptr: *mut u8 = ptr::null_mut();
         let mut xattr_digest_ptr: *mut u8 = ptr::null_mut();
         let mut digest_size = 0;
+
+        Error::clear_errno();
+
         let r = unsafe {
             (OptionalNativeFunctions::get().selabel_get_digests_all_partial_matches)(
                 self.pointer.as_ptr(),
@@ -329,7 +347,7 @@ impl Labeler<back_end::File> {
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct Digest<'list> {
     digest: &'list [u8],
-    spec_files: Vec<&'list Path>,
+    spec_files: Box<[&'list Path]>,
 }
 
 impl<'list> Digest<'list> {
@@ -346,7 +364,7 @@ impl<'list> Digest<'list> {
         };
 
         let spec_files = if spec_files.is_null() || num_spec_files == 0 {
-            Vec::default()
+            Box::default()
         } else {
             unsafe { slice::from_raw_parts(spec_files, num_spec_files) }
                 .iter()
@@ -411,17 +429,5 @@ impl PartialMatchesDigests {
         self.calculated_digest
             .as_ref()
             .map(|block| unsafe { slice::from_raw_parts(block.pointer.as_ptr(), self.digest_size) })
-    }
-
-    /// Return digest length.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.digest_size
-    }
-
-    /// Return `true` if digest is empty.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.digest_size == 0
     }
 }

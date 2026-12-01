@@ -8,6 +8,8 @@ use std::io;
 use std::os::raw::{c_int, c_uint};
 use std::path::Path;
 
+use alloc::ffi::CString;
+
 use crate::errors::{Error, Result};
 use crate::label::Labeler;
 use crate::utils::{
@@ -186,12 +188,18 @@ bitflags! {
 }
 
 /// Restore file(s) default SELinux security contexts.
-#[derive(Debug, Default)]
-pub struct ContextRestore<'labeler, T: crate::label::back_end::BackEnd> {
-    labeler: Option<&'labeler mut Labeler<T>>,
+#[derive(Debug)]
+pub struct ContextRestore<T: crate::label::back_end::BackEnd> {
+    labeler: Option<Labeler<T>>,
 }
 
-impl<'labeler, T> ContextRestore<'labeler, T>
+impl<T: crate::label::back_end::BackEnd> Default for ContextRestore<T> {
+    fn default() -> Self {
+        Self { labeler: None }
+    }
+}
+
+impl<T> ContextRestore<T>
 where
     T: crate::label::back_end::BackEnd,
 {
@@ -199,7 +207,8 @@ where
     ///
     /// See: `selinux_restorecon_set_sehandle()`.
     #[doc(alias = "selinux_restorecon_set_sehandle")]
-    pub fn with_labeler(labeler: &'labeler mut Labeler<T>) -> Self {
+    #[must_use]
+    pub fn with_labeler(labeler: Labeler<T>) -> Self {
         Self {
             labeler: Some(labeler),
         }
@@ -207,7 +216,7 @@ where
 
     /// Get the labeling handle to be used for relabeling.
     #[must_use]
-    pub fn labeler(&self) -> Option<&&'labeler mut Labeler<T>> {
+    pub fn labeler(&self) -> Option<&Labeler<T>> {
         self.labeler.as_ref()
     }
 
@@ -235,7 +244,7 @@ where
         let c_list_storage = exclusion_patterns
             .into_iter()
             .map(|path| os_str_to_c_string(path.as_ref().as_os_str()))
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<Box<[CString]>>>()?;
 
         if !c_list_storage.is_empty() {
             let mut c_ptr_list: Vec<_> = c_list_storage
@@ -248,6 +257,12 @@ where
             unsafe { selinux_sys::selinux_restorecon_set_exclude_list(c_ptr_list.as_mut_ptr()) };
         }
         Ok(())
+    }
+
+    fn set_global_labeling_handle(labeler: Labeler<T>) {
+        let handle = labeler.into_ptr().as_ptr();
+        // This transfers ownership of handle to selinux_restorecon_set_sehandle().
+        unsafe { selinux_sys::selinux_restorecon_set_sehandle(handle) }
     }
 
     /// Restore file(s) default SELinux security contexts.
@@ -269,13 +284,13 @@ where
     #[doc(alias = "selinux_restorecon_parallel")]
     #[allow(clippy::useless_conversion)]
     pub fn restore_context_of_file_system_entry(
-        self,
+        mut self,
         path: impl AsRef<Path>,
         threads_count: usize,
         flags: RestoreFlags,
     ) -> Result<FileSystemEntryContextRestoreResult> {
-        if let Some(labeler) = self.labeler.map(Labeler::as_mut_ptr) {
-            unsafe { selinux_sys::selinux_restorecon_set_sehandle(labeler) };
+        if let Some(labeler) = self.labeler.take() {
+            Self::set_global_labeling_handle(labeler);
         }
 
         let c_path = os_str_to_c_string(path.as_ref().as_os_str())?;

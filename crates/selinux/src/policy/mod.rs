@@ -4,7 +4,7 @@ mod tests;
 use core::ptr;
 use std::io;
 use std::os::raw::{c_char, c_int, c_uint, c_void};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::errors::{Error, Result};
 use crate::utils::{
@@ -58,9 +58,8 @@ pub fn policy_type() -> Result<CAllocatedBlock<c_char>> {
     if unsafe { selinux_sys::selinux_getpolicytype(&raw mut name_ptr) } == -1_i32 {
         Err(Error::last_io_error("selinux_getpolicytype()"))
     } else {
-        CAllocatedBlock::new(name_ptr).ok_or_else(|| {
-            Error::from_io("selinux_getpolicytype()", io::ErrorKind::InvalidData.into())
-        })
+        CAllocatedBlock::new(name_ptr)
+            .ok_or_else(|| Error::from_io("selinux_getpolicytype()", io::ErrorKind::InvalidData))
     }
 }
 
@@ -82,7 +81,7 @@ pub fn version_number() -> Result<c_uint> {
 ///
 /// See: `selinux_policy_root()`.
 #[doc(alias = "selinux_policy_root")]
-pub fn root_path() -> Result<&'static Path> {
+pub fn root_path() -> Result<PathBuf> {
     get_static_path(selinux_sys::selinux_policy_root, "selinux_policy_root()")
 }
 
@@ -100,7 +99,7 @@ pub fn set_root_path(path: impl AsRef<Path>) -> Result<()> {
 ///
 /// See: `selinux_current_policy_path()`.
 #[doc(alias = "selinux_current_policy_path")]
-pub fn current_policy_path() -> Result<&'static Path> {
+pub fn current_policy_path() -> Result<PathBuf> {
     let proc_name = "selinux_current_policy_path()";
     get_static_path(selinux_sys::selinux_current_policy_path, proc_name)
 }
@@ -109,7 +108,7 @@ pub fn current_policy_path() -> Result<&'static Path> {
 ///
 /// See: `selinux_binary_policy_path()`.
 #[doc(alias = "selinux_binary_policy_path")]
-pub fn binary_policy_path() -> Result<&'static Path> {
+pub fn binary_policy_path() -> Result<PathBuf> {
     let proc_name = "selinux_binary_policy_path()";
     get_static_path(selinux_sys::selinux_binary_policy_path, proc_name)
 }
