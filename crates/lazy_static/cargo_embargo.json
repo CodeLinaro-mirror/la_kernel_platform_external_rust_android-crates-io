@@ -15,6 +15,7 @@
   },
   "variants": [
     {
+      "ota_recovery_ramdisk_available": true,
       "tests": true
     },
     {
