@@ -1,10 +1,11 @@
+use core::assert_matches;
 use core::ptr;
 use std::io;
 
-use assert_matches::assert_matches;
 use serial_test::serial;
 
 #[test]
+#[serial]
 fn security_id_default() {
     let mut sid = super::SecurityID::default();
     assert!(sid.is_unspecified());
@@ -12,11 +13,11 @@ fn security_id_default() {
     assert!(sid.as_ptr().is_null());
     assert!(sid.as_mut_ptr().is_null());
 
-    let _ignored = format!("{:?}", &sid);
+    let _ignored = format!("{sid:?}");
 }
 
-#[serial]
 #[test]
+#[serial]
 fn access_vector_cache_initialize() {
     match super::AccessVectorCache::initialize(&[]) {
         Ok(avc) => {
@@ -58,24 +59,24 @@ fn access_vector_cache_initialize() {
     }
 }
 
-#[serial]
 #[test]
+#[serial]
 fn access_vector_cache_reset() {
     let options = &[(selinux_sys::AVC_OPT_SETENFORCE, ptr::null())];
     let avc = super::AccessVectorCache::initialize(options).unwrap();
     avc.reset().unwrap();
 }
 
-#[serial]
 #[test]
+#[serial]
 fn access_vector_cache_clean_up() {
     let options = &[(selinux_sys::AVC_OPT_SETENFORCE, ptr::null())];
     let avc = super::AccessVectorCache::initialize(options).unwrap();
     avc.clean_up();
 }
 
-#[serial]
 #[test]
+#[serial]
 fn access_vector_cache_kernel_initial_security_id() {
     let options = &[(selinux_sys::AVC_OPT_SETENFORCE, ptr::null())];
     let avc = super::AccessVectorCache::initialize(options).unwrap();
@@ -88,7 +89,7 @@ fn access_vector_cache_kernel_initial_security_id() {
             let mut context = avc.security_context_from_security_id(sid).unwrap();
             assert!(!context.is_raw_format());
             assert_eq!(context.as_ptr(), context.as_mut_ptr());
-            assert!(!context.as_bytes().is_empty());
+            assert_ne!(context.as_bytes(), []);
 
             let _ignored = avc.security_id_from_security_context(context).unwrap();
         }
@@ -110,7 +111,7 @@ fn access_vector_cache_kernel_initial_security_id() {
             let mut context = avc.security_context_from_security_id(sid).unwrap();
             assert!(context.is_raw_format());
             assert_eq!(context.as_ptr(), context.as_mut_ptr());
-            assert!(!context.as_bytes().is_empty());
+            assert_ne!(context.as_bytes(), []);
 
             let _ignored = avc.security_id_from_security_context(context).unwrap();
         }

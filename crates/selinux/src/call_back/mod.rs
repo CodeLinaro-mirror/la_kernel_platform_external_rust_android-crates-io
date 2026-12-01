@@ -3,6 +3,11 @@ mod tests;
 
 use std::os::raw::{c_char, c_int, c_void};
 
+use selinux_sys::{
+    SELINUX_CB_AUDIT, SELINUX_CB_LOG, SELINUX_CB_POLICYLOAD, SELINUX_CB_SETENFORCE,
+    SELINUX_CB_VALIDATE, selinux_callback, selinux_get_callback, selinux_set_callback,
+};
+
 /// Call back for SELinux operations.
 pub trait CallBack {
     /// Prototype of call back function.
@@ -14,11 +19,11 @@ pub trait CallBack {
     #[doc(alias = "selinux_get_callback")]
     fn get_call_back() -> Option<Self::CallBackType>;
 
-    /// Set or clear the call back function.
+    /// Set the call back function.
     ///
     /// See: `selinux_set_callback()`.
     #[doc(alias = "selinux_set_callback")]
-    fn set_call_back(call_back: Option<Self::CallBackType>);
+    fn set_call_back(call_back: Self::CallBackType);
 }
 
 /// Call back used for logging.
@@ -33,9 +38,12 @@ impl CallBack for Log {
         unsafe { selinux_sys::selinux_get_callback(selinux_sys::SELINUX_CB_LOG).func_log }
     }
 
-    fn set_call_back(func_log: Option<Self::CallBackType>) {
-        use selinux_sys::{SELINUX_CB_LOG, selinux_callback, selinux_set_callback};
-        unsafe { selinux_set_callback(SELINUX_CB_LOG, selinux_callback { func_log }) }
+    fn set_call_back(func_log: Self::CallBackType) {
+        let call_back = selinux_callback {
+            func_log: Some(func_log),
+        };
+
+        unsafe { selinux_set_callback(SELINUX_CB_LOG, call_back) }
     }
 }
 
@@ -56,9 +64,12 @@ impl CallBack for Audit {
         unsafe { selinux_sys::selinux_get_callback(selinux_sys::SELINUX_CB_AUDIT).func_audit }
     }
 
-    fn set_call_back(func_audit: Option<Self::CallBackType>) {
-        use selinux_sys::{SELINUX_CB_AUDIT, selinux_callback, selinux_set_callback};
-        unsafe { selinux_set_callback(SELINUX_CB_AUDIT, selinux_callback { func_audit }) }
+    fn set_call_back(func_audit: Self::CallBackType) {
+        let call_back = selinux_callback {
+            func_audit: Some(func_audit),
+        };
+
+        unsafe { selinux_set_callback(SELINUX_CB_AUDIT, call_back) }
     }
 }
 
@@ -74,9 +85,12 @@ impl CallBack for ContextValidation {
         unsafe { selinux_sys::selinux_get_callback(selinux_sys::SELINUX_CB_VALIDATE).func_validate }
     }
 
-    fn set_call_back(func_validate: Option<Self::CallBackType>) {
-        use selinux_sys::{SELINUX_CB_VALIDATE, selinux_callback, selinux_set_callback};
-        unsafe { selinux_set_callback(SELINUX_CB_VALIDATE, selinux_callback { func_validate }) }
+    fn set_call_back(func_validate: Self::CallBackType) {
+        let call_back = selinux_callback {
+            func_validate: Some(func_validate),
+        };
+
+        unsafe { selinux_set_callback(SELINUX_CB_VALIDATE, call_back) }
     }
 }
 
@@ -89,13 +103,15 @@ impl CallBack for EnforcingChange {
     type CallBackType = unsafe extern "C" fn(c_int) -> c_int;
 
     fn get_call_back() -> Option<Self::CallBackType> {
-        use selinux_sys::{SELINUX_CB_SETENFORCE, selinux_get_callback};
         unsafe { selinux_get_callback(SELINUX_CB_SETENFORCE).func_setenforce }
     }
 
-    fn set_call_back(func_setenforce: Option<Self::CallBackType>) {
-        use selinux_sys::{SELINUX_CB_SETENFORCE, selinux_callback, selinux_set_callback};
-        unsafe { selinux_set_callback(SELINUX_CB_SETENFORCE, selinux_callback { func_setenforce }) }
+    fn set_call_back(func_setenforce: Self::CallBackType) {
+        let call_back = selinux_callback {
+            func_setenforce: Some(func_setenforce),
+        };
+
+        unsafe { selinux_set_callback(SELINUX_CB_SETENFORCE, call_back) }
     }
 }
 
@@ -108,13 +124,15 @@ impl CallBack for SecurityPolicyReload {
     type CallBackType = unsafe extern "C" fn(c_int) -> c_int;
 
     fn get_call_back() -> Option<Self::CallBackType> {
-        use selinux_sys::{SELINUX_CB_POLICYLOAD, selinux_get_callback};
         unsafe { selinux_get_callback(SELINUX_CB_POLICYLOAD).func_policyload }
     }
 
-    fn set_call_back(func_policyload: Option<Self::CallBackType>) {
-        use selinux_sys::{SELINUX_CB_POLICYLOAD, selinux_callback, selinux_set_callback};
-        unsafe { selinux_set_callback(SELINUX_CB_POLICYLOAD, selinux_callback { func_policyload }) }
+    fn set_call_back(func_policyload: Self::CallBackType) {
+        let call_back = selinux_callback {
+            func_policyload: Some(func_policyload),
+        };
+
+        unsafe { selinux_set_callback(SELINUX_CB_POLICYLOAD, call_back) }
     }
 }
 
@@ -138,8 +156,8 @@ pub mod log_type {
     // export them. We therefore define them manually.
 
     /// Policy loaded.
-    pub static POLICY_LOAD: c_int = 4_i32;
+    pub const POLICY_LOAD: c_int = 4_i32;
 
     /// SELinux enforcing mode changed.
-    pub static SET_ENFORCE: c_int = 5_i32;
+    pub const SET_ENFORCE: c_int = 5_i32;
 }

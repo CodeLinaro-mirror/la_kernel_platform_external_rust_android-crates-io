@@ -3,7 +3,7 @@
 [package]
 name          = "selinux"
 description   = "Flexible Mandatory Access Control for Linux"
-version       = "0.6.3" # Update version in `html_root_url`.
+version       = "0.7.1" # Update version in `html_root_url`.
 rust-version  = "1.88"
 authors       = ["Koutheir Attouchi <koutheir@gmail.com>"]
 edition       = "2024"
@@ -12,7 +12,6 @@ license       = "MIT"
 keywords      = ["selinux", "security", "access-control", "linux", "filesystem"]
 categories    = ["api-bindings", "filesystem", "os", "os::linux-apis"]
 documentation = "https://docs.rs/selinux"
-homepage      = "https://codeberg.org/koutheir/selinux.git"
 repository    = "https://codeberg.org/koutheir/selinux.git"
 
 [lints]
@@ -23,12 +22,10 @@ bitflags    = { version = "2" }
 errno       = { version = "0.3" }
 libc        = { version = "0.2" }
 once_cell   = { version = "1" }
-parking_lot = { version = "0.12" }
 selinux-sys = { version = "0.7" }
 thiserror   = { version = "2" }
 
 [dev-dependencies]
-assert_matches = { version = "1" }
-serial_test    = { version = "3" }
-socketpair     = { version = "0.19" }
-tempfile       = { version = "3" }
+serial_test = { version = "4" }
+socketpair  = { version = "0.19" }
+tempfile    = { version = "3" }

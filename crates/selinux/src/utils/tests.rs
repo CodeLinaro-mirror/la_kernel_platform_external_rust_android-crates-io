@@ -1,4 +1,5 @@
 use alloc::ffi::CString;
+use core::assert_matches;
 use core::slice;
 use core::{mem, ptr};
 use std::ffi::OsStr;
@@ -7,9 +8,10 @@ use std::io::Write;
 use std::os::raw::{c_char, c_void};
 use std::path::Path;
 
-use assert_matches::assert_matches;
+use serial_test::serial;
 
 #[test]
+#[serial]
 fn str_to_c_string() {
     assert_eq!(
         super::str_to_c_string("").unwrap(),
@@ -25,6 +27,7 @@ fn str_to_c_string() {
 }
 
 #[test]
+#[serial]
 fn os_str_to_c_string() {
     assert_eq!(
         super::os_str_to_c_string(OsStr::new("")).unwrap(),
@@ -40,6 +43,7 @@ fn os_str_to_c_string() {
 }
 
 #[test]
+#[serial]
 fn c_str_ptr_to_str() {
     super::c_str_ptr_to_str(ptr::null()).unwrap_err();
 
@@ -48,12 +52,14 @@ fn c_str_ptr_to_str() {
 }
 
 #[test]
+#[serial]
 fn c_str_ptr_to_path() {
     assert_eq!(super::c_str_ptr_to_path(c"".as_ptr()), Path::new(""));
     assert_eq!(super::c_str_ptr_to_path(c"xyz".as_ptr()), Path::new("xyz"));
 }
 
 #[test]
+#[serial]
 fn ret_val_to_result() {
     super::ret_val_to_result("xyz", 0).unwrap();
     super::ret_val_to_result("xyz", 1).unwrap();
@@ -67,6 +73,7 @@ fn ret_val_to_result() {
 }
 
 #[test]
+#[serial]
 fn ret_val_to_result_with_path() {
     let test_path = Path::new("/abc");
 
@@ -85,6 +92,7 @@ fn ret_val_to_result_with_path() {
 }
 
 #[test]
+#[serial]
 fn c_allocated_block() {
     assert!(super::CAllocatedBlock::<c_void>::new(ptr::null_mut()).is_none());
 
@@ -101,7 +109,7 @@ fn c_allocated_block() {
     assert_eq!(block.as_ptr(), block_ptr);
     assert_eq!(block.as_mut_ptr(), block_ptr);
     assert_eq!(block.as_c_str(), c"xyz");
-    let _ignored = format!("{:?}", &block);
+    let _ignored = format!("{block:?}");
 }
 
 unsafe extern "C" fn null_ptr() -> *const c_char {
@@ -109,6 +117,7 @@ unsafe extern "C" fn null_ptr() -> *const c_char {
 }
 
 #[test]
+#[serial]
 fn get_static_path() {
     super::get_static_path(null_ptr, "null_ptr()").unwrap_err();
 }

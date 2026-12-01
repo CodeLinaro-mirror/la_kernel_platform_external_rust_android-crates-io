@@ -1,4 +1,7 @@
+use serial_test::serial;
+
 #[test]
+#[serial]
 fn version_number() {
     match super::version_number() {
         Ok(version) => assert_ne!(version, 0),
@@ -7,14 +10,16 @@ fn version_number() {
 }
 
 #[test]
+#[serial]
 fn policy_type() {
     match super::policy_type() {
-        Ok(name) => assert!(!name.as_c_str().to_bytes().is_empty()),
+        Ok(name) => assert_ne!(name.as_c_str().to_bytes(), []),
         Err(_err) => assert_eq!(crate::current_mode(), crate::SELinuxMode::NotRunning),
     }
 }
 
 #[test]
+#[serial]
 fn root_path() {
     let path = super::root_path().unwrap();
     assert!(!path.as_os_str().is_empty());
@@ -22,6 +27,7 @@ fn root_path() {
 }
 
 #[test]
+#[serial]
 fn current_policy_path() {
     match super::current_policy_path() {
         Ok(path) => {
@@ -29,11 +35,12 @@ fn current_policy_path() {
             assert!(path.exists() || crate::current_mode() == crate::SELinuxMode::NotRunning);
         }
 
-        Err(_err) => assert!(crate::current_mode() == crate::SELinuxMode::NotRunning),
+        Err(_err) => assert_eq!(crate::current_mode(), crate::SELinuxMode::NotRunning),
     }
 }
 
 #[test]
+#[serial]
 fn binary_policy_path() {
     let path = super::binary_policy_path().unwrap();
     assert!(!path.as_os_str().is_empty());
@@ -41,23 +48,20 @@ fn binary_policy_path() {
 }
 
 #[test]
+#[serial]
 fn load() {
     let policy_bytes = [];
     super::load(&policy_bytes).unwrap_err();
 }
 
 #[test]
+#[serial]
 fn make_and_load() {
     super::make_and_load().unwrap_err();
 }
 
 #[test]
+#[serial]
 fn load_initial() {
     super::load_initial().unwrap_err();
-}
-
-#[test]
-fn set_root_path() {
-    let path = super::current_policy_path().unwrap();
-    super::set_root_path(path).unwrap();
 }

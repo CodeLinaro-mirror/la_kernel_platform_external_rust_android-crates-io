@@ -1,3 +1,4 @@
+use core::assert_matches;
 use core::ptr;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -5,23 +6,25 @@ use std::os::raw::{c_char, c_int};
 use std::path::Path;
 use std::{fs, io, process};
 
-use assert_matches::assert_matches;
+use serial_test::serial;
 
 use crate::utils::*;
 
 #[test]
+#[serial]
 fn security_context_from_c_str() {
     let s = c"xyz";
     let mut context = super::SecurityContext::from_c_str(s, false);
     assert_eq!(context.as_ptr(), s.as_ptr());
     assert_eq!(context.as_mut_ptr(), s.as_ptr().cast_mut());
-    assert_eq!(context.as_bytes().len(), 3);
+    assert_eq!(context.as_bytes().len(), 4);
     assert!(!context.is_raw_format());
 
-    let _ignored = format!("{:?}", &context);
+    let _ignored = format!("{context:?}");
 }
 
 #[test]
+#[serial]
 fn security_context_from_result() {
     super::SecurityContext::from_result("xyz", 0, ptr::null_mut(), false).unwrap_err();
 
@@ -33,6 +36,7 @@ fn security_context_from_result() {
 }
 
 #[test]
+#[serial]
 fn security_context_from_result_with_name() {
     super::SecurityContext::from_result_with_name("xyz", 0, ptr::null_mut(), "abc", false)
         .unwrap_err();
@@ -46,6 +50,7 @@ fn security_context_from_result_with_name() {
 }
 
 #[test]
+#[serial]
 fn security_context_from_result_with_pid() {
     super::SecurityContext::from_result_with_pid("xyz", 0, ptr::null_mut(), 1, false).unwrap_err();
 
@@ -58,6 +63,7 @@ fn security_context_from_result_with_pid() {
 }
 
 #[test]
+#[serial]
 fn security_context_parse_context_color() {
     use super::{LayerColors, RGB, SecurityContext, SecurityContextColors};
 
@@ -89,18 +95,19 @@ fn security_context_parse_context_color() {
         SecurityContext::parse_context_color(bytes).unwrap_err();
     }
 
-    let bytes = b"#11 #22   #aa     #bb    #cc #dd #ee #ff";
+    let bytes = b"#11 #223344   #aa55     #bb    #cc #dd #ee #ff";
     let colors = SecurityContext::parse_context_color(bytes).unwrap();
     let expected_colors = SecurityContextColors::new(
-        LayerColors::new(RGB::new(0x22, 0, 0), RGB::new(0x11, 0, 0)),
-        LayerColors::new(RGB::new(0xbb, 0, 0), RGB::new(0xaa, 0, 0)),
-        LayerColors::new(RGB::new(0xdd, 0, 0), RGB::new(0xcc, 0, 0)),
-        LayerColors::new(RGB::new(0xff, 0, 0), RGB::new(0xee, 0, 0)),
+        LayerColors::new(RGB::new(0x22, 0x33, 0x44), RGB::new(0, 0, 0x11)),
+        LayerColors::new(RGB::new(0, 0, 0xbb), RGB::new(0, 0xaa, 0x55)),
+        LayerColors::new(RGB::new(0, 0, 0xdd), RGB::new(0, 0, 0xcc)),
+        LayerColors::new(RGB::new(0, 0, 0xff), RGB::new(0, 0, 0xee)),
     );
     assert_eq!(colors, expected_colors);
 }
 
 #[test]
+#[serial]
 fn security_context_color() {
     use super::{LayerColors, RGB, SecurityContextColors};
 
@@ -111,22 +118,23 @@ fn security_context_color() {
         LayerColors::new(RGB::new(0xff, 0, 0), RGB::new(0xee, 0, 0)),
     );
 
-    let scc_clone = super::SecurityContextColors::clone(&scc);
+    let scc_clone = scc;
     assert_eq!(scc, scc_clone);
     assert!(scc >= scc_clone);
     assert!(scc <= scc_clone);
     assert_ne!(scc, super::SecurityContextColors::default());
-    let _ignored = format!("{:?}", &scc);
+    let _ignored = format!("{scc:?}");
     let mut ht = HashSet::new();
     ht.insert(scc_clone);
 }
 
 #[test]
+#[serial]
 fn security_context_current() {
     let mut context = super::SecurityContext::current(false).unwrap();
     assert!(!context.as_ptr().is_null());
     assert!(!context.as_mut_ptr().is_null());
-    assert!(!context.as_bytes().is_empty());
+    assert_ne!(context.as_bytes(), []);
 
     if let Err(err) = context.is_customizable() {
         assert_matches!(err, crate::errors::Error::IO { .. });
@@ -163,12 +171,14 @@ fn security_context_current() {
 }
 
 #[test]
+#[serial]
 fn security_context_previous() {
     let _context = super::SecurityContext::previous(false).unwrap();
     let _context = super::SecurityContext::previous(true).unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_as_current() {
     for &raw_format in &[false, true] {
         let context = super::SecurityContext::current(raw_format).unwrap();
@@ -177,17 +187,20 @@ fn security_context_set_as_current() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_next_exec() {
     let _context = super::SecurityContext::of_next_exec(false).unwrap();
     let _context = super::SecurityContext::of_next_exec(true).unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_default_context_for_next_exec() {
     super::SecurityContext::set_default_context_for_next_exec().unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_for_next_exec() {
     for &raw_format in &[false, true] {
         let old_context = super::SecurityContext::of_next_exec(raw_format).unwrap();
@@ -204,26 +217,29 @@ fn security_context_set_for_next_exec() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_new_file_system_objects() {
     let _context = super::SecurityContext::of_new_file_system_objects(false).unwrap();
     let _context = super::SecurityContext::of_new_file_system_objects(true).unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_default_context_for_new_file_system_objects() {
     super::SecurityContext::set_default_context_for_new_file_system_objects().unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_for_new_file_system_objects() {
     for &raw_format in &[false, true] {
         let old_context = super::SecurityContext::of_new_file_system_objects(raw_format).unwrap();
 
         let context = super::SecurityContext::current(raw_format).unwrap();
-        context.set_for_new_file_system_objects(raw_format).unwrap();
+        context.set_for_new_file_system_objects().unwrap();
 
         if let Some(context) = old_context {
-            context.set_for_new_file_system_objects(raw_format).unwrap();
+            context.set_for_new_file_system_objects().unwrap();
         } else {
             super::SecurityContext::set_default_context_for_new_file_system_objects().unwrap();
         }
@@ -231,26 +247,29 @@ fn security_context_set_for_new_file_system_objects() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_new_kernel_key_rings() {
     let _context = super::SecurityContext::of_new_kernel_key_rings(false).unwrap();
     let _context = super::SecurityContext::of_new_kernel_key_rings(true).unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_default_context_for_new_kernel_key_rings() {
     super::SecurityContext::set_default_context_for_new_kernel_key_rings().unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_for_new_kernel_key_rings() {
     for &raw_format in &[false, true] {
         let old_context = super::SecurityContext::of_new_kernel_key_rings(raw_format).unwrap();
 
         let context = super::SecurityContext::current(raw_format).unwrap();
-        context.set_for_new_kernel_key_rings(raw_format).unwrap();
+        context.set_for_new_kernel_key_rings().unwrap();
 
         if let Some(context) = old_context {
-            context.set_for_new_kernel_key_rings(raw_format).unwrap();
+            context.set_for_new_kernel_key_rings().unwrap();
         } else {
             super::SecurityContext::set_default_context_for_new_kernel_key_rings().unwrap();
         }
@@ -258,26 +277,29 @@ fn security_context_set_for_new_kernel_key_rings() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_new_labeled_sockets() {
     let _context = super::SecurityContext::of_new_labeled_sockets(false).unwrap();
     let _context = super::SecurityContext::of_new_labeled_sockets(true).unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_default_context_for_new_labeled_sockets() {
     super::SecurityContext::set_default_context_for_new_labeled_sockets().unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_set_for_new_labeled_sockets() {
     for &raw_format in &[false, true] {
         let old_context = super::SecurityContext::of_new_labeled_sockets(raw_format).unwrap();
 
         let context = super::SecurityContext::current(raw_format).unwrap();
-        context.set_for_new_labeled_sockets(raw_format).unwrap();
+        context.set_for_new_labeled_sockets().unwrap();
 
         if let Some(context) = old_context {
-            context.set_for_new_labeled_sockets(raw_format).unwrap();
+            context.set_for_new_labeled_sockets().unwrap();
         } else {
             super::SecurityContext::set_default_context_for_new_labeled_sockets().unwrap();
         }
@@ -285,6 +307,7 @@ fn security_context_set_for_new_labeled_sockets() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_initial_kernel_context() {
     for &raw_format in &[false, true] {
         let _context =
@@ -293,6 +316,7 @@ fn security_context_of_initial_kernel_context() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_process() {
     #[allow(clippy::cast_possible_wrap, clippy::as_conversions)]
     let pid = process::id() as c_int;
@@ -302,12 +326,14 @@ fn security_context_of_process() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_se_user_with_selected_context() {
     //let _context =
     //    super::SecurityContext::of_se_user_with_selected_context("unconfined_u", false).unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_default_for_se_user() {
     let _context =
         super::SecurityContext::default_for_se_user("unconfined_u", None, None, None, false)
@@ -347,12 +373,14 @@ fn security_context_default_for_se_user() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_media_type() {
     super::SecurityContext::of_media_type("invalid").unwrap_err();
     //let _context = super::SecurityContext::of_media_type("unlabeled").unwrap();
 }
 
 #[test]
+#[serial]
 fn security_context_of_labeling_decision() {
     let context = super::SecurityContext::current(false).unwrap();
     let raw_context = super::SecurityContext::current(true).unwrap();
@@ -369,6 +397,7 @@ fn security_context_of_labeling_decision() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_relabeling_decision() {
     let context = super::SecurityContext::current(false).unwrap();
     let raw_context = super::SecurityContext::current(true).unwrap();
@@ -385,6 +414,7 @@ fn security_context_of_relabeling_decision() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_polyinstantiation_member_decision() {
     let context = super::SecurityContext::current(false).unwrap();
     let raw_context = super::SecurityContext::current(true).unwrap();
@@ -401,6 +431,7 @@ fn security_context_of_polyinstantiation_member_decision() {
 }
 
 #[test]
+#[serial]
 fn security_context_validate_transition() {
     let context = super::SecurityContext::current(false).unwrap();
     let raw_context = super::SecurityContext::current(true).unwrap();
@@ -419,6 +450,7 @@ fn security_context_validate_transition() {
 }
 
 #[test]
+#[serial]
 fn security_context_query_access_decision() {
     let context = super::SecurityContext::current(false).unwrap();
     let raw_context = super::SecurityContext::current(true).unwrap();
@@ -435,6 +467,7 @@ fn security_context_query_access_decision() {
 }
 
 #[test]
+#[serial]
 fn security_context_check_access() {
     let context = super::SecurityContext::current(false).unwrap();
     let raw_context = super::SecurityContext::current(true).unwrap();
@@ -447,6 +480,7 @@ fn security_context_check_access() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_path() {
     for &raw_format in &[false, true] {
         for &follow_symbolic_links in &[false, true] {
@@ -461,6 +495,7 @@ fn security_context_of_path() {
 }
 
 #[test]
+#[serial]
 fn security_context_set_default_for_path() {
     super::SecurityContext::set_default_for_path("non-existent").unwrap_err();
 
@@ -471,12 +506,13 @@ fn security_context_set_default_for_path() {
 }
 
 #[test]
+#[serial]
 fn security_context_set_for_path() {
     use std::os::unix::fs::symlink;
 
     let context = super::SecurityContext::current(false).unwrap();
     context
-        .set_for_path(Path::new("/non-existent"), false, false)
+        .set_for_path(Path::new("/non-existent"), false)
         .unwrap_err();
 
     let context = super::SecurityContext::from_c_str(c"unconfined_u:object_r:user_tmp_t:s0", false);
@@ -487,12 +523,10 @@ fn security_context_set_for_path() {
     fs::write(&a, "empty file").unwrap();
     symlink(&a, &la).unwrap();
 
-    for &raw_format in &[false, true] {
-        for &follow_symbolic_links in &[false, true] {
-            context
-                .set_for_path(la.as_path(), follow_symbolic_links, raw_format)
-                .unwrap();
-        }
+    for &follow_symbolic_links in &[false, true] {
+        context
+            .set_for_path(la.as_path(), follow_symbolic_links)
+            .unwrap();
     }
 
     super::SecurityContext::verify_file_context("/non-existent", None).unwrap_err();
@@ -507,6 +541,7 @@ fn security_context_set_for_path() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_file() {
     let mut file = tempfile::tempfile().unwrap();
     writeln!(file, "empty file").unwrap();
@@ -523,6 +558,7 @@ fn security_context_of_file() {
 }
 
 #[test]
+#[serial]
 fn security_context_of_peer_socket() {
     let (s1, s2) = socketpair::socketpair_stream().unwrap();
 
@@ -531,32 +567,35 @@ fn security_context_of_peer_socket() {
 }
 
 #[test]
+#[serial]
 fn rgb() {
     let rgb = super::RGB::new(0x22, 0, 0);
-    let rgb_clone = super::RGB::clone(&rgb);
+    let rgb_clone = rgb;
     assert_eq!(rgb, rgb_clone);
     assert!(rgb >= rgb_clone);
     assert!(rgb <= rgb_clone);
     assert_ne!(rgb, super::RGB::default());
-    let _ignored = format!("{:?}", &rgb);
+    let _ignored = format!("{rgb:?}");
     let mut ht = HashSet::new();
     ht.insert(rgb_clone);
 }
 
 #[test]
+#[serial]
 fn layer_colors() {
     let lc = super::LayerColors::new(super::RGB::new(0x22, 0, 0), super::RGB::new(0x11, 0, 0));
-    let lc_clone = super::LayerColors::clone(&lc);
+    let lc_clone = lc;
     assert_eq!(lc, lc_clone);
     assert!(lc >= lc_clone);
     assert!(lc <= lc_clone);
     assert_ne!(lc, super::LayerColors::default());
-    let _ignored = format!("{:?}", &lc);
+    let _ignored = format!("{lc:?}");
     let mut ht = HashSet::new();
     ht.insert(lc_clone);
 }
 
 #[test]
+#[serial]
 fn file_access_mode() {
     assert!(super::FileAccessMode::new(0).is_none());
 
@@ -564,18 +603,19 @@ fn file_access_mode() {
     assert_eq!(mode, Some(super::FileAccessMode(42)));
     assert_eq!(mode.unwrap().mode(), 42);
 
-    let _ignored = format!("{:?}", &mode);
+    let _ignored = format!("{mode:?}");
 }
 
 #[test]
+#[serial]
 fn security_class_new() {
     super::SecurityClass::new(0).unwrap_err();
 
     let sc = super::SecurityClass::new(1).unwrap();
     assert_eq!(sc.value(), 1);
 
-    let _ignored = format!("{:?}", &sc);
-    let _ignored = format!("{}", &sc);
+    let _ignored = format!("{sc:?}");
+    let _ignored = format!("{sc}");
 
     let _sc = super::SecurityClass::from_name("invalid").unwrap_err();
 
@@ -587,11 +627,11 @@ fn security_class_new() {
     super::SecurityClass::try_from(super::FileAccessMode::new(1).unwrap()).unwrap_err();
 
     let sc = super::SecurityClass::from_name("process").unwrap();
-    let _ignored = format!("{:?}", &sc);
-    let _ignored = format!("{}", &sc);
+    let _ignored = format!("{sc:?}");
+    let _ignored = format!("{sc}");
 
-    unsafe { sc.access_vector_bit_name(0) }.unwrap_err();
-    let _name = unsafe { sc.access_vector_bit_name(1) }.unwrap();
+    sc.access_vector_bit_name(0).unwrap_err();
+    let _name = sc.access_vector_bit_name(1).unwrap();
 
     let _name = sc.full_access_vector_name(0).unwrap();
     let _name = sc.full_access_vector_name(1).unwrap();
@@ -603,6 +643,7 @@ fn security_class_new() {
 }
 
 #[test]
+#[serial]
 fn opaque_security_context() {
     for &context in &[
         "",
@@ -625,8 +666,8 @@ fn opaque_security_context() {
         assert!(!osc.as_mut_ptr().is_null());
 
         let s = osc.to_c_string().unwrap();
-        assert!(!s.as_bytes().is_empty());
-        assert_eq!(s.to_string_lossy(), format!("{}", &osc));
+        assert_ne!(s.as_bytes(), []);
+        assert_eq!(s.to_string_lossy(), format!("{osc}"));
 
         assert_eq!(osc.user().unwrap().to_str().ok(), Some("user1"));
         assert_eq!(osc.role().unwrap().to_str().ok(), Some("role1"));
@@ -679,17 +720,19 @@ fn opaque_security_context() {
         assert_eq!(osc.the_type().unwrap().to_str().ok(), Some("type2"));
         assert_eq!(osc.range().unwrap().to_str().ok(), Some("range2"));
 
-        let _ignored = format!("{:?}", &osc);
+        let _ignored = format!("{osc:?}");
     }
 }
 
 #[test]
+#[serial]
 fn kernel_support() {
     let r = super::kernel_support();
     let _ignored = format!("{r:?}");
 }
 
 #[test]
+#[serial]
 fn boot_mode() {
     if let Err(err) = super::boot_mode() {
         assert_matches!(err, crate::errors::Error::IO { .. });
@@ -702,12 +745,14 @@ fn boot_mode() {
 }
 
 #[test]
+#[serial]
 fn current_mode() {
     let r = super::current_mode();
     let _ignored = format!("{r:?}");
 }
 
 #[test]
+#[serial]
 fn undefined_handling() {
     if let Err(err) = super::undefined_handling() {
         assert_matches!(err, crate::errors::Error::IO { .. });
@@ -718,6 +763,7 @@ fn undefined_handling() {
 }
 
 #[test]
+#[serial]
 fn protection_checking_mode() {
     if let Err(err) = super::protection_checking_mode() {
         assert_matches!(err, crate::errors::Error::IO { .. });
@@ -728,6 +774,7 @@ fn protection_checking_mode() {
 }
 
 #[test]
+#[serial]
 fn dynamic_mapping_into_native_form() {
     let mut c_string_storage = HashMap::default();
 
@@ -739,16 +786,16 @@ fn dynamic_mapping_into_native_form() {
     let mapping: &[(&str, &[&str]); 1] = &[("", &[])];
     let c_map = super::dynamic_mapping_into_native_form(mapping, &mut c_string_storage).unwrap();
     assert_eq!(c_map.len(), 1 + mapping.len());
-    assert!(c_str_ptr_to_str(c_map[0].name).unwrap().is_empty());
+    assert_eq!(c_str_ptr_to_str(c_map[0].name).unwrap(), "");
     assert!(c_map[0].perms[0].is_null());
     assert!(c_map[1].name.is_null());
 
     let mapping: &[(&str, &[&str]); 1] = &[("", &["", ""])];
     let c_map = super::dynamic_mapping_into_native_form(mapping, &mut c_string_storage).unwrap();
     assert_eq!(c_map.len(), 1 + mapping.len());
-    assert!(c_str_ptr_to_str(c_map[0].name).unwrap().is_empty());
-    assert!(c_str_ptr_to_str(c_map[0].perms[0]).unwrap().is_empty());
-    assert!(c_str_ptr_to_str(c_map[0].perms[1]).unwrap().is_empty());
+    assert_eq!(c_str_ptr_to_str(c_map[0].name).unwrap(), "");
+    assert_eq!(c_str_ptr_to_str(c_map[0].perms[0]).unwrap(), "");
+    assert_eq!(c_str_ptr_to_str(c_map[0].perms[1]).unwrap(), "");
     assert!(c_map[0].perms[2].is_null());
     assert!(c_map[1].name.is_null());
 
@@ -779,16 +826,17 @@ fn dynamic_mapping_into_native_form() {
 }
 
 #[test]
+#[serial]
 fn security_context_list_of_se_user() {
     let mut se_list = super::SecurityContextList::of_se_user("unconfined_u", None, None).unwrap();
     assert_eq!(se_list.as_ptr(), se_list.as_mut_ptr().cast());
     assert!(!se_list.is_empty());
     assert_ne!(se_list.len(), 0);
 
-    assert!(se_list.get(usize::MAX, false).is_none());
+    assert_matches!(se_list.get(usize::MAX, false), Ok(None));
     let _context = se_list.get(0, false).unwrap();
 
-    let _ignored = format!("{:?}", &se_list);
+    let _ignored = format!("{se_list:?}");
 
     super::SecurityContextList::of_se_user("invalid", None, None).unwrap_err();
 
@@ -801,6 +849,7 @@ fn security_context_list_of_se_user() {
 }
 
 #[test]
+#[serial]
 fn set_current_mode() {
     super::set_current_mode(super::SELinuxMode::NotRunning).unwrap_err();
     super::set_current_mode(super::SELinuxMode::Permissive).unwrap_err();
@@ -808,25 +857,29 @@ fn set_current_mode() {
 }
 
 #[test]
+#[serial]
 fn se_user_and_level() {
     let (se_user, level) = super::se_user_and_level("root", None).unwrap();
-    assert!(!se_user.as_c_str().to_bytes().is_empty());
-    assert!(!level.as_c_str().to_bytes().is_empty());
+    assert_ne!(se_user.as_c_str().to_bytes(), []);
+    assert_ne!(level.as_c_str().to_bytes(), []);
 
     let (_se_user, _level) = super::se_user_and_level("root", Some("file")).unwrap();
 }
 
 #[test]
+#[serial]
 fn reset_config() {
     super::reset_config();
 }
 
 #[test]
+#[serial]
 fn default_type_for_role() {
     //let _type = super::default_type_for_role("unconfined_r").unwrap();
 }
 
 #[test]
+#[serial]
 #[allow(clippy::as_conversions)]
 fn set_dynamic_mapping() {
     super::set_dynamic_mapping(&[] as &[(&str, &[&str])]).unwrap();
