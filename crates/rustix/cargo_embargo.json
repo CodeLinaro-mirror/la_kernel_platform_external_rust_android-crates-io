@@ -18,8 +18,18 @@
     "time",
     "termios"
   ],
-  "min_sdk_version": "30",
+  "min_sdk_version": "29",
+  "native_bridge_supported": true,
+  "ota_recovery_ramdisk_available": true,
+  "ramdisk_available": true,
+  "recovery_available": true,
+  "vendor_ramdisk_available": true,
   "extra_cfg": [
+    "alloc_c_string",
+    "alloc_ffi",
+    "core_c_str",
+    "core_ffi_c",
+    "error_in_core",
     "rustix_no_linux_raw"
   ],
   "cfg_blocklist": [
@@ -33,5 +43,33 @@
         "liblinux_raw_sys"
       ]
     }
-  }
+  },
+  "variants": [
+    {},
+    {
+      "features": [
+        "alloc",
+        "use-libc-auxv",
+        "use-libc",
+        "mm",
+        "mount",
+        "net",
+        "param",
+        "pipe",
+        "thread",
+        "fs",
+        "event",
+        "process",
+        "pty",
+        "stdio",
+        "time",
+        "termios"
+      ],
+      "package": {
+        "rustix": {
+          "no_std": true
+        }
+      }
+    }
+  ]
 }

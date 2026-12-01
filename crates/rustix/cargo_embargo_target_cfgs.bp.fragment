@@ -11,6 +11,9 @@ target: {
             "linux_like",
         ],
     },
+    linux_bionic: {
+        enabled: true,
+    },
     darwin: {
         cfgs: [
             "apple",
