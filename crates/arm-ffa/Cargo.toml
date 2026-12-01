@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.90"
 name = "arm-ffa"
-version = "0.5.0"
+version = "0.6.0"
 authors = [
     "Balint Dobszay <balint.dobszay@arm.com>",
     "Imre Kis <imre.kis@arm.com>",
@@ -42,22 +42,35 @@ categories = [
 license = "MIT OR Apache-2.0"
 repository = "https://git.trustedfirmware.org/arm-firmware-crates/arm-ffa.git"
 
+[features]
+manifest-fdt = ["dtoolkit"]
+
 [lib]
 name = "arm_ffa"
 path = "src/lib.rs"
+
+[dependencies.dtoolkit]
+version = "0.5.0"
+optional = true
+default-features = false
 
 [dependencies.num_enum]
 version = "0.7.6"
 default-features = false
 
 [dependencies.thiserror]
-version = "2.0.18"
+version = "2.0.21"
 default-features = false
 
 [dependencies.uuid]
-version = "1.23.0"
+version = "1.29.0"
 default-features = false
 
 [dependencies.zerocopy]
-version = "0.8.48"
+version = "0.8.63"
 features = ["derive"]
+
+[dev-dependencies.dtoolkit]
+version = "0.5.0"
+features = ["write"]
+default-features = false

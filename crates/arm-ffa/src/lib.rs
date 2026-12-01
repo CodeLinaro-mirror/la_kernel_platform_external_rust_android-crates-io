@@ -7,10 +7,10 @@
 #![doc = include_str!("../README.md")]
 
 pub mod boot_info;
-mod ffa_v1_1;
-mod ffa_v1_2;
+mod ffa_v1_3;
 pub mod interface;
 pub mod interface_args;
+pub mod manifest;
 pub mod memory_management;
 pub mod notification;
 pub mod partition_info;
@@ -27,7 +27,7 @@ pub const FFA_PAGE_SIZE_4K: usize = 4096;
 
 /// Rich error types returned by this module. Should be converted to [`crate::FfaError`] when used
 /// with the `FFA_ERROR` interface.
-#[derive(Debug, Error, PartialEq, Eq, Clone, Copy)]
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum Error {
     #[error("Unrecognised FF-A function ID {0}")]
     UnrecognisedFunctionId(u32),
@@ -37,38 +37,28 @@ pub enum Error {
     UnrecognisedErrorCode(i32),
     #[error("Unrecognised FF-A Framework Message {0}")]
     UnrecognisedFwkMsg(u32),
-    #[error("Invalid FF-A Msg Wait Flag {0}")]
-    InvalidMsgWaitFlag(u32),
-    #[error("Invalid FF-A Msg Send2 Flag {0}")]
-    InvalidMsgSend2Flag(u32),
     #[error("Unrecognised VM availability status {0}")]
     UnrecognisedVmAvailabilityStatus(i32),
     #[error("Unrecognised FF-A Warm Boot Type {0}")]
     UnrecognisedWarmBootType(u32),
     #[error("Invalid version {0}")]
     InvalidVersion(u32),
-    #[error("Invalid Information Tag {0}")]
-    InvalidInformationTag(u16),
-    #[error("Invalid Vm ID")]
-    InvalidVmId(u32),
     #[error("Invalid success argument variant")]
     InvalidSuccessArgsVariant,
-    #[error("Invalid FF-A version {0} for function ID {1:?}")]
-    InvalidVersionForFunctionId(Version, FuncId),
     #[error("Invalid character count {0}")]
     InvalidCharacterCount(u8),
     #[error("Invalid register count: expected {expected}, actual {actual}")]
     InvalidRegisterCount { expected: usize, actual: usize },
     #[error("Invalid version query type {0}")]
     InvalidVersionQueryType(u8),
-    #[error("Invalid FF-A version flag {0}")]
-    InvalidVersionFlags(u32),
     #[error("Memory management error")]
     MemoryManagementError(#[from] memory_management::Error),
     #[error("Notification error")]
     NotificationError(#[from] notification::Error),
     #[error("Partition info error")]
     PartitionInfoError(#[from] partition_info::Error),
+    #[error("Manifest error")]
+    ManifestError(#[from] manifest::Error),
 }
 
 impl From<Error> for FfaError {
@@ -76,35 +66,36 @@ impl From<Error> for FfaError {
         match value {
             Error::UnrecognisedFunctionId(_)
             | Error::UnrecognisedFeatureId(_)
-            | Error::InvalidVersionForFunctionId(..)
             | Error::InvalidRegisterCount { .. } => Self::NotSupported,
-            Error::InvalidInformationTag(_) => Self::Retry,
             Error::UnrecognisedErrorCode(_)
             | Error::UnrecognisedFwkMsg(_)
             | Error::InvalidVersion(_)
-            | Error::InvalidMsgWaitFlag(_)
-            | Error::InvalidMsgSend2Flag(_)
             | Error::UnrecognisedVmAvailabilityStatus(_)
-            | Error::InvalidVmId(_)
             | Error::UnrecognisedWarmBootType(_)
             | Error::InvalidSuccessArgsVariant
             | Error::InvalidCharacterCount(_)
-            | Error::InvalidVersionQueryType(_)
-            | Error::InvalidVersionFlags(_) => Self::InvalidParameters,
-            Error::MemoryManagementError(_)
-            | Error::NotificationError(_)
-            | Error::PartitionInfoError(_) => value.into(),
+            | Error::InvalidVersionQueryType(_) => Self::InvalidParameters,
+            Error::MemoryManagementError(error) => error.into(),
+            Error::NotificationError(error) => error.into(),
+            Error::PartitionInfoError(error) => error.into(),
+            Error::ManifestError(error) => error.into(),
         }
     }
 }
 
-/// An FF-A instance is a valid combination of two FF-A components at an exception level boundary.
-#[derive(PartialEq, Clone, Copy)]
-pub enum Instance {
-    /// The instance between the SPMC and SPMD.
-    SecurePhysical,
-    /// The instance between the SPMC and a physical SP (contains the SP's endpoint ID).
-    SecureVirtual(u16),
+/// An FF-A component, used to collectively refer to partitions/endpoints and partition managers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Component {
+    /// A non-secure endpoint running in NS-EL1. The contained `u16` is the endpoint ID.
+    Vm(u16),
+    /// The non-secure hypervisor running in NS-EL2 (or the OS kernel if there is no hypervisor).
+    Hypervisor,
+    /// A secure partition running in S-EL0 or S-EL1. The contained `u16` is the partition ID.
+    Sp(u16),
+    /// The Secure Partition Manager Core running in S-EL1, S-EL2 or EL3.
+    Spmc,
+    /// The Secure Partition Manager Dispatcher running in EL3.
+    Spmd,
 }
 
 /// Function IDs of the various FF-A interfaces.
@@ -221,7 +212,7 @@ impl FuncId {
             | FuncId::MemOpPause
             | FuncId::MemOpResume
             | FuncId::MemFragRx
-            | FuncId::MemFragTx => Version(1, 0),
+            | FuncId::MemFragTx => Version::V1_0,
 
             FuncId::RxAcquire
             | FuncId::SpmIdGet
@@ -239,21 +230,21 @@ impl FuncId {
             | FuncId::NotificationInfoGet32
             | FuncId::NotificationInfoGet64
             | FuncId::SecondaryEpRegister32
-            | FuncId::SecondaryEpRegister64 => Version(1, 1),
+            | FuncId::SecondaryEpRegister64 => Version::V1_1,
 
             FuncId::PartitionInfoGetRegs
             | FuncId::ConsoleLog32
             | FuncId::ConsoleLog64
             | FuncId::MsgSendDirectReq64_2
             | FuncId::MsgSendDirectResp64_2
-            | FuncId::El3IntrHandle => Version(1, 2),
+            | FuncId::El3IntrHandle => Version::V1_2,
 
             FuncId::Error64
             | FuncId::Interrupt64
             | FuncId::MsgWait64
             | FuncId::Yield64
             | FuncId::Run64
-            | FuncId::NormalWorldResume64 => Version(1, 3),
+            | FuncId::NormalWorldResume64 => Version::V1_3,
         }
     }
 }
@@ -281,6 +272,8 @@ pub enum FfaError {
     Aborted = -8,
     #[error("No data")]
     NoData = -9,
+    #[error("Not ready")]
+    NotReady = -10,
 }
 
 /// Collection of helper functions for converting between `Uuid` type and its representations in
@@ -296,12 +289,20 @@ impl UuidHelper {
         Uuid::from_bytes(value)
     }
 
+    pub fn from_bytes_nonnil(value: [u8; 16]) -> Option<Uuid> {
+        Some(Self::from_bytes(value)).filter(|u| !u.is_nil())
+    }
+
     /// Converts `Uuid` into byte array.
     /// Example:
     /// * Input: `a1a2a3a4-b1b2-c1c2-d1d2-d3d4d5d6d7d8`
     /// * Output `[a1, a2, a3, a4, b1, b2, c1, c2, d1, d2, d3, d4, d5, d6, d7, d8]`
     pub fn to_bytes(value: Uuid) -> [u8; 16] {
         value.into_bytes()
+    }
+
+    pub fn to_bytes_or_nil(value: Option<Uuid>) -> [u8; 16] {
+        value.map_or_else(|| [0; _], Self::to_bytes)
     }
 
     /// Creates `Uuid` from four 32 bit register values.
@@ -350,62 +351,82 @@ impl UuidHelper {
     }
 }
 
-/// Version number of the FF-A implementation, `.0` is the major, `.1` is minor the version.
-#[derive(Clone, Copy, Eq, PartialEq, PartialOrd, Ord)]
-pub struct Version(pub u16, pub u16);
+/// Version number of the FF-A implementation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
+pub struct Version {
+    major: u16,
+    minor: u16,
+}
 
 impl Version {
-    // The FF-A spec mandates that bit[31] of a version number must be 0
-    const MBZ_BITS: u32 = 1 << 31;
-
     /// The encoding used if no version is negotiated between a caller and the callee.
-    pub const NULL: Version = Version(0, 0);
+    pub const NULL: Version = Version { major: 0, minor: 0 };
+    /// FF-A version 1.0
+    pub const V1_0: Version = Version { major: 1, minor: 0 };
+    /// FF-A version 1.1
+    pub const V1_1: Version = Version { major: 1, minor: 1 };
+    /// FF-A version 1.2
+    pub const V1_2: Version = Version { major: 1, minor: 2 };
+    /// FF-A version 1.3
+    pub const V1_3: Version = Version { major: 1, minor: 3 };
+
+    /// Creates a new `Version` if the provided major version is valid.
+    pub const fn new(major: u16, minor: u16) -> Option<Self> {
+        if major > 0x7fff {
+            None
+        } else {
+            Some(Self { major, minor })
+        }
+    }
+
+    /// Returns the major version number.
+    pub const fn major(&self) -> u16 {
+        self.major
+    }
+
+    /// Returns the minor version number.
+    pub const fn minor(&self) -> u16 {
+        self.minor
+    }
 
     /// Returns whether the caller's version (self) is compatible with the callee's version (input
     /// parameter)
     pub fn is_compatible_to(&self, callee_version: Version) -> bool {
-        self.0 == callee_version.0 && self.1 <= callee_version.1
+        self.major == callee_version.major && self.minor <= callee_version.minor
     }
 }
 
 impl TryFrom<u32> for Version {
     type Error = Error;
 
-    fn try_from(val: u32) -> Result<Self, Self::Error> {
-        if (val & Self::MBZ_BITS) != 0 {
-            Err(Error::InvalidVersion(val))
-        } else {
-            Ok(Self((val >> 16) as u16, val as u16))
-        }
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        Self::new((value >> 16) as u16, value as u16).ok_or(Error::InvalidVersion(value))
     }
 }
 
 impl From<Version> for u32 {
-    fn from(v: Version) -> Self {
-        let v_u32 = ((v.0 as u32) << 16) | v.1 as u32;
-        assert!(v_u32 & Version::MBZ_BITS == 0);
-        v_u32
+    fn from(version: Version) -> Self {
+        ((version.major as u32) << 16) | version.minor as u32
     }
 }
 
 impl Display for Version {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        write!(f, "{}.{}", self.0, self.1)
+        write!(f, "{}.{}", self.major, self.minor)
     }
 }
 
-impl Debug for Version {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        Display::fmt(self, f)
-    }
-}
-
-/// Enum for storing the response of an FFA_VERSION request. It can either contain a `Version` or
-/// a `NOT_SUPPORTED` error code.
+/// Response to an `FFA_VERSION` request or its forwarded framework message.
+///
+/// FF-A v1.3 BET0 Tables 13.6-13.7 and 13.10 define the response encodings; errors use
+/// SMCCC codes rather than [`FfaError`] codes.
 #[derive(Debug, Eq, PartialEq, Clone, Copy)]
 pub enum VersionOut {
+    /// A returned version, including [`Version::NULL`] if no version is negotiated.
     Version(Version),
+    /// SMCCC `NOT_SUPPORTED` (-1).
     NotSupported,
+    /// SMCCC `INVALID_PARAMETER` (-3), distinct from FF-A `INVALID_PARAMETERS` (-2).
     InvalidParameter,
 }
 
@@ -420,10 +441,10 @@ impl TryFrom<u32> for VersionOut {
     type Error = Error;
 
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-        if value == i32::from(FfaError::NotSupported) as u32 {
-            Ok(Self::NotSupported)
-        } else {
-            Ok(Self::Version(Version::try_from(value)?))
+        match value as i32 {
+            Self::SMCCC_NOT_SUPPORTED => Ok(Self::NotSupported),
+            Self::SMCCC_INVALID_PARAMETER => Ok(Self::InvalidParameter),
+            _ => Ok(Self::Version(Version::try_from(value)?)),
         }
     }
 }
@@ -452,10 +473,10 @@ pub(crate) mod tests {
             let b: &[u64] = &$bytes;
             bytes[0..(b.len())].copy_from_slice(&b);
 
-            $value.to_regs(Version(1, 2), &mut regs);
+            $value.to_regs(&mut regs);
             assert_eq!(regs, bytes);
 
-            assert_eq!(Interface::from_regs(Version(1, 2), &bytes), Ok($value));
+            assert_eq!(Interface::try_from(&bytes[..]), Ok($value));
         };
     }
     pub(crate) use test_regs_serde;
@@ -471,6 +492,35 @@ pub(crate) mod tests {
         };
     }
     pub(crate) use test_args_serde;
+
+    #[repr(align(8))]
+    pub(crate) struct AlignedBuffer<const N: usize>(pub [u8; N]);
+
+    #[test]
+    fn version_out_serde() {
+        for (version, raw) in [
+            (VersionOut::Version(Version::NULL), 0),
+            (VersionOut::Version(Version::V1_3), 0x0001_0003),
+            (
+                VersionOut::Version(Version::new(0x7fff, 0xffff).unwrap()),
+                0x7fff_ffff,
+            ),
+            (VersionOut::NotSupported, 0xffff_ffff),
+            (VersionOut::InvalidParameter, 0xffff_fffd),
+        ] {
+            assert_eq!(VersionOut::try_from(raw), Ok(version));
+            assert_eq!(u32::from(version), raw);
+        }
+    }
+
+    #[test]
+    fn version_out_rejects_invalid_encodings() {
+        // FF-A error codes (e.g. INVALID_PARAMETERS: -2, BUSY: -4) are not valid FFA_VERSION result
+        // encodings, and should be rejected. Also, bit 31 must be zero for valid version encodings.
+        for raw in [0xffff_fffe, 0xffff_fffc, 0x8000_0000, 0x8001_0003] {
+            assert_eq!(VersionOut::try_from(raw), Err(Error::InvalidVersion(raw)));
+        }
+    }
 
     #[test]
     fn ffa_uuid_helpers() {
