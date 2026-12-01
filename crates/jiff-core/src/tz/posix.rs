@@ -48,9 +48,9 @@ other programs do in practice (for example, GNU date).
 A big part of this module works fine in core-only environments. But because
 core-only environments provide means of indirection, and embedding a
 `PosixTimeZone` into a `TimeZone` without indirection would use up a lot of
-space (and thereby make `Zoned` quite chunky), we provide core-only support
-principally through a proc macro. Namely, a `PosixTimeZone` can be parsed by
-the proc macro and then turned into static data.
+space (and thereby make `ZonedDateTime` quite chunky), we provide core-only
+support principally through a proc macro. Namely, a `PosixTimeZone` can be
+parsed by the proc macro and then turned into static data.
 
 POSIX time zone support isn't explicitly provided directly as a public API
 for core-only environments, but is implicitly supported via TZif. (Since TZif
@@ -62,12 +62,12 @@ data contains POSIX time zone strings.)
 */
 
 use crate::{
+    Timestamp,
     civil::{Date, DateTime, Time, TimeSecond, Weekday},
     tz::{
         Abbreviation, AmbiguousOffset, AmbiguousTimestamp, Offset, OffsetInfo,
-        TimeZoneId, Transition, REASONABLE_ABBREVIATION_MAX,
+        REASONABLE_ABBREVIATION_MAX, TimeZoneId, Transition,
     },
-    Timestamp,
 };
 
 /// The result of parsing the POSIX `TZ` environment variable.
@@ -1548,6 +1548,28 @@ pub struct ParseError {
     kind: ParseErrorKind,
 }
 
+impl ParseError {
+    /// Returns true if parsing a POSIX time zone failed because a DST
+    /// transition rule was missing.
+    ///
+    /// As of POSIX 2024, behavior is unspecified when a DST abbreviation is
+    /// provided but a transition rule is omitted. In this case, Jiff chooses
+    /// to return an error. Some POSIX implementations default to the US
+    /// daylight saving time rules or even behave as if `TZ=posixrules` was
+    /// set.
+    ///
+    /// Callers therefore might want to inspect when Jiff rejects a POSIX
+    /// time zone because of a missing transition rule and do something
+    /// different.
+    pub fn is_missing_dst_transition_rule(&self) -> bool {
+        matches!(
+            self.kind,
+            ParseErrorKind::FoundDstNoRule
+                | ParseErrorKind::FoundDstNoRuleWithOffset
+        )
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 enum ParseErrorKind {
@@ -1629,9 +1651,9 @@ impl core::fmt::Display for ParseError {
                 core::fmt::Display::fmt(&TimeZoneId::array_capacity_max(), f)?;
                 f.write_str(" bytes)")
             }
-            TzEnvColonInvalidUtf8 => f.write_str(
-                "IANA time zone identifier is invalid UTF-8",
-            ),
+            TzEnvColonInvalidUtf8 => {
+                f.write_str("IANA time zone identifier is invalid UTF-8")
+            }
             TzEnvInvalidUtf8 => f.write_str(
                 "POSIX transition rule or \
                  IANA time zone identifier is invalid UTF-8",
@@ -3643,7 +3665,7 @@ mod tests {
 
         #[cfg(not(feature = "alloc"))]
         {
-            let core_only_over_max = "ABCDEFG5abcdefg,M3.2.0,M11.1.0";
+            let core_only_over_max = "ABCDEFGHIJ5abcdefghij,M3.2.0,M11.1.0";
             assert!(TimeZone::parse(core_only_over_max).is_err());
         }
 
@@ -3715,8 +3737,10 @@ mod tests {
             TimeZone::parse(b"XXX24:59:59YYY25:59:59,M3.2.0,M11.1.0").is_err()
         );
         // Weird, but actually possible if you omit the DST offset!
-        assert!(TimeZone::parse(b"XXX-24:59:59YYY-25:59:59,M3.2.0,M11.1.0")
-            .is_err());
+        assert!(
+            TimeZone::parse(b"XXX-24:59:59YYY-25:59:59,M3.2.0,M11.1.0")
+                .is_err()
+        );
 
         let p = TimeZone::parse(b"XXX24:59:59YYY,M3.2.0,M11.1.0").unwrap();
         // in std
@@ -3743,7 +3767,19 @@ mod tests {
         // transition rule. We never actually used unreasonable POSIX
         // time zones and it was complicating the type definitions, so
         // now we just reject it outright.
-        assert!(TzEnv::parse("EST5EDT").is_err());
+        //
+        // UPDATE: We now provide a way to inspect whether this happens
+        // or not via a predicate on the error returned.
+        assert!(
+            TzEnv::parse("EST5EDT")
+                .unwrap_err()
+                .is_missing_dst_transition_rule()
+        );
+        assert!(
+            TzEnv::parse("EST5EDT4")
+                .unwrap_err()
+                .is_missing_dst_transition_rule()
+        );
 
         let tz = TzEnv::parse(":EST5EDT").unwrap();
         assert_eq!(
