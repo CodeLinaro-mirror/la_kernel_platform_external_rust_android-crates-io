@@ -1,0 +1,17 @@
+name: "icu_pattern"
+description: "ICU pattern utilities"
+third_party {
+  version: "0.4.2"
+  license_type: NOTICE
+  last_upgrade_date {
+    year: 2026
+    month: 11
+    day: 26
+  }
+  homepage: "https://crates.io/crates/icu_pattern"
+  identifier {
+    type: "crates.io"
+    value: "icu_pattern"
+    version: "0.4.2"
+  }
+}

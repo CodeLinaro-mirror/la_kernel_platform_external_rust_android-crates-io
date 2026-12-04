@@ -1,0 +1,17 @@
+name: "icu_datetime"
+description: "Human-readable formatting of dates, times, and time zones in hundreds of locales"
+third_party {
+  version: "2.2.0"
+  license_type: NOTICE
+  last_upgrade_date {
+    year: 2026
+    month: 11
+    day: 26
+  }
+  homepage: "https://crates.io/crates/icu_datetime"
+  identifier {
+    type: "crates.io"
+    value: "icu_datetime"
+    version: "2.2.0"
+  }
+}
