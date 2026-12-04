@@ -1,0 +1,9 @@
+{
+  "run_cargo": false,
+  "package": {
+    "icu_decimal_data": {
+      "add_module_block": "icu_decimal_data.bp.fragment"
+    }
+  },
+  "min_sdk_version": "29"
+}

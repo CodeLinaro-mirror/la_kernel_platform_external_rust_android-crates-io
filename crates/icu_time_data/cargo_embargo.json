@@ -1,0 +1,9 @@
+{
+  "run_cargo": false,
+  "package": {
+    "icu_time_data": {
+      "add_module_block": "icu_time_data.bp.fragment"
+    }
+  },
+  "min_sdk_version": "29"
+}

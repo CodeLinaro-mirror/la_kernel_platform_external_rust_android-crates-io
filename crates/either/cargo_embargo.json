@@ -1,9 +1,28 @@
 {
   "min_sdk_version": "29",
+  "sdk_version": "29",
+  "ramdisk_available": true,
+  "recovery_available": true,
+  "vendor_ramdisk_available": true,
+  "native_bridge_supported": true,
   "tests": true,
   "run_cargo": false,
+  "package": {
+    "either": {
+      "add_module_block": "icu4x_bionic_dep.bp.fragment"
+    }
+  },
   "variants": [
     {},
+    {
+      "features": [],
+      "tests": false,
+      "package": {
+        "either": {
+          "no_std": true
+        }
+      }
+    },
     {
       "features": [],
       "generate_androidbp": false,

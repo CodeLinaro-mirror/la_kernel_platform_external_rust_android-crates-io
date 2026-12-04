@@ -1,0 +1,17 @@
+name: "icu_time"
+description: "Processing of dates, times, and time zones with a focus on i18n and interop"
+third_party {
+  version: "2.2.0"
+  license_type: NOTICE
+  last_upgrade_date {
+    year: 2026
+    month: 11
+    day: 26
+  }
+  homepage: "https://crates.io/crates/icu_time"
+  identifier {
+    type: "crates.io"
+    value: "icu_time"
+    version: "2.2.0"
+  }
+}
