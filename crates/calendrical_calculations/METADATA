@@ -1,0 +1,17 @@
+name: "calendrical_calculations"
+description: "Calendrical calculations in Rust"
+third_party {
+  version: "0.2.4"
+  license_type: NOTICE
+  last_upgrade_date {
+    year: 2026
+    month: 11
+    day: 26
+  }
+  homepage: "https://crates.io/crates/calendrical_calculations"
+  identifier {
+    type: "crates.io"
+    value: "calendrical_calculations"
+    version: "0.2.4"
+  }
+}

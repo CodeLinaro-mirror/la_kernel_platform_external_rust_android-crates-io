@@ -290,6 +290,7 @@ dependencies = [
  "byteorder-lite",
  "bytes",
  "bzip2-cli",
+ "calendrical_calculations",
  "calloop 0.14.5",
  "camino",
  "cargo-platform",
@@ -323,6 +324,7 @@ dependencies = [
  "configparser",
  "const-oid 0.10.3",
  "const_fn",
+ "core_maths",
  "coset",
  "cov-mark",
  "cpufeatures 0.3.1",
@@ -402,6 +404,7 @@ dependencies = [
  "fdeflate",
  "figment",
  "filetime",
+ "fixed_decimal",
  "fixedbitset",
  "flagset",
  "flate2",
@@ -472,19 +475,30 @@ dependencies = [
  "hyper-rustls",
  "hyper-timeout",
  "hyper-util",
+ "icu_calendar",
+ "icu_calendar_data",
  "icu_capi",
  "icu_casemap",
  "icu_casemap_data",
  "icu_collections",
+ "icu_datetime",
+ "icu_datetime_data",
+ "icu_decimal",
+ "icu_decimal_data",
  "icu_locale",
  "icu_locale_core",
  "icu_locale_data",
  "icu_normalizer",
  "icu_normalizer_data",
+ "icu_pattern",
+ "icu_plurals",
+ "icu_plurals_data",
  "icu_properties",
  "icu_properties_data",
  "icu_provider",
  "icu_provider_adapters",
+ "icu_time",
+ "icu_time_data",
  "ident_case",
  "idna",
  "idna_adapter",
@@ -3884,9 +3898,9 @@ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 
 [[package]]
 name = "fixed_decimal"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79c3c892f121fff406e5dd6b28c1b30096b95111c30701a899d4f2b18da6d1bd"
+checksum = "2214fb00f669ee96bee5bb29dfb1ddabe058b2bc426817efc79afa03c9bc55ae"
 dependencies = [
  "displaydoc",
  "ryu",
@@ -4993,9 +5007,9 @@ dependencies = [
 
 [[package]]
 name = "icu_calendar"
-version = "2.2.1"
+version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2b2acc6263f494f1df50685b53ff8e57869e47d5c6fe39c23d518ae9a4f3e45"
+checksum = "baf11bd83ebd0cd319e23a9a9c9a25b564a1fadc3bbc93069b8abc9d8df812bf"
 dependencies = [
  "calendrical_calculations",
  "displaydoc",

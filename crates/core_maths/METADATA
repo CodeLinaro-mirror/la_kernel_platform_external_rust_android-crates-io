@@ -1,0 +1,17 @@
+name: "core_maths"
+description: "Extension trait for full float functionality in `#[no_std]` backed by `libm`."
+third_party {
+  version: "0.1.1"
+  license_type: NOTICE
+  last_upgrade_date {
+    year: 2026
+    month: 11
+    day: 26
+  }
+  homepage: "https://crates.io/crates/core_maths"
+  identifier {
+    type: "crates.io"
+    value: "core_maths"
+    version: "0.1.1"
+  }
+}

@@ -1,0 +1,17 @@
+name: "fixed_decimal"
+description: "An API for representing numbers in a human-readable form"
+third_party {
+  version: "0.7.3"
+  license_type: NOTICE
+  last_upgrade_date {
+    year: 2026
+    month: 11
+    day: 26
+  }
+  homepage: "https://crates.io/crates/fixed_decimal"
+  identifier {
+    type: "crates.io"
+    value: "fixed_decimal"
+    version: "0.7.3"
+  }
+}
