@@ -1,17 +1,17 @@
 name: "errno"
 description: "Cross-platform interface to the `errno` variable."
 third_party {
-  version: "0.3.14"
+  version: "0.3.15"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
-    month: 9
-    day: 18
+    year: 2026
+    month: 11
+    day: 12
   }
   homepage: "https://crates.io/crates/errno"
   identifier {
     type: "crates.io"
     value: "errno"
-    version: "0.3.14"
+    version: "0.3.15"
   }
 }
