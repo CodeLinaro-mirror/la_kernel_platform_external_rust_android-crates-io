@@ -1,11 +1,25 @@
 {
   "run_cargo": false,
-  "generate_rulesmk": true,
   "module_blocklist": [
     "test_lints"
   ],
-  "features": [
-    "std"
+  "variants": [
+    {
+      "features": [
+        "std"
+      ]
+    },
+    {
+      "features": [],
+      "generate_rulesmk": true,
+      "package": {
+        "open-enum": {
+          "force_rlib": true,
+          "host_supported": false,
+          "no_std": true
+        }
+      }
+    }
   ],
   "min_sdk_version": "29"
 }
