@@ -7,7 +7,6 @@ license = "Apache-2.0"
 
 # go/keep-sorted start skip_lines=1
 [dependencies]
-# go/keep-sorted end
 aarch64-paging = "=0.7.0"
 aarch64-rt = "=0.4.3"
 acpi = "=6.1.1"
@@ -714,8 +713,8 @@ yaml-rust = "=0.4.5"
 yoke = "=0.8.3"
 yoke-derive = "=0.8.2"
 yuv = "=0.8.23"
-zerocopy = "=0.8.63"
-zerocopy-derive = "=0.8.63"
+zerocopy = "=0.8.66"
+zerocopy-derive = "=0.8.66"
 zerofrom = "=0.1.8"
 zerofrom-derive = "=0.1.7"
 zeroize = "=1.9.2"
@@ -727,3 +726,4 @@ zip = "=0.6.6"
 zlib-rs = "=0.6.9"
 zmij = "=1.0.23"
 zune-inflate = "=0.2.54"
+# go/keep-sorted end
