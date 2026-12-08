@@ -9371,10 +9371,11 @@ dependencies = [
 
 [[package]]
 name = "selinux-sys"
-version = "0.7.1"
+version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e733301e7ef19d1ae45dc4489a8f167544c5e44ae5419b5b0c3a1b58709f2fe"
+checksum = "f7d084679119ce28097bb9e9595fb7b368255152df80200c24be04ee2bb2ca48"
 dependencies = [
+ "anyhow",
  "bindgen 0.73.2",
  "cc",
  "dunce",

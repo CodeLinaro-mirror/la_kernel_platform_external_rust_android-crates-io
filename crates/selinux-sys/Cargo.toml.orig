@@ -1,7 +1,7 @@
 [package]
 name          = "selinux-sys"
 description   = "Flexible Mandatory Access Control (MAC) for Linux"
-version       = "0.7.1" # Remember to update version in `html_root_url`.
+version       = "0.7.4" # Remember to update version in `html_root_url`.
 rust-version  = "1.88"
 authors       = ["Koutheir Attouchi <koutheir@gmail.com>"]
 edition       = "2024"
@@ -12,7 +12,6 @@ categories    = ["external-ffi-bindings", "filesystem", "os", "os::linux-apis"]
 build         = "build.rs"
 links         = "selinux"
 documentation = "https://docs.rs/selinux-sys"
-homepage      = "https://codeberg.org/koutheir/selinux-sys.git"
 repository    = "https://codeberg.org/koutheir/selinux-sys.git"
 
 [lints.rust]
@@ -33,6 +32,7 @@ unreadable_literal         = "allow"
 doc_markdown               = "allow"
 
 [build-dependencies]
+anyhow  = { version = "1" }
 bindgen = { version = "0.73" }
 walkdir = { version = "2" }
 dunce   = { version = "1" }
