@@ -7,7 +7,6 @@ license = "Apache-2.0"
 
 # go/keep-sorted start skip_lines=1
 [dependencies]
-# go/keep-sorted end
 aarch64-paging = "=0.7.0"
 aarch64-rt = "=0.4.3"
 acpi = "=6.1.1"
@@ -497,7 +496,7 @@ regex = "=1.13.2"
 regex-automata = "=0.4.19"
 regex-lite = "=0.1.9"
 regex-syntax = "=0.8.12"
-region = "=4.0.1"
+region = "=4.0.2"
 relative-path = "=2.1.0"
 remain = "=0.2.16"
 reqwest = "=0.12.28"
@@ -727,3 +726,4 @@ zip = "=0.6.6"
 zlib-rs = "=0.6.9"
 zmij = "=1.0.23"
 zune-inflate = "=0.2.54"
+# go/keep-sorted end
