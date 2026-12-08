@@ -1,17 +1,17 @@
 name: "combine"
 description: "Fast parser combinators on arbitrary streams with zero-copy support."
 third_party {
-  version: "4.6.9"
+  version: "4.6.10"
   license_type: NOTICE
   last_upgrade_date {
     year: 2026
-    month: 10
-    day: 17
+    month: 12
+    day: 8
   }
   homepage: "https://crates.io/crates/combine"
   identifier {
     type: "crates.io"
     value: "combine"
-    version: "4.6.9"
+    version: "4.6.10"
   }
 }
