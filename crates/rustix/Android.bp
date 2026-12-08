@@ -109,6 +109,18 @@ rust_library {
                 "linux_like",
             ],
         },
+        android_arm: {
+            cfgs: ["fix_y2038"],
+        },
+        android_x86: {
+            cfgs: ["fix_y2038"],
+        },
+        linux_glibc_x86: {
+            cfgs: ["fix_y2038"],
+        },
+        linux_musl_x86: {
+            cfgs: ["fix_y2038"],
+        },
         linux_bionic: {
             enabled: true,
         },
