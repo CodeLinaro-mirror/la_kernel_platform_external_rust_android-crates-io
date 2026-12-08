@@ -490,7 +490,7 @@ dependencies = [
  "icu_locale_data",
  "icu_normalizer",
  "icu_normalizer_data",
- "icu_pattern",
+ "icu_pattern 0.5.1",
  "icu_plurals",
  "icu_plurals_data",
  "icu_properties",
@@ -5138,7 +5138,7 @@ dependencies = [
  "icu_decimal",
  "icu_locale",
  "icu_locale_core",
- "icu_pattern",
+ "icu_pattern 0.4.2",
  "icu_plurals",
  "icu_provider",
  "icu_time",
@@ -5165,7 +5165,7 @@ dependencies = [
  "icu_decimal_data",
  "icu_locale",
  "icu_locale_core",
- "icu_pattern",
+ "icu_pattern 0.4.2",
  "icu_plurals",
  "icu_provider",
  "writeable",
@@ -5195,7 +5195,7 @@ dependencies = [
  "icu_locale",
  "icu_locale_core",
  "icu_normalizer",
- "icu_pattern",
+ "icu_pattern 0.4.2",
  "icu_plurals",
  "icu_properties",
  "icu_provider",
@@ -5307,6 +5307,17 @@ dependencies = [
  "writeable",
  "yoke",
  "zerovec",
+]
+
+[[package]]
+name = "icu_pattern"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc43ce0e76ee8cb0482dc6e2dbb9b76278e8038f45daabf2a2877577e2ceb18f"
+dependencies = [
+ "displaydoc",
+ "either",
+ "writeable",
 ]
 
 [[package]]
