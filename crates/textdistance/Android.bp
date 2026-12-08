@@ -18,9 +18,9 @@ rust_library {
     host_supported: true,
     crate_name: "textdistance",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.1.1",
+    cargo_pkg_version: "1.1.2",
     crate_root: "src/lib.rs",
-    edition: "2021",
+    edition: "2024",
     features: [
         "default",
         "std",
@@ -39,9 +39,9 @@ rust_binary {
     host_supported: true,
     crate_name: "textdistance",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.1.1",
+    cargo_pkg_version: "1.1.2",
     crate_root: "src/main.rs",
-    edition: "2021",
+    edition: "2024",
     features: [
         "default",
         "std",
