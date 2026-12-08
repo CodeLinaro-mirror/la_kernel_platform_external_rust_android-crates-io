@@ -13,13 +13,24 @@ license {
     license_text: ["LICENSE"],
 }
 
+genrule {
+    name: "copy_serde_json_build_out",
+    srcs: ["out/*"],
+    cmd: "cp $(in) $(genDir)",
+    out: [
+        "private.rs",
+        "private_test.rs",
+    ],
+}
+
 rust_library {
     name: "libserde_json",
     host_supported: true,
     crate_name: "serde_json",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.154",
+    cargo_pkg_version: "1.0.157",
     crate_root: "src/lib.rs",
+    srcs: [":copy_serde_json_build_out"],
     edition: "2021",
     features: [
         "default",
@@ -48,8 +59,9 @@ rust_library {
     host_supported: true,
     crate_name: "serde_json",
     cargo_env_compat: true,
-    cargo_pkg_version: "1.0.154",
+    cargo_pkg_version: "1.0.157",
     crate_root: "src/lib.rs",
+    srcs: [":copy_serde_json_build_out"],
     edition: "2021",
     features: [
         "arbitrary_precision",
