@@ -1180,13 +1180,13 @@ dependencies = [
 
 [[package]]
 name = "arm-gic"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aae38b5192f8463cef6c94ec9804774c2b106b16b0bb7c41401f9457d5e99229"
+checksum = "c515ae78e71b0da6996b07c9afc2be190df9f60a631fe201d3be991d1e3e7c17"
 dependencies = [
  "arm-sysregs",
  "bitflags 2.13.2",
- "safe-mmio 0.3.2",
+ "safe-mmio 0.4.0",
  "thiserror 2.0.21",
  "zerocopy",
 ]
