@@ -22,11 +22,6 @@ rust_library {
     cargo_pkg_version: "2.13.2",
     crate_root: "src/lib.rs",
     edition: "2021",
-    target: {
-        windows: {
-            enabled: true,
-        },
-    },
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
@@ -36,9 +31,19 @@ rust_library {
     product_available: true,
     recovery_available: true,
     vendor_available: true,
+    vendor_ramdisk_available: true,
+    ramdisk_available: true,
     min_sdk_version: "29",
     no_std: {
         enabled: true,
+    },
+    target: {
+        linux_bionic: {
+            enabled: true,
+        },
+        windows: {
+            enabled: true,
+        },
     },
 }
 

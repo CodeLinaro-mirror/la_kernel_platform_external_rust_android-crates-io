@@ -6,7 +6,7 @@
         "libtrybuild"
       ],
       "rulesmk_patch": "patches/rules.mk.diff",
-      "target_windows": true
+      "add_module_block": "target.bp.fragment"
     }
   },
   "variants": [
@@ -23,6 +23,8 @@
   "run_cargo": false,
   "generate_rulesmk": true,
   "recovery_available": true,
+  "ramdisk_available": true,
+  "vendor_ramdisk_available": true,
   "native_bridge_supported": true,
   "ota_recovery_ramdisk_available": true
 }

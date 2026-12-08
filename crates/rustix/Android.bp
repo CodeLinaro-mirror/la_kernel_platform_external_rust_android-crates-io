@@ -15,6 +15,7 @@ license {
 
 rust_library {
     name: "librustix",
+    defaults: ["rust_baremetal_nostd_defaults"],
     host_supported: true,
     crate_name: "rustix",
     cargo_env_compat: true,
@@ -43,6 +44,11 @@ rust_library {
         "use-libc-auxv",
     ],
     cfgs: [
+        "alloc_c_string",
+        "alloc_ffi",
+        "core_c_str",
+        "core_ffi_c",
+        "error_in_core",
         "libc",
         "lower_upper_exp_for_non_zero",
         "rustc_diagnostics",
@@ -59,9 +65,37 @@ rust_library {
         "//apex_available:platform",
         "//apex_available:anyapex",
     ],
+    native_bridge_supported: true,
+    ota_recovery_ramdisk_available: true,
     product_available: true,
+    recovery_available: true,
     vendor_available: true,
-    min_sdk_version: "30",
+    vendor_ramdisk_available: true,
+    ramdisk_available: true,
+    min_sdk_version: "29",
+    no_std: {
+        features: [
+            "alloc",
+            "event",
+            "fs",
+            "libc",
+            "libc_errno",
+            "mm",
+            "mount",
+            "net",
+            "param",
+            "pipe",
+            "process",
+            "pty",
+            "stdio",
+            "termios",
+            "thread",
+            "time",
+            "use-libc",
+            "use-libc-auxv",
+        ],
+        enabled: true,
+    },
     target: {
         linux: {
             cfgs: [
@@ -74,6 +108,9 @@ rust_library {
                 "linux_kernel",
                 "linux_like",
             ],
+        },
+        linux_bionic: {
+            enabled: true,
         },
         darwin: {
             cfgs: [
