@@ -221,7 +221,7 @@ dependencies = [
  "android-chrono-tz",
  "android_bp",
  "android_log-sys",
- "android_logger 0.15.1",
+ "android_logger",
  "anes 0.2.1",
  "annotate-snippets",
  "anstream",
@@ -943,18 +943,6 @@ name = "android_log-sys"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "84521a3cf562bc62942e294181d9eef17eb38ceb8c68677bc49f144e4c3d4f8d"
-
-[[package]]
-name = "android_logger"
-version = "0.13.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c494134f746c14dc653a35a4ea5aca24ac368529da5370ecf41fe0341c35772f"
-dependencies = [
- "android_log-sys",
- "env_logger 0.10.2",
- "log",
- "once_cell",
-]
 
 [[package]]
 name = "android_logger"
@@ -2957,9 +2945,9 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "dc_bundle"
-version = "0.39.6"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f5e85fdecae9eff85dd2c3361c49c23218ae12990362a12fb1dd4f0be2cf654"
+checksum = "c5d4b75eeb375dad649557dd1347fe8f5cd5b7ba0c077c72762b1f3861035704"
 dependencies = [
  "log",
  "protobuf 3.7.2",
@@ -2971,14 +2959,13 @@ dependencies = [
 
 [[package]]
 name = "dc_figma_import"
-version = "0.39.6"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20c52f4941bbb209785b06837d4e10f3bf66e303f7c7bd84dd33b4485a153d1f"
+checksum = "568392c264ab4f46ef77387e06bb286738c9be0168e6c41d3df10392fe603458"
 dependencies = [
  "anyhow",
  "dc_bundle",
  "dc_layout",
- "env_logger 0.10.2",
  "futures",
  "image 0.25.10",
  "log",
@@ -2998,11 +2985,11 @@ dependencies = [
 
 [[package]]
 name = "dc_jni"
-version = "0.39.6"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecc22ee48494d49f244353ab1de6f3b02570f17d8a13c7e2c2a05bb07f153dc7"
+checksum = "bbbc76f76789f32a5acf046d60fa4a8a56b1d75408110172752316addad3117d"
 dependencies = [
- "android_logger 0.13.3",
+ "android_logger",
  "bytes",
  "dc_bundle",
  "dc_figma_import",
@@ -3019,11 +3006,11 @@ dependencies = [
 
 [[package]]
 name = "dc_layout"
-version = "0.39.6"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7102749a83328b17879da963e7ca126d47b9a4c07a3a1ebdaac9ba106f58158b"
+checksum = "cafa60ad59b09cad19be08e50ee848b22acf79da9a451c0a0e3e63d9e40fd044"
 dependencies = [
- "android_logger 0.13.3",
+ "android_logger",
  "dc_bundle",
  "log",
  "protobuf 3.7.2",
@@ -3034,9 +3021,9 @@ dependencies = [
 
 [[package]]
 name = "dc_squoosh_animation"
-version = "0.39.6"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee91bae3b1f699fa1b496533d48c3294b503f7373b0b53749d0cc51f55756563"
+checksum = "9f3e37b3954ad31ca8eb4d103bdbbcb503790f43ff239e6435f181db519a6596"
 dependencies = [
  "dc_bundle",
  "log",
@@ -3046,9 +3033,9 @@ dependencies = [
 
 [[package]]
 name = "dc_squoosh_parser"
-version = "0.39.6"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5ba63e1ab36637b0d620e7a9cd5a06f8eeed98a680e1ed8a2e9ee93f5031b16"
+checksum = "a699b256afd8ff5a23b2dda17ed87c38c2f578ad8bd69970c05e7c7d09e4b1aa"
 dependencies = [
  "dc_squoosh_animation",
  "log",
