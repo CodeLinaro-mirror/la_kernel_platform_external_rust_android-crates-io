@@ -1,17 +1,17 @@
 name: "ahash"
 description: "A non-cryptographic hash function using AES-NI for high performance"
 third_party {
-  version: "0.8.15"
+  version: "0.8.16"
   license_type: NOTICE
   last_upgrade_date {
     year: 2026
-    month: 11
-    day: 30
+    month: 12
+    day: 8
   }
   homepage: "https://crates.io/crates/ahash"
   identifier {
     type: "crates.io"
     value: "ahash"
-    version: "0.8.15"
+    version: "0.8.16"
   }
 }
