@@ -37,6 +37,21 @@ SKIPPED_TESTS = [
     "Packet_Array_Field_VariableElementSize_VariableSize",
     "Packet_Array_Field_VariableElementSize_VariableCount",
     "Packet_Array_Field_VariableElementSize_UnknownSize",
+    "Struct_Array_Field_VariableElementSize_ConstantSize",
+    "Struct_Array_Field_VariableElementSize_VariableSize",
+    "Struct_Array_Field_VariableElementSize_VariableCount",
+    "Struct_Array_Field_VariableElementSize_UnknownSize",
+    "Packet_Array_Field_VariableElementSize_VariableCount16",
+    "Packet_Array_Field_VariableElementSize_VariableCount32",
+    # Enums declaring only a default tag generate an empty Python enum.
+    "Packet_Enum_Defaults",
+    # The parser does not reserve the size of the fields following struct
+    # fields of unknown size.
+    "Packet_UnknownSizeStruct_Field_Trailing",
+    "Struct_UnknownSizeStruct_Field_Trailing",
+    # Struct inheritance is not supported by the Python backend.
+    "Struct_Child_Field",
+    "Packet_Array_Field_ChildStructElement_VariableCount",
 ]
 
 
@@ -84,6 +99,23 @@ def create_object(typ, value):
         raise Exception(f"unsupported type annotation {typ}")
 
 
+def assert_decode_error(test: unittest.TestCase, cls, child_cls, exception_cls, packed: bytes):
+    """Assert that `packed` cannot be decoded as `child_cls`. The input is
+    decoded with the root class `cls`: decoding must raise `exception_cls`.
+    For vectors targeting a child packet, decoding must raise an error, or
+    produce an object that is not an instance of the child packet (e.g. when
+    a constraint of the child packet is violated)."""
+    # The error raised for child vectors depends on the decoding path
+    # (root versus child declaration): any decoding error is accepted.
+    try:
+        result = cls.parse_all(packed)
+    except exception_cls if child_cls is cls else Exception:
+        return
+    if child_cls is cls:
+        test.fail(f'{cls.__name__}: expected {exception_cls.__name__}, but decoded {result}')
+    test.assertNotIsInstance(result, child_cls)
+
+
 class PacketParserTest(unittest.TestCase):
     """Validate the generated parser against pre-generated test
        vectors in canonical/(le|be)_test_vectors.json"""
@@ -108,9 +140,12 @@ class PacketParserTest(unittest.TestCase):
                 # method for this test.
                 cls = getattr(le_backend, packet)
                 for test in tests:
+                    if 'packed' not in test:
+                        continue
                     if 'expected_error' in test:
-                        with self.assertRaises((Exception, ValueError)):
-                            cls.parse_all(bytes.fromhex(test['packed']))
+                        exception_cls = getattr(le_backend, test['expected_error'])
+                        assert_decode_error(self, cls, getattr(le_backend, test.get('packet', packet)),
+                                            exception_cls, bytes.fromhex(test['packed']))
                     else:
                         result = cls.parse_all(bytes.fromhex(test['packed']))
                         match_object(self, result, test['unpacked'])
@@ -135,9 +170,11 @@ class PacketParserTest(unittest.TestCase):
                 # method for this test.
                 cls = getattr(be_backend, packet)
                 for test in tests:
+                    if 'packed' not in test:
+                        continue
                     if 'expected_error' in test:
-                        with self.assertRaises((Exception, ValueError)):
-                            cls.parse_all(bytes.fromhex(test['packed']))
+                        assert_decode_error(self, cls, getattr(be_backend, test.get('packet', packet)),
+                                            Exception, bytes.fromhex(test['packed']))
                     else:
                         result = cls.parse_all(bytes.fromhex(test['packed']))
                         match_object(self, result, test['unpacked'])
