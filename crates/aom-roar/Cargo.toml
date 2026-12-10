@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.92.0"
 name = "aom-roar"
-version = "1.1.0"
+version = "1.2.0"
 build = false
 autolib = false
 autobins = false
@@ -45,6 +45,10 @@ path = "bin/generate_binaural_filters.rs"
 [[test]]
 name = "allocation_tests"
 path = "tests/allocation_tests.rs"
+
+[[test]]
+name = "binaural_rendering_test"
+path = "tests/binaural_rendering_test.rs"
 
 [[test]]
 name = "channel_based_rendering_test"
@@ -84,7 +88,7 @@ version = "3.5.1"
 version = "6.4.1"
 
 [dev-dependencies.googletest]
-version = "0.14.3"
+version = "0.14.4"
 
 [dev-dependencies.rstest]
 version = "0.17.0"

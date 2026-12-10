@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -59,6 +60,12 @@ uint32_t oar_get_number_of_audio_elements(const roar_t* oar);
 
 namespace roar_equivalence_testing {
 
+struct RoarDeleter {
+  void operator()(roar_t* roar) const { roar_destroy(roar); }
+};
+
+using RoarPtr = std::unique_ptr<roar_t, RoarDeleter>;
+
 // Returns all valid ambisonic orders.
 std::vector<roar_hoa_t> GetAllAmbisonicOrders();
 
@@ -67,6 +74,9 @@ std::vector<roar_layout_t> GetAllChannelBasedInputs();
 
 // Returns all valid output layouts (including binaural).
 std::vector<roar_layout_t> GetAllOutputLayouts();
+
+// Returns all valid loudspeaker layouts.
+std::vector<roar_layout_t> GetAllLoudspeakerLayouts();
 
 // Returns all valid output layouts, wrapped into the config.
 std::vector<roar_config_t> GetAllOutputConfigs(
