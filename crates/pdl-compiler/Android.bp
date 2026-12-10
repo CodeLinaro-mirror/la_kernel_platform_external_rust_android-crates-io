@@ -18,7 +18,7 @@ rust_library_host {
     host_cross_supported: false,
     crate_name: "pdl_compiler",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.5.2",
+    cargo_pkg_version: "0.6.1",
     crate_root: "src/lib.rs",
     edition: "2024",
     features: [
@@ -51,7 +51,7 @@ rust_binary_host {
     host_cross_supported: false,
     crate_name: "pdlc",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.5.2",
+    cargo_pkg_version: "0.6.1",
     crate_root: "src/main.rs",
     edition: "2024",
     features: [
@@ -109,12 +109,11 @@ genrule_defaults {
 }
 
 // Defaults for PDL C++ backend generation.
+// The C++ backend is built into pdlc: use
+// `$(location :pdlc) --output-format cxx [options] $(in) > $(out)`.
 genrule_defaults {
     name: "pdl_cxx_generator_defaults",
-    tools: [
-        ":pdlc",
-        ":pdl_cxx_generator",
-    ],
+    tools: [":pdlc"],
 }
 
 filegroup {
@@ -218,15 +217,14 @@ genrule {
         " --exclude-declaration Struct_Checksum_Field_FromStart" +
         " --exclude-declaration Struct_Checksum_Field_FromEnd_" +
         " --exclude-declaration Struct_Checksum_Field_FromEnd" +
-        " --exclude-declaration PartialParent5" +
-        " --exclude-declaration PartialParent12" +
-        " --exclude-declaration PartialChild5_A" +
-        " --exclude-declaration PartialChild5_B" +
-        " --exclude-declaration PartialChild12_A" +
-        " --exclude-declaration PartialChild12_B" +
         " --exclude-declaration Packet_Array_Field_UnsizedElement_SizeModifier" +
         " --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier_" +
         " --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier" +
+        " --exclude-declaration Packet_Array_ElementSize_UnsizedCustomField" +
+        " --exclude-declaration Packet_Array_ElementSize_SizedCustomField" +
+        " --exclude-declaration ArraySizeChild" +
+        " --exclude-declaration ArrayCountChild" +
+        " --exclude-declaration PackedGrandChild" +
         " $(location tests/canonical/le_test_file.pdl) > $(out);" +
         "$(location :pdlc) $(location tests/canonical/le_test_file.pdl) --test-file $(location tests/canonical/le_test_vectors.json) --output-format rust >> $(out)",
     srcs: [
@@ -255,6 +253,11 @@ genrule {
         " --exclude-declaration Packet_Array_Field_UnsizedElement_SizeModifier" +
         " --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier_" +
         " --exclude-declaration Struct_Array_Field_UnsizedElement_SizeModifier" +
+        " --exclude-declaration Packet_Array_ElementSize_UnsizedCustomField" +
+        " --exclude-declaration Packet_Array_ElementSize_SizedCustomField" +
+        " --exclude-declaration ArraySizeChild" +
+        " --exclude-declaration ArrayCountChild" +
+        " --exclude-declaration PackedGrandChild" +
         " $(location :pdl_be_test_file) > $(out);" +
         "$(location :pdlc) $(location :pdl_be_test_file) --test-file $(location tests/canonical/be_test_vectors.json) --output-format rust >> $(out)",
     srcs: [
@@ -301,18 +304,25 @@ rust_test_host {
 // little endian test file located at tests/canonical/le_test_file.pdl.
 genrule {
     name: "pdl_python_generator_le_test_gen",
-    defaults: ["pdl_python_generator_defaults"],
-    cmd: "set -o pipefail;" +
-        " $(location :pdlc) $(in) |" +
-        " $(location :pdl_python_generator)" +
+    cmd: "$(location :pdlc)" +
+        " --output-format python" +
+        " --custom-field tests.custom_types" +
         " --exclude-declaration Packet_Array_Field_VariableElementSize_ConstantSize" +
         " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableSize" +
         " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableCount" +
         " --exclude-declaration Packet_Array_Field_VariableElementSize_UnknownSize" +
-        " --output $(out) --custom-type-location tests.custom_types",
-    tool_files: [
-        "tests/custom_types.py",
-    ],
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_ConstantSize_" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_ConstantSize" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_VariableSize_" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_VariableSize" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_VariableCount_" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_VariableCount" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_UnknownSize_" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_UnknownSize" +
+        " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableCount16" +
+        " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableCount32" +
+        " $(in) > $(out)",
+    tools: [":pdlc"],
     srcs: [
         "tests/canonical/le_test_file.pdl",
     ],
@@ -325,18 +335,25 @@ genrule {
 // file derived from tests/canonical/le_test_file.pdl.
 genrule {
     name: "pdl_python_generator_be_test_gen",
-    defaults: ["pdl_python_generator_defaults"],
-    cmd: "set -o pipefail;" +
-        " $(location :pdlc) $(in) |" +
-        " $(location :pdl_python_generator)" +
+    cmd: "$(location :pdlc)" +
+        " --output-format python" +
+        " --custom-field tests.custom_types" +
         " --exclude-declaration Packet_Array_Field_VariableElementSize_ConstantSize" +
         " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableSize" +
         " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableCount" +
         " --exclude-declaration Packet_Array_Field_VariableElementSize_UnknownSize" +
-        " --output $(out) --custom-type-location tests.custom_types",
-    tool_files: [
-        "tests/custom_types.py",
-    ],
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_ConstantSize_" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_ConstantSize" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_VariableSize_" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_VariableSize" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_VariableCount_" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_VariableCount" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_UnknownSize_" +
+        " --exclude-declaration Struct_Array_Field_VariableElementSize_UnknownSize" +
+        " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableCount16" +
+        " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableCount32" +
+        " $(in) > $(out)",
+    tools: [":pdlc"],
     srcs: [
         ":pdl_be_test_file",
     ],
@@ -373,9 +390,8 @@ python_test_host {
 genrule {
     name: "pdl_cxx_canonical_le_src_gen",
     defaults: ["pdl_cxx_generator_defaults"],
-    cmd: "set -o pipefail;" +
-        " $(location :pdlc) $(in) |" +
-        " $(location :pdl_cxx_generator)" +
+    cmd: "$(location :pdlc)" +
+        " --output-format cxx" +
         " --exclude-declaration Packet_Custom_Field_ConstantSize" +
         " --exclude-declaration Packet_Custom_Field_VariableSize" +
         " --exclude-declaration Packet_Checksum_Field_FromStart" +
@@ -384,22 +400,12 @@ genrule {
         " --exclude-declaration Struct_Custom_Field_VariableSize" +
         " --exclude-declaration Struct_Checksum_Field_FromStart" +
         " --exclude-declaration Struct_Checksum_Field_FromEnd" +
-        " --exclude-declaration Packet_Array_Field_VariableElementSize_ConstantSize" +
-        " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableSize" +
-        " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableCount" +
-        " --exclude-declaration Packet_Array_Field_VariableElementSize_UnknownSize" +
         " --exclude-declaration Struct_Custom_Field_ConstantSize_" +
         " --exclude-declaration Struct_Custom_Field_VariableSize_" +
         " --exclude-declaration Struct_Checksum_Field_FromStart_" +
         " --exclude-declaration Struct_Checksum_Field_FromEnd_" +
-        " --exclude-declaration PartialParent5" +
-        " --exclude-declaration PartialChild5_A" +
-        " --exclude-declaration PartialChild5_B" +
-        " --exclude-declaration PartialParent12" +
-        " --exclude-declaration PartialChild12_A" +
-        " --exclude-declaration PartialChild12_B" +
         " --namespace le_test" +
-        " --output $(out)",
+        " $(in) > $(out)",
     srcs: [
         "tests/canonical/le_test_file.pdl",
     ],
@@ -444,9 +450,8 @@ genrule {
 genrule {
     name: "pdl_cxx_canonical_be_src_gen",
     defaults: ["pdl_cxx_generator_defaults"],
-    cmd: "set -o pipefail;" +
-        " $(location :pdlc) $(in) |" +
-        " $(location :pdl_cxx_generator)" +
+    cmd: "$(location :pdlc)" +
+        " --output-format cxx" +
         " --exclude-declaration Packet_Custom_Field_ConstantSize" +
         " --exclude-declaration Packet_Custom_Field_VariableSize" +
         " --exclude-declaration Packet_Checksum_Field_FromStart" +
@@ -455,22 +460,12 @@ genrule {
         " --exclude-declaration Struct_Custom_Field_VariableSize" +
         " --exclude-declaration Struct_Checksum_Field_FromStart" +
         " --exclude-declaration Struct_Checksum_Field_FromEnd" +
-        " --exclude-declaration Packet_Array_Field_VariableElementSize_ConstantSize" +
-        " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableSize" +
-        " --exclude-declaration Packet_Array_Field_VariableElementSize_VariableCount" +
-        " --exclude-declaration Packet_Array_Field_VariableElementSize_UnknownSize" +
         " --exclude-declaration Struct_Custom_Field_ConstantSize_" +
         " --exclude-declaration Struct_Custom_Field_VariableSize_" +
         " --exclude-declaration Struct_Checksum_Field_FromStart_" +
         " --exclude-declaration Struct_Checksum_Field_FromEnd_" +
-        " --exclude-declaration PartialParent5" +
-        " --exclude-declaration PartialChild5_A" +
-        " --exclude-declaration PartialChild5_B" +
-        " --exclude-declaration PartialParent12" +
-        " --exclude-declaration PartialChild12_A" +
-        " --exclude-declaration PartialChild12_B" +
         " --namespace be_test" +
-        " --output $(out)",
+        " $(in) > $(out)",
     srcs: [
         ":pdl_be_test_file",
     ],
@@ -514,6 +509,11 @@ genrule {
 // pre-generated binary inputs.
 cc_test_host {
     name: "pdl_cxx_generator_test",
+    cflags: [
+        // The test generator emits unsuffixed decimal literals
+        // for 64-bit values (e.g. 18446744073709551615).
+        "-Wno-implicitly-unsigned-literal",
+    ],
     local_include_dirs: [
         "scripts",
     ],
@@ -528,4 +528,12 @@ cc_test_host {
     static_libs: [
         "libgtest",
     ],
+}
+
+// Unit tests of the C++ packet runtime.
+cc_test_host {
+    name: "pdl_cxx_runtime_test",
+    srcs: ["tests/cxx_runtime_test.cc"],
+    header_libs: ["pdl_cxx_packet_runtime"],
+    static_libs: ["libgtest"],
 }

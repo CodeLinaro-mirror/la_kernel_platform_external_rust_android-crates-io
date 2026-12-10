@@ -96,6 +96,10 @@ fn get_test_cases(file: &str, exclude_packets: &[String]) -> Result<Vec<Packet>,
             if t.packet.as_ref().is_some_and(|p| exclude_packets.contains(p)) {
                 return false;
             }
+            // Skip negative serialization test vectors.
+            if t.packed.is_none() {
+                return false;
+            }
             true
         });
     }
@@ -112,12 +116,18 @@ impl JavaFile<HashMap<String, Decl>> for JavaTest {
                 $(for packet in self.0.iter() => $(packet.generate(&context)))
 
                 public static void main(String[] args) {
+                    int failures = 0;
                     $(for packet in self.0.iter() {
                         $(for (i, test) in packet.tests.iter().enumerate() {
                             $(if test.expected_error.is_some() {
                                 System.out.println("┌─[TEST] " + $(quoted(&packet.name)) + " invalid " + $i);
-                                TEST_$(&packet.name).testDecodeInvalid$i();
-                                System.out.println("└─[PASS]");
+                                try {
+                                    TEST_$(&packet.name).testDecodeInvalid$i();
+                                    System.out.println("└─[PASS]");
+                                } catch (AssertionError e) {
+                                    System.out.println("└─[FAIL] " + e.getMessage());
+                                    failures++;
+                                }
                             } else {
                                 System.out.println("┌─[TEST] " + $(quoted(&packet.name)) + $i);
                                 TEST_$(&packet.name).testEncode$i();
@@ -126,6 +136,10 @@ impl JavaFile<HashMap<String, Decl>> for JavaTest {
                             })
                         })
                     })
+                    if (failures > 0) {
+                        System.out.println(failures + " invalid test vector(s) were not rejected");
+                        System.exit(1);
+                    }
                     System.out.println("All tests passed!");
                 }
             }
@@ -159,8 +173,10 @@ impl TestVector {
     ) -> impl FormatInto<Java> + 'a {
         let maybe_child = self.packet.as_ref().unwrap_or(id);
 
+        let packed = self.packed.as_deref().unwrap();
+
         quote_fn! {
-            $(java::block_comment(iter::once(format!("0x{}", &self.packed))))$['\n']
+            $(java::block_comment(iter::once(format!("0x{packed}"))))$['\n']
             static void testEncode$test_id() {
                 $(Class::name_from_id(maybe_child)) packet = $(build_packet_from_fields(
                     self.packet.as_ref().unwrap_or(id),
@@ -168,7 +184,7 @@ impl TestVector {
                     decls
                 ));
                 byte[] encodedPacket = packet.toBytes();
-                byte[] expectedBytes = $(hex_to_array(&self.packed));
+                byte[] expectedBytes = $(hex_to_array(packed));
                 assert $(&*import::ARRAYS).equals(expectedBytes, encodedPacket);
             }
         }
@@ -182,17 +198,22 @@ impl TestVector {
     ) -> impl FormatInto<Java> + 'a {
         let packet_name = format!(
             "{}{}",
-            if self.unpacked.as_ref().unwrap().as_object().unwrap().contains_key("payload") { "Unknown" } else { "" },
+            if self.unpacked.as_ref().unwrap().as_object().unwrap().contains_key("payload") {
+                "Unknown"
+            } else {
+                ""
+            },
             self.packet
                 .as_ref()
                 .map(|child_id| Class::name_from_id(child_id))
                 .unwrap_or(Class::name_from_id(id))
         );
+        let packed = self.packed.as_deref().unwrap();
 
         quote_fn! {
             $(java::block_comment(iter::once(format!("{}", self.unpacked.as_ref().unwrap()))))$['\n']
             static void testDecode$test_id() {
-                $(&packet_name) decodedPacket = $(&packet_name).fromBytes($(hex_to_array(&self.packed)));
+                $(&packet_name) decodedPacket = $(&packet_name).fromBytes($(hex_to_array(packed)));
                 $(self.gen_asserts_for_fields(id, decls))
             }
         }
@@ -208,14 +229,22 @@ impl TestVector {
             .as_ref()
             .map(|child_id| Class::name_from_id(child_id))
             .unwrap_or(Class::name_from_id(id));
+        let packed = self.packed.as_deref().unwrap();
 
         quote_fn! {
             static void testDecodeInvalid$test_id() {
+                // Decoding must fail, or return an object which is not an
+                // instance of the tested packet: `fromBytes` resolves to the
+                // parent declaration for child packets that do not declare
+                // their own (e.g. children with a payload).
+                Object decoded;
                 try {
-                    $(&packet_name).fromBytes($(hex_to_array(&self.packed)));
-                    throw new AssertionError("Expected exception");
+                    decoded = $(&packet_name).fromBytes($(hex_to_array(packed)));
                 } catch (Exception e) {
-                    // expected
+                    return;
+                }
+                if (decoded instanceof $(&packet_name)) {
+                    throw new AssertionError("Expected exception");
                 }
             }
         }
@@ -307,7 +336,7 @@ impl Field {
             FieldDesc::Scalar { .. } | FieldDesc::Size { .. } | FieldDesc::Count { .. } => {
                 quote!($field == $other)
             }
-            FieldDesc::Body | FieldDesc::Payload { .. } | FieldDesc::Array { .. } => {
+            FieldDesc::Payload { .. } | FieldDesc::Array { .. } => {
                 quote!(Arrays.equals($field, $other))
             }
             FieldDesc::Typedef { .. } | FieldDesc::FixedEnum { .. } => {
@@ -398,7 +427,6 @@ fn json_id_to_field<'a>(field_id: &'a str, mut fields: Iter<'a, Field>) -> Optio
     fields.find(|field| match field.desc {
         _ if field.id().is_some_and(|id| id == field_id) => true,
         FieldDesc::Payload { .. } if field_id == "payload" => true,
-        FieldDesc::Body if field_id == "body" => true,
         _ => false,
     })
 }
