@@ -7702,9 +7702,9 @@ dependencies = [
 
 [[package]]
 name = "pdl-compiler"
-version = "0.5.2"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9eef2e2c3cc7af6282f40085b33e37ae48f0ea23082bffdb01ed061df12b0a4"
+checksum = "e02c8dc7275a634c48aa0cf0cffb9291c5321d9a6fb765a634232be4d0691094"
 dependencies = [
  "argh",
  "codespan-reporting",
@@ -7721,9 +7721,9 @@ dependencies = [
 
 [[package]]
 name = "pdl-runtime"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ba295ad92bae1d85d1bd85853c51e7ea10a0eb8ffd30948822d1a7b26ed0666"
+checksum = "4bc5f28e8810c0587f7deebbd14282e5d4a2b8eb52aa4b7af039dccd687d5a40"
 dependencies = [
  "bytes",
  "thiserror 1.0.69",

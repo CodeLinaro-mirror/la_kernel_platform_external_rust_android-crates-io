@@ -39,8 +39,21 @@ def generate_packet_parser_test(parser_test_suite: str, packet: ast.PacketDeclar
     """Generate the implementation of unit tests for the selected packet."""
 
     def parse_packet(packet: ast.PacketDeclaration) -> str:
-        parent = parse_packet(packet.parent) if packet.parent else "input"
-        return f"{packet.id}View::Create({parent})"
+        """Return a lambda expression decoding the packet `packet` from the
+        `input` slice, through the chain of parent packet views."""
+        chain = []
+        while packet:
+            chain.insert(0, packet)
+            packet = packet.parent
+        lines = [f"[&]() -> std::optional<{chain[-1].id}View> {{"]
+        parent = "input"
+        for n, decl in enumerate(chain[:-1]):
+            lines.append(f"    auto view{n} = {decl.id}View::Decode({parent});")
+            lines.append(f"    if (!view{n}.has_value()) return std::nullopt;")
+            parent = f"*view{n}"
+        lines.append(f"    return {chain[-1].id}View::Decode({parent});")
+        lines.append("}()")
+        return '\n'.join(lines)
 
     def input_bytes(input: str) -> List[str]:
         input = bytes.fromhex(input)
@@ -83,7 +96,8 @@ def generate_packet_parser_test(parser_test_suite: str, packet: ast.PacketDeclar
                 checks.append(f"ASSERT_TRUE(!{get_field(decl, var, id)}.has_value());")
 
             elif isinstance(field, ast.TypedefField) and field.cond and value is not None:
-                checks.append(f"{field.type_id} const& {field_var} = {get_field(decl, var, id)}.value();")
+                checks.append(f"auto opt_{field_var} = {get_field(decl, var, id)};")
+                checks.append(f"{field.type_id} const& {field_var} = opt_{field_var}.value();")
                 checks.extend(check_members(field.type, field_var, value))
 
             elif isinstance(field, ast.TypedefField):
@@ -95,7 +109,7 @@ def generate_packet_parser_test(parser_test_suite: str, packet: ast.PacketDeclar
                 for i in range(0, len(value), 16):
                     checks.append('    ' + ' '.join([f"0x{v:x}," for v in value[i:i + 16]]))
                 checks.append("};")
-                checks.append(f"ASSERT_EQ({get_field(decl, var, id)}, expected_{field_var});")
+                checks.append(f"ASSERT_EQ({get_field(decl, var, id)}.bytes(), expected_{field_var});")
 
             elif isinstance(field, ast.ArrayField) and field.size and field.width:
                 checks.append(f"std::array<{get_cxx_scalar_type(field.width)}, {field.size}> expected_{field_var} {{")
@@ -146,8 +160,15 @@ def generate_packet_parser_test(parser_test_suite: str, packet: ast.PacketDeclar
 
     generated_tests = []
     for (test_nr, test) in enumerate(tests):
+        if 'packed' not in test:
+            continue
+
         child_packet_id = test.get('packet', packet.id)
         child_packet = packet.file.packet_scope[child_packet_id]
+
+        # TODO validate array elements in packet declarations.
+        if child_packet_id == 'Packet_Array_Field_EnumElement_ConstantSize' and 'expected_error' in test:
+            continue
 
         if 'expected_error' in test:
             generated_tests.append(
@@ -157,15 +178,15 @@ def generate_packet_parser_test(parser_test_suite: str, packet: ast.PacketDeclar
                     pdl::packet::slice input(std::shared_ptr<std::vector<uint8_t>>(new std::vector<uint8_t> {{
                         {input_bytes}
                     }}));
-                    {child_packet_id}View packet = {parse_packet};
-                    ASSERT_FALSE(packet.IsValid());
+                    std::optional<{child_packet_id}View> packet = {parse_packet};
+                    ASSERT_FALSE(packet.has_value());
                 }}
                 """).format(parser_test_suite=parser_test_suite,
                             packet_id=packet.id,
                             child_packet_id=child_packet_id,
                             test_nr=test_nr,
                             input_bytes=indent(input_bytes(test['packed']), 2),
-                            parse_packet=parse_packet(child_packet)))
+                            parse_packet=indent(parse_packet(child_packet), 1)))
         else:
             generated_tests.append(
                 dedent("""\
@@ -174,8 +195,9 @@ def generate_packet_parser_test(parser_test_suite: str, packet: ast.PacketDeclar
                     pdl::packet::slice input(std::shared_ptr<std::vector<uint8_t>>(new std::vector<uint8_t> {{
                         {input_bytes}
                     }}));
-                    {child_packet_id}View packet = {parse_packet};
-                    ASSERT_TRUE(packet.IsValid());
+                    std::optional<{child_packet_id}View> view = {parse_packet};
+                    ASSERT_TRUE(view.has_value());
+                    {child_packet_id}View const& packet = *view;
                     {checks}
                 }}
                 """).format(parser_test_suite=parser_test_suite,
@@ -183,7 +205,7 @@ def generate_packet_parser_test(parser_test_suite: str, packet: ast.PacketDeclar
                             child_packet_id=child_packet_id,
                             test_nr=test_nr,
                             input_bytes=indent(input_bytes(test['packed']), 2),
-                            parse_packet=parse_packet(child_packet),
+                            parse_packet=indent(parse_packet(child_packet), 1),
                             checks=indent(check_members(packet, 'packet', test['unpacked']), 1)))
 
     return ''.join(generated_tests)
@@ -303,31 +325,51 @@ def generate_packet_serializer_test(serializer_test_suite: str, packet: ast.Pack
 
     generated_tests = []
     for (test_nr, test) in enumerate(tests):
-        if 'expected_error' in test:
+        if 'unpacked' not in test:
             continue
 
         child_packet_id = test.get('packet', packet.id)
         child_packet = packet.file.packet_scope[child_packet_id]
 
         (built_packet, intermediate_declarations) = build_packet(child_packet, 'packet', test['unpacked'])
-        generated_tests.append(
-            dedent("""\
+        if 'expected_error' in test:
+            generated_tests.append(
+                dedent("""\
 
-            TEST_F({serializer_test_suite}, {packet_id}_Case{test_nr}) {{
-                std::vector<uint8_t> expected_output {{
-                    {output_bytes}
-                }};
-                {intermediate_declarations}
-                {child_packet_id}Builder packet = {built_packet};
-                ASSERT_EQ(packet.SerializeToBytes(), expected_output);
-            }}
-            """).format(serializer_test_suite=serializer_test_suite,
-                        packet_id=packet.id,
-                        child_packet_id=child_packet_id,
-                        test_nr=test_nr,
-                        output_bytes=indent(output_bytes(test['packed']), 2),
-                        built_packet=built_packet,
-                        intermediate_declarations=indent(intermediate_declarations, 1)))
+                TEST_F({serializer_test_suite}, {packet_id}_Invalid_Case{test_nr}) {{
+                    {intermediate_declarations}
+                    {child_packet_id}Builder packet = {built_packet};
+                    std::vector<uint8_t> output;
+                    ASSERT_FALSE(packet.Encode(output));
+                }}
+                """).format(serializer_test_suite=serializer_test_suite,
+                            packet_id=packet.id,
+                            child_packet_id=child_packet_id,
+                            test_nr=test_nr,
+                            built_packet=built_packet,
+                            intermediate_declarations=indent(intermediate_declarations, 1)))
+        else:
+            generated_tests.append(
+                dedent("""\
+
+                TEST_F({serializer_test_suite}, {packet_id}_Case{test_nr}) {{
+                    std::vector<uint8_t> expected_output {{
+                        {output_bytes}
+                    }};
+                    {intermediate_declarations}
+                    {child_packet_id}Builder packet = {built_packet};
+                    std::vector<uint8_t> output;
+                    ASSERT_TRUE(packet.Encode(output));
+                    ASSERT_EQ(output, expected_output);
+                    ASSERT_EQ(packet.EncodedSize(), output.size());
+                }}
+                """).format(serializer_test_suite=serializer_test_suite,
+                            packet_id=packet.id,
+                            child_packet_id=child_packet_id,
+                            test_nr=test_nr,
+                            output_bytes=indent(output_bytes(test['packed']), 2),
+                            built_packet=built_packet,
+                            intermediate_declarations=indent(intermediate_declarations, 1)))
 
     return ''.join(generated_tests)
 
@@ -347,12 +389,9 @@ def run(input: argparse.FileType, output: argparse.FileType, test_vectors: argpa
         'Packet_Checksum_Field_FromEnd',
         'Struct_Checksum_Field_FromStart',
         'Struct_Checksum_Field_FromEnd',
-        'PartialParent5',
-        'PartialParent12',
-        'Packet_Array_Field_VariableElementSize_ConstantSize',
-        'Packet_Array_Field_VariableElementSize_VariableSize',
-        'Packet_Array_Field_VariableElementSize_VariableCount',
-        'Packet_Array_Field_VariableElementSize_UnknownSize',
+        # The test generator does not support payload fields in structs.
+        'Struct_Payload_Field_VariableSize',
+        'Struct_Payload_Field_UnknownSize',
     ]
 
     output.write(

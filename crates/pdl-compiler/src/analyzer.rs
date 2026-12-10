@@ -82,6 +82,12 @@ impl std::ops::Add for Size {
     }
 }
 
+impl std::ops::AddAssign for Size {
+    fn add_assign(&mut self, rhs: Size) {
+        *self = *self + rhs;
+    }
+}
+
 impl std::ops::Mul for Size {
     type Output = Size;
     fn mul(self, rhs: Size) -> Self::Output {
@@ -180,7 +186,7 @@ impl fmt::Display for ErrorCode {
 
 impl From<ErrorCode> for String {
     fn from(code: ErrorCode) -> Self {
-        format!("{}", code)
+        format!("{code}")
     }
 }
 
@@ -242,24 +248,24 @@ impl<'d> Scope<'d> {
         let mut scope: Scope = Scope { file, typedef: Default::default() };
         let mut diagnostics: Diagnostics = Default::default();
         for decl in &file.declarations {
-            if let Some(id) = decl.id() {
-                if let Some(prev) = scope.typedef.insert(id.to_string(), decl) {
-                    diagnostics.push(
-                        Diagnostic::error()
-                            .with_code(ErrorCode::DuplicateDeclIdentifier)
-                            .with_message(format!(
-                                "redeclaration of {} identifier `{}`",
-                                decl.kind(),
-                                id
-                            ))
-                            .with_labels(vec![
-                                decl.loc.primary(),
-                                prev.loc
-                                    .secondary()
-                                    .with_message(format!("`{id}` is first declared here")),
-                            ]),
-                    )
-                }
+            if let Some(id) = decl.id()
+                && let Some(prev) = scope.typedef.insert(id.to_string(), decl)
+            {
+                diagnostics.push(
+                    Diagnostic::error()
+                        .with_code(ErrorCode::DuplicateDeclIdentifier)
+                        .with_message(format!(
+                            "redeclaration of {} identifier `{}`",
+                            decl.kind(),
+                            id
+                        ))
+                        .with_labels(vec![
+                            decl.loc.primary(),
+                            prev.loc
+                                .secondary()
+                                .with_message(format!("`{id}` is first declared here")),
+                        ]),
+                )
             }
         }
 
@@ -322,7 +328,6 @@ impl<'d> Scope<'d> {
             | FieldDesc::Size { .. }
             | FieldDesc::Count { .. }
             | FieldDesc::ElementSize { .. }
-            | FieldDesc::Body
             | FieldDesc::Payload { .. }
             | FieldDesc::FixedScalar { .. }
             | FieldDesc::Reserved { .. }
@@ -386,13 +391,12 @@ impl Schema {
                 // Sum the size of the non payload fields to get the
                 // declaration size. Lookup the payload field size.
                 match &field.desc {
-                    FieldDesc::Payload { .. } | FieldDesc::Body => payload_size = field_size,
+                    FieldDesc::Payload { .. } => payload_size = field_size,
                     _ => {
-                        decl_size = decl_size
-                            + match schema.padded_size.get(&field.key).unwrap() {
-                                Some(padding) => Size::Static(*padding),
-                                None => field_size,
-                            }
+                        decl_size += match schema.padded_size.get(&field.key).unwrap() {
+                            Some(padding) => Size::Static(*padding),
+                            None => field_size,
+                        }
                     }
                 }
             }
@@ -432,11 +436,9 @@ impl Schema {
                 | FieldDesc::Reserved { width }
                 | FieldDesc::Scalar { width, .. } => Size::Static(*width),
                 FieldDesc::Flag { .. } => Size::Static(1),
-                FieldDesc::Body | FieldDesc::Payload { .. } => {
+                FieldDesc::Payload { .. } => {
                     let has_payload_size = decl.fields().any(|field| match &field.desc {
-                        FieldDesc::Size { field_id, .. } => {
-                            field_id == "_body_" || field_id == "_payload_"
-                        }
+                        FieldDesc::Size { field_id, .. } => field_id == "_payload_",
                         _ => false,
                     });
                     if has_payload_size { Size::Dynamic } else { Size::Unknown }
@@ -666,13 +668,10 @@ fn check_decl_identifiers(file: &File, scope: &Scope) -> Result<File, Diagnostic
                                 .with_labels(vec![field.loc.primary()])
                                 .with_notes(vec!["hint: expected enum, struct, custom_field, or checksum identifier".to_owned()]),
                         ),
-                        Some(typedef_decl) =>
-                            // Not recursing on array type since it is allowed to
-                            // have recursive structures, e.g. nested TLV types.
-                            if matches!(&field.desc, FieldDesc::Typedef { .. }) ||
-                               matches!(&field.desc, FieldDesc::Array { size: Some(_), .. }) {
-                                bfs(typedef_decl, context, scope, diagnostics)
-                            }
+                        // Recurse on the element type of array fields as well:
+                        // recursive structures, e.g. nested TLV types, are
+                        // not supported by the code generators.
+                        Some(typedef_decl) => bfs(typedef_decl, context, scope, diagnostics),
                     }
                 }
                 // Ignore other fields.
@@ -765,24 +764,24 @@ fn check_field_identifiers(file: &File) -> Result<(), Diagnostics> {
     for decl in &file.declarations {
         let mut local_scope = HashMap::new();
         for field in decl.fields() {
-            if let Some(id) = field.id() {
-                if let Some(prev) = local_scope.insert(id.to_string(), field) {
-                    diagnostics.push(
-                        Diagnostic::error()
-                            .with_code(ErrorCode::DuplicateFieldIdentifier)
-                            .with_message(format!(
-                                "redeclaration of {} field identifier `{}`",
-                                field.kind(),
-                                id
-                            ))
-                            .with_labels(vec![
-                                field.loc.primary(),
-                                prev.loc
-                                    .secondary()
-                                    .with_message(format!("`{id}` is first declared here")),
-                            ]),
-                    )
-                }
+            if let Some(id) = field.id()
+                && let Some(prev) = local_scope.insert(id.to_string(), field)
+            {
+                diagnostics.push(
+                    Diagnostic::error()
+                        .with_code(ErrorCode::DuplicateFieldIdentifier)
+                        .with_message(format!(
+                            "redeclaration of {} field identifier `{}`",
+                            field.kind(),
+                            id
+                        ))
+                        .with_labels(vec![
+                            field.loc.primary(),
+                            prev.loc
+                                .secondary()
+                                .with_message(format!("`{id}` is first declared here")),
+                        ]),
+                )
             }
         }
     }
@@ -1280,21 +1279,19 @@ fn check_size_fields(file: &File) -> Result<(), Diagnostics> {
                     Some((&mut element_size_for_id, field_id, ErrorCode::DuplicateElementSizeField))
                 }
                 _ => None,
-            } {
-                if let Some(prev) = reverse_map.insert(field_id, field) {
-                    diagnostics.push(
-                        Diagnostic::error()
-                            .with_code(err)
-                            .with_message(format!("duplicate {} field", field.kind()))
-                            .with_labels(vec![
-                                field.loc.primary(),
-                                prev.loc.secondary().with_message(format!(
-                                    "{} is first declared here",
-                                    prev.kind()
-                                )),
-                            ]),
-                    )
-                }
+            } && let Some(prev) = reverse_map.insert(field_id, field)
+            {
+                diagnostics.push(
+                    Diagnostic::error()
+                        .with_code(err)
+                        .with_message(format!("duplicate {} field", field.kind()))
+                        .with_labels(vec![
+                            field.loc.primary(),
+                            prev.loc
+                                .secondary()
+                                .with_message(format!("{} is first declared here", prev.kind())),
+                        ]),
+                )
             }
 
             // Check for invalid size, count, or element size field identifiers.
@@ -1302,7 +1299,6 @@ fn check_size_fields(file: &File) -> Result<(), Diagnostics> {
                 FieldDesc::Size { field_id, .. } => {
                     match decl.fields().find(|field| match &field.desc {
                         FieldDesc::Payload { .. } => field_id == "_payload_",
-                        FieldDesc::Body => field_id == "_body_",
                         _ => field.id() == Some(field_id),
                     }) {
                         None => diagnostics.push(
@@ -1318,8 +1314,7 @@ fn check_size_fields(file: &File) -> Result<(), Diagnostics> {
                                     "hint: expected payload, body, or array identifier".to_owned(),
                                 ]),
                         ),
-                        Some(Field { desc: FieldDesc::Body, .. })
-                        | Some(Field { desc: FieldDesc::Payload { .. }, .. })
+                        Some(Field { desc: FieldDesc::Payload { .. }, .. })
                         | Some(Field { desc: FieldDesc::Array { .. }, .. }) => (),
                         Some(Field { loc, .. }) => diagnostics.push(
                             Diagnostic::error()
@@ -1465,26 +1460,23 @@ fn check_payload_fields(file: &File) -> Result<(), Diagnostics> {
     for decl in &file.declarations {
         let mut payload: Option<&Field> = None;
         for field in decl.fields() {
-            match &field.desc {
-                FieldDesc::Payload { .. } | FieldDesc::Body => {
-                    if let Some(prev) = payload {
-                        diagnostics.push(
-                            Diagnostic::error()
-                                .with_code(ErrorCode::DuplicatePayloadField)
-                                .with_message(format!("duplicate {} field", field.kind()))
-                                .with_labels(vec![
-                                    field.loc.primary(),
-                                    prev.loc.secondary().with_message(format!(
-                                        "{} is first declared here",
-                                        prev.kind()
-                                    )),
-                                ]),
-                        )
-                    } else {
-                        payload = Some(field);
-                    }
+            if let FieldDesc::Payload { .. } = &field.desc {
+                if let Some(prev) = payload {
+                    diagnostics.push(
+                        Diagnostic::error()
+                            .with_code(ErrorCode::DuplicatePayloadField)
+                            .with_message(format!("duplicate {} field", field.kind()))
+                            .with_labels(vec![
+                                field.loc.primary(),
+                                prev.loc.secondary().with_message(format!(
+                                    "{} is first declared here",
+                                    prev.kind()
+                                )),
+                            ]),
+                    )
+                } else {
+                    payload = Some(field);
                 }
-                _ => (),
             }
         }
 
@@ -1512,26 +1504,26 @@ fn check_array_fields(file: &File) -> Result<(), Diagnostics> {
     let mut diagnostics: Diagnostics = Default::default();
     for decl in &file.declarations {
         for field in decl.fields() {
-            if let FieldDesc::Array { id, size: Some(size), .. } = &field.desc {
-                if let Some(size_field) = decl.fields().find(|field| match &field.desc {
+            if let FieldDesc::Array { id, size: Some(size), .. } = &field.desc
+                && let Some(size_field) = decl.fields().find(|field| match &field.desc {
                     FieldDesc::Size { field_id, .. } | FieldDesc::Count { field_id, .. } => {
                         field_id == id
                     }
                     _ => false,
-                }) {
-                    diagnostics.push(
-                        Diagnostic::error()
-                            .with_code(ErrorCode::RedundantArraySize)
-                            .with_message(format!("redundant array {} field", size_field.kind()))
-                            .with_labels(vec![
-                                size_field.loc.primary(),
-                                field
-                                    .loc
-                                    .secondary()
-                                    .with_message(format!("`{id}` has constant size {size}")),
-                            ]),
-                    )
-                }
+                })
+            {
+                diagnostics.push(
+                    Diagnostic::error()
+                        .with_code(ErrorCode::RedundantArraySize)
+                        .with_message(format!("redundant array {} field", size_field.kind()))
+                        .with_labels(vec![
+                            size_field.loc.primary(),
+                            field
+                                .loc
+                                .secondary()
+                                .with_message(format!("`{id}` has constant size {size}")),
+                        ]),
+                )
             }
         }
     }
@@ -1688,7 +1680,6 @@ fn check_field_offsets(file: &File, scope: &Scope, schema: &Schema) -> Result<()
                         Some(Decl { desc: DeclDesc::Enum { .. }, .. })
                     ) => {}
                 FieldDesc::Payload { .. }
-                | FieldDesc::Body
                 | FieldDesc::Typedef { .. }
                 | FieldDesc::Array { .. }
                 | FieldDesc::Padding { .. }
@@ -1728,14 +1719,23 @@ fn check_field_offsets(file: &File, scope: &Scope, schema: &Schema) -> Result<()
 /// Raises error diagnostics for the following cases:
 ///      - struct size is not an integral number of octets
 ///      - packet size is not an integral number of octets
+///      - struct size is zero
+///      - packet size is zero
 ///      - scalar array element size is not an integral number of octets
 fn check_decl_sizes(file: &File, schema: &Schema) -> Result<(), Diagnostics> {
     let mut diagnostics: Diagnostics = Default::default();
     for decl in &file.declarations {
         let mut static_size = 0;
+        let mut total_size = Size::Static(0);
 
         for field in decl.fields() {
             match &field.desc {
+                FieldDesc::Array { width: Some(width), .. } if *width == 0 => diagnostics.push(
+                    Diagnostic::error()
+                        .with_code(ErrorCode::InvalidFieldSize)
+                        .with_message("array element size can not be zero".to_owned())
+                        .with_labels(vec![field.loc.primary()]),
+                ),
                 FieldDesc::Array { width: Some(width), .. } if width % 8 != 0 => diagnostics.push(
                     Diagnostic::error()
                         .with_code(ErrorCode::InvalidFieldSize)
@@ -1747,6 +1747,7 @@ fn check_decl_sizes(file: &File, schema: &Schema) -> Result<(), Diagnostics> {
                 _ => (),
             }
             static_size += schema.field_size[&field.key].static_().unwrap_or(0);
+            total_size += schema.field_size[&field.key];
         }
 
         if static_size % 8 != 0 {
@@ -1757,6 +1758,20 @@ fn check_decl_sizes(file: &File, schema: &Schema) -> Result<(), Diagnostics> {
                         "{} size is not an integral number of octets",
                         decl.kind()
                     ))
+                    .with_labels(vec![decl.loc.primary()]),
+            )
+        }
+
+        if total_size == Size::Static(0)
+            && matches!(
+                decl.desc,
+                DeclDesc::Struct { parent_id: None, .. } | DeclDesc::Packet { parent_id: None, .. }
+            )
+        {
+            diagnostics.push(
+                Diagnostic::error()
+                    .with_code(ErrorCode::InvalidPacketSize)
+                    .with_message(format!("{} can not be empty", decl.kind()))
                     .with_labels(vec![decl.loc.primary()]),
             )
         }
@@ -1934,7 +1949,7 @@ mod test {
             let mut db = ast::SourceDatabase::new();
             let file = parse_inline(&mut db, "stdin", $text.to_owned()).expect("parsing failure");
             let result = analyzer::analyze(&file);
-            assert!(matches!(result, Err(_)));
+            assert!(result.is_err());
             let diagnostics = result.err().unwrap();
             let mut buffer = termcolor::Buffer::no_color();
             let _ = diagnostics.emit(&db, &mut buffer);
@@ -2004,7 +2019,24 @@ mod test {
             RecursiveDecl,
             r#"
             little_endian_packets
-            struct B { x : B[8] }
+            struct B {
+                _count_(x): 8,
+                x : B[],
+            }
+            "#
+        );
+
+        raises!(
+            RecursiveDecl,
+            r#"
+            little_endian_packets
+            struct A {
+                _size_(b): 8,
+                b : B[],
+            }
+            struct B {
+                a : A,
+            }
             "#
         );
 
@@ -3206,6 +3238,15 @@ mod test {
             r#"
         little_endian_packets
         packet A {
+        }
+        "#
+        );
+
+        raises!(
+            InvalidPacketSize,
+            r#"
+        little_endian_packets
+        packet A {
             a : 1,
         }
         "#
@@ -3253,6 +3294,15 @@ mod test {
             r#"
         little_endian_packets
         struct A {
+        }
+        "#
+        );
+
+        raises!(
+            InvalidPacketSize,
+            r#"
+        little_endian_packets
+        struct A {
             a : 1,
         }
         "#
@@ -3261,6 +3311,16 @@ mod test {
 
     #[test]
     fn test_e53() {
+        raises!(
+            InvalidFieldSize,
+            r#"
+        little_endian_packets
+        packet A {
+            a : 0[],
+        }
+        "#
+        );
+
         raises!(
             InvalidFieldSize,
             r#"
