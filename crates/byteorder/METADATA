@@ -1,17 +1,17 @@
 name: "byteorder"
 description: "Library for reading/writing numbers in big-endian and little-endian."
 third_party {
-  version: "1.5.0"
+  version: "1.5.1"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2024
-    month: 10
-    day: 3
+    year: 2026
+    month: 12
+    day: 8
   }
   homepage: "https://crates.io/crates/byteorder"
   identifier {
     type: "crates.io"
     value: "byteorder"
-    version: "1.5.0"
+    version: "1.5.1"
   }
 }
