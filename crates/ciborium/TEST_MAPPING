@@ -111,5 +111,13 @@
     {
       "path": "tools/security/remote_provisioning/hwtrust"
     }
+  ],
+  "postsubmit": [
+    {
+      "name": "ciborium_test_tests_oom"
+    },
+    {
+      "name": "ciborium_test_tests_recursion"
+    }
   ]
 }
