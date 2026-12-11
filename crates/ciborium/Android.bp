@@ -13,6 +13,56 @@ license {
     license_text: ["LICENSE"],
 }
 
+rust_test {
+    name: "ciborium_test_tests_oom",
+    host_supported: true,
+    crate_name: "oom",
+    cargo_env_compat: true,
+    cargo_pkg_version: "0.2.2",
+    crate_root: "tests/oom.rs",
+    test_suites: ["general-tests"],
+    auto_gen_config: true,
+    test_options: {
+        unit_test: true,
+    },
+    edition: "2021",
+    features: [
+        "default",
+        "std",
+    ],
+    rustlibs: [
+        "libciborium",
+        "libciborium_io",
+        "libciborium_ll",
+        "libserde",
+    ],
+}
+
+rust_test {
+    name: "ciborium_test_tests_recursion",
+    host_supported: true,
+    crate_name: "recursion",
+    cargo_env_compat: true,
+    cargo_pkg_version: "0.2.2",
+    crate_root: "tests/recursion.rs",
+    test_suites: ["general-tests"],
+    auto_gen_config: true,
+    test_options: {
+        unit_test: true,
+    },
+    edition: "2021",
+    features: [
+        "default",
+        "std",
+    ],
+    rustlibs: [
+        "libciborium",
+        "libciborium_io",
+        "libciborium_ll",
+        "libserde",
+    ],
+}
+
 rust_library {
     name: "libciborium",
     defaults: ["rust_baremetal_nostd_defaults"],

@@ -1,7 +1,29 @@
 {
   "run_cargo": false,
   "variants": [
-    {},
+    {
+      "tests": true,
+      "module_blocklist": [
+        "ciborium_test_src_lib",
+        "ciborium_test_tests_canonical",
+        "ciborium_test_tests_codec",
+        "ciborium_test_tests_error",
+        "ciborium_test_tests_fuzz",
+        "ciborium_test_tests_macro",
+        "ciborium_test_tests_no_std",
+        "ciborium_test_tests_tag"
+      ],
+      "package": {
+        "ciborium": {
+          "dep_blocklist": [
+            "libhex",
+            "librand",
+            "librstest",
+            "libserde_bytes"
+          ]
+        }
+      }
+    },
     {
       "features": [],
       "package": {
