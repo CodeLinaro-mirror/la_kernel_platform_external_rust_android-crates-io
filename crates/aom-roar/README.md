@@ -33,7 +33,7 @@ bazelisk run -c opt equivalence_testing/benchmarks:benchmarks  # benchmarks
 1.  Add `aom-roar` to your `MODULE.bazel`:
 
     ```
-    bazel_dep(name = "aom-roar", version = "1.0.0")
+    bazel_dep(name = "aom-roar", version = "1.2.0")
     git_override(
         module_name = "aom-roar",
         commit = "<commit_sha>",
@@ -81,7 +81,7 @@ Add `aom-roar` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-aom-roar = "1.0.0"
+aom-roar = "1.2.0"
 ```
 
 Or to depend on a specific Git revision directly:
@@ -100,7 +100,9 @@ instance is created and contains the following:
 
 -   `target_layout`: Output layout. Details below.
 -   `samples_per_channel`: Buffer chunk size in samples (per channel). In the
-    range of [32, 16384].
+    range of [1, 65536], but a value in the range [256, 4096] is recommended,
+    especially for binaural rendering. Larger values increase memory usage,
+    smaller values can increase CPU usage.
 -   `sampling_rate`: Sampling rate in Hz (e.g., 48000).
 
 #### Valid output types
