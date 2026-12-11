@@ -51,6 +51,15 @@ struct Deserializer<'b, R: Read> {
     recurse: usize,
 }
 
+#[cold]
+fn allocation_failed<T>() -> Error<T> {
+    let mut msg = String::new();
+    if msg.try_reserve_exact("allocation failed".len()).is_ok() {
+        msg.push_str("allocation failed");
+    }
+    Error::Semantic(None, msg)
+}
+
 impl<'a, R: Read> Deserializer<'a, R>
 where
     R::Error: core::fmt::Debug,
@@ -349,6 +358,9 @@ where
                     let mut segments = self.decoder.text(len);
                     while let Some(mut segment) = segments.pull()? {
                         while let Some(chunk) = segment.pull(self.scratch)? {
+                            buffer
+                                .try_reserve(chunk.len())
+                                .map_err(|_| allocation_failed())?;
                             buffer.push_str(chunk);
                         }
                     }
@@ -395,6 +407,9 @@ where
                     let mut segments = self.decoder.bytes(len);
                     while let Some(mut segment) = segments.pull()? {
                         while let Some(chunk) = segment.pull(self.scratch)? {
+                            buffer
+                                .try_reserve(chunk.len())
+                                .map_err(|_| allocation_failed())?;
                             buffer.extend_from_slice(chunk);
                         }
                     }
@@ -428,6 +443,9 @@ where
                     let mut segments = self.decoder.bytes(len);
                     while let Some(mut segment) = segments.pull()? {
                         while let Some(chunk) = segment.pull(self.scratch)? {
+                            buffer
+                                .try_reserve(chunk.len())
+                                .map_err(|_| allocation_failed())?;
                             buffer.extend_from_slice(chunk);
                         }
                     }
