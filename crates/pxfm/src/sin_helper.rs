@@ -43,15 +43,7 @@ fn sin_eval_dd(z: DoubleDouble) -> DoubleDouble {
         (0xbb6c154f8ddc6c00, 0x3ec71de3a556c734),
     ];
     let x2 = DoubleDouble::quick_mult(z, z);
-    let mut p = DoubleDouble::mul_add(
-        x2,
-        DoubleDouble::from_bit_pair(SIN_C[4]),
-        DoubleDouble::from_bit_pair(SIN_C[3]),
-    );
-
-    p = DoubleDouble::mul_add(x2, p, DoubleDouble::from_bit_pair(SIN_C[2]));
-    p = DoubleDouble::mul_add(x2, p, DoubleDouble::from_bit_pair(SIN_C[1]));
-    p = DoubleDouble::mul_add(x2, p, DoubleDouble::from_bit_pair(SIN_C[0]));
+    let [p] = DoubleDouble::horner_pairs(x2, [&SIN_C]);
     DoubleDouble::quick_mult(p, z)
 }
 
@@ -69,8 +61,8 @@ pub(crate) fn sin_dd_small(z: DoubleDouble) -> DoubleDouble {
 
     // Fast look up version, but needs 256-entry table.
     // cos(k * pi/128) = sin(k * pi/128 + pi/2) = sin((k + 64) * pi/128).
-    let sk = SIN_K_PI_OVER_128[(k & 255) as usize];
-    let ck = SIN_K_PI_OVER_128[((k.wrapping_add(64)) & 255) as usize];
+    let sk = SIN_K_PI_OVER_128.0[(k & 255) as usize];
+    let ck = SIN_K_PI_OVER_128.0[((k.wrapping_add(64)) & 255) as usize];
 
     let sin_k = DoubleDouble::from_bit_pair(sk);
     let cos_k = DoubleDouble::from_bit_pair(ck);
@@ -98,8 +90,8 @@ pub(crate) fn sin_dd_small_fast(z: DoubleDouble) -> DoubleDouble {
 
     // Fast look up version, but needs 256-entry table.
     // cos(k * pi/128) = sin(k * pi/128 + pi/2) = sin((k + 64) * pi/128).
-    let sk = SIN_K_PI_OVER_128[(k & 255) as usize];
-    let ck = SIN_K_PI_OVER_128[((k.wrapping_add(64)) & 255) as usize];
+    let sk = SIN_K_PI_OVER_128.0[(k & 255) as usize];
+    let ck = SIN_K_PI_OVER_128.0[((k.wrapping_add(64)) & 255) as usize];
 
     let sin_k = DoubleDouble::from_bit_pair(sk);
     let cos_k = DoubleDouble::from_bit_pair(ck);
@@ -124,15 +116,7 @@ fn cos_eval_dd(z: DoubleDouble) -> DoubleDouble {
         (0x3b3a01a01a01a01a, 0x3efa01a01a01a01a),
     ];
 
-    let mut p = DoubleDouble::mul_add(
-        x2,
-        DoubleDouble::from_bit_pair(COS_C[4]),
-        DoubleDouble::from_bit_pair(COS_C[3]),
-    );
-
-    p = DoubleDouble::mul_add(x2, p, DoubleDouble::from_bit_pair(COS_C[2]));
-    p = DoubleDouble::mul_add(x2, p, DoubleDouble::from_bit_pair(COS_C[1]));
-    p = DoubleDouble::mul_add(x2, p, DoubleDouble::from_bit_pair(COS_C[0]));
+    let [p] = DoubleDouble::horner_pairs(x2, [&COS_C]);
 
     p
 }
@@ -150,8 +134,8 @@ pub(crate) fn cos_dd_small(z: DoubleDouble) -> DoubleDouble {
     let sin_cos = sincos_eval_dd(u_f128);
 
     // cos(k * pi/128) = sin(k * pi/128 + pi/2) = sin((k + 64) * pi/128).
-    let sk = SIN_K_PI_OVER_128[(k.wrapping_add(128) & 255) as usize];
-    let ck = SIN_K_PI_OVER_128[((k.wrapping_add(64)) & 255) as usize];
+    let sk = SIN_K_PI_OVER_128.0[(k.wrapping_add(128) & 255) as usize];
+    let ck = SIN_K_PI_OVER_128.0[((k.wrapping_add(64)) & 255) as usize];
     let msin_k = DoubleDouble::from_bit_pair(sk);
     let cos_k = DoubleDouble::from_bit_pair(ck);
 
@@ -178,8 +162,8 @@ pub(crate) fn cos_dd_small_fast(z: DoubleDouble) -> DoubleDouble {
     let sin_cos = sincos_eval(u_f128);
 
     // cos(k * pi/128) = sin(k * pi/128 + pi/2) = sin((k + 64) * pi/128).
-    let sk = SIN_K_PI_OVER_128[(k.wrapping_add(128) & 255) as usize];
-    let ck = SIN_K_PI_OVER_128[((k.wrapping_add(64)) & 255) as usize];
+    let sk = SIN_K_PI_OVER_128.0[(k.wrapping_add(128) & 255) as usize];
+    let ck = SIN_K_PI_OVER_128.0[((k.wrapping_add(64)) & 255) as usize];
     let msin_k = DoubleDouble::from_bit_pair(sk);
     let cos_k = DoubleDouble::from_bit_pair(ck);
 
@@ -230,15 +214,7 @@ pub(crate) fn sincos_eval_dd(u: DoubleDouble) -> SinCos {
         (0xbb6c154f8ddc6c00, 0x3ec71de3a556c734),
     ];
     let x2 = DoubleDouble::quick_mult(u, u);
-    let mut p = DoubleDouble::quick_mul_add(
-        x2,
-        DoubleDouble::from_bit_pair(SIN_C[4]),
-        DoubleDouble::from_bit_pair(SIN_C[3]),
-    );
-
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(SIN_C[2]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(SIN_C[1]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(SIN_C[0]));
+    let [p] = DoubleDouble::horner_pairs_quick(x2, [&SIN_C]);
     let sin_u = DoubleDouble::quick_mult(p, u);
 
     const COS_C: [(u64, u64); 5] = [
@@ -249,15 +225,7 @@ pub(crate) fn sincos_eval_dd(u: DoubleDouble) -> SinCos {
         (0x3b3a01a01a01a01a, 0x3efa01a01a01a01a),
     ];
 
-    let mut p = DoubleDouble::quick_mul_add(
-        x2,
-        DoubleDouble::from_bit_pair(COS_C[4]),
-        DoubleDouble::from_bit_pair(COS_C[3]),
-    );
-
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(COS_C[2]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(COS_C[1]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(COS_C[0]));
+    let [p] = DoubleDouble::horner_pairs_quick(x2, [&COS_C]);
 
     let cos_u = p;
     SinCos {
@@ -269,21 +237,23 @@ pub(crate) fn sincos_eval_dd(u: DoubleDouble) -> SinCos {
 
 #[inline]
 pub(crate) fn range_reduction_small_dd(x: DoubleDouble) -> (DoubleDouble, i64) {
-    const MPI_OVER_128: [u64; 5] = [
-        0xbf9921fb54400000,
-        0xbd70b4611a600000,
-        0xbb43198a2e000000,
-        0xb91b839a25200000,
-        0xb6b2704453400000,
-    ];
-    const ONE_TWENTY_EIGHT_OVER_PI_D: f64 = f64::from_bits(0x40445f306dc9c883);
-    let prod_hi = DoubleDouble::quick_mult_f64(x, ONE_TWENTY_EIGHT_OVER_PI_D);
+    static OPQ_K: crate::common::Opq<[f64; 5]> = crate::common::Opq([
+        f64::from_bits(0x40445f306dc9c883),
+        f64::from_bits(0xbf9921fb54400000),
+        f64::from_bits(0xbd70b4611a600000),
+        f64::from_bits(0xbb43198a2e000000),
+        f64::from_bits(0xb91b839a25200000),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
+
+    let prod_hi = DoubleDouble::quick_mult_f64(x, opq_k[0]);
     let kd = prod_hi.to_f64().cpu_round();
 
-    let p_hi = f64::from_bits(MPI_OVER_128[0]); // hi
-    let p_mid = f64::from_bits(MPI_OVER_128[1]); // mid
-    let p_lo = f64::from_bits(MPI_OVER_128[2]); // lo
-    let p_lo_lo = f64::from_bits(MPI_OVER_128[3]); // lo_lo
+    let p_hi = opq_k[1]; // hi
+    let p_mid = opq_k[2]; // mid
+    let p_lo = opq_k[3]; // lo
+    let p_lo_lo = opq_k[4]; // lo_lo
 
     let mut q = DoubleDouble::f64_mul_f64_add(kd, p_hi, x);
     q = DoubleDouble::f64_mul_f64_add(kd, p_mid, q);

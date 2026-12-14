@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.85"
 name = "pxfm"
-version = "0.1.30"
+version = "0.2.2"
 authors = ["Radzivon Bartoshyk"]
 build = false
 include = [
@@ -44,6 +44,12 @@ rustdoc-args = [
     "--cfg",
     "docsrs",
 ]
+
+[features]
+bessel = []
+default = []
+erf = []
+gamma = []
 
 [lib]
 name = "pxfm"

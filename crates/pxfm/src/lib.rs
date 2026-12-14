@@ -27,7 +27,13 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 // #![forbid(unsafe_code)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(unreachable_pub)]
+// Helpers shared by feature-gated modules are unused when those features are off.
+#![cfg_attr(
+    not(all(feature = "gamma", feature = "bessel", feature = "erf")),
+    allow(dead_code, unused_imports)
+)]
 #![allow(
     clippy::excessive_precision,
     clippy::approx_constant,
@@ -48,7 +54,9 @@ mod asin_eval_dyadic;
 mod asinf;
 mod asinpi;
 mod asinpif;
+#[cfg(feature = "bessel")]
 mod bessel;
+mod bigint;
 mod bits;
 mod common;
 mod compound;
@@ -57,8 +65,10 @@ mod csc;
 mod cube_roots;
 mod double_double;
 mod dyadic_float;
+#[cfg(feature = "erf")]
 mod err;
 mod exponents;
+#[cfg(feature = "gamma")]
 mod gamma;
 mod hyperbolic;
 mod logs;
@@ -87,7 +97,6 @@ mod sinmx;
 mod square_root;
 mod tangent;
 mod triangle;
-mod triple_double;
 
 pub use acos::f_acos;
 pub use acosf::f_acosf;
@@ -97,16 +106,23 @@ pub use asin::f_asin;
 pub use asinf::f_asinf;
 pub use asinpi::f_asinpi;
 pub use asinpif::f_asinpif;
+#[cfg(feature = "bessel")]
+#[cfg_attr(docsrs, doc(cfg(feature = "bessel")))]
 pub use bessel::{
     f_i0, f_i0e, f_i0ef, f_i0f, f_i1, f_i1e, f_i1ef, f_i1f, f_i2, f_i2f, f_j0, f_j0f, f_j1, f_j1f,
     f_jincpi, f_jincpif, f_k0, f_k0e, f_k0ef, f_k0f, f_k1, f_k1e, f_k1ef, f_k1f, f_k2f, f_y0,
     f_y0f, f_y1, f_y1f,
 };
 pub use common::{copysignfk, copysignk};
-pub use compound::{f_compound, f_compound_m1, f_compound_m1f, f_compoundf, f_powm1, f_powm1f};
+pub use compound::{
+    f_compound, f_compound_m1, f_compound_m1f, f_compound_rootn_m1, f_compound_rootn_m1f,
+    f_compoundf, f_powm1, f_powm1f,
+};
 pub use cosm1::f_cosm1;
 pub use csc::f_csc;
 pub use cube_roots::{cbrtf, f_cbrt, f_cbrtf, f_rcbrt, f_rcbrtf};
+#[cfg(feature = "erf")]
+#[cfg_attr(docsrs, doc(cfg(feature = "erf")))]
 pub use err::{
     f_erf, f_erfc, f_erfcf, f_erfcinv, f_erfcinvf, f_erfcx, f_erfcxf, f_erff, f_erfinv, f_erfinvf,
     f_rerf, f_rerff,
@@ -115,6 +131,8 @@ pub use exponents::{
     exp, expf, f_exp, f_exp2, f_exp2f, f_exp2m1, f_exp2m1f, f_exp10, f_exp10f, f_exp10m1,
     f_exp10m1f, f_expf, f_expm1, f_expm1f, f_logistic, f_logisticf,
 };
+#[cfg(feature = "gamma")]
+#[cfg_attr(docsrs, doc(cfg(feature = "gamma")))]
 pub use gamma::{
     f_beta, f_betaf, f_betainc_reg, f_betainc_regf, f_digamma, f_digammaf, f_gamma_p, f_gamma_pf,
     f_gamma_q, f_gamma_qf, f_lgamma, f_lgamma_r, f_lgamma_rf, f_lgammaf, f_lnbeta, f_lnbetaf,

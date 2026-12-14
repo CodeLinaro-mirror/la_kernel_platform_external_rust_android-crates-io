@@ -27,14 +27,12 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #![allow(clippy::too_many_arguments)]
-use crate::bits::biased_exponent_f64;
 use crate::common::*;
 use crate::double_double::DoubleDouble;
-use crate::exponents::expf;
+use crate::exponents::{EXP_REDUCE_T0, expf};
 use crate::logf;
 use crate::logs::LOG2_R;
-use crate::pow_tables::EXP2_MID1;
-use crate::powf_tables::{LOG2_R_TD, LOG2_R2_DD, POWF_R2};
+use crate::powf_tables::{EXP2_MID_LO_CORRECTION, LOG2_R_TD, LOG2_R2_DD, POWF_R2};
 use crate::rounding::CpuRound;
 
 /// Power function for given value for const context.
@@ -58,7 +56,6 @@ pub(crate) trait PowfBackend {
     fn fma(&self, x: f64, y: f64, z: f64) -> f64;
     fn polyeval3(&self, x: f64, a0: f64, a1: f64, a2: f64) -> f64;
     fn integerf(&self, x: f32) -> bool;
-    fn odd_integerf(&self, x: f32) -> bool;
     fn round(&self, x: f64) -> f64;
     fn quick_mult(&self, x: DoubleDouble, y: DoubleDouble) -> DoubleDouble;
     fn quick_mult_f64(&self, x: DoubleDouble, y: f64) -> DoubleDouble;
@@ -112,11 +109,6 @@ impl PowfBackend for GenPowfBackend {
     #[inline(always)]
     fn integerf(&self, x: f32) -> bool {
         is_integerf(x)
-    }
-
-    #[inline(always)]
-    fn odd_integerf(&self, x: f32) -> bool {
-        is_odd_integerf(x)
     }
 
     #[inline(always)]
@@ -229,11 +221,6 @@ impl PowfBackend for FmaPowfBackend {
     }
 
     #[inline(always)]
-    fn odd_integerf(&self, x: f32) -> bool {
-        is_odd_integerf(x)
-    }
-
-    #[inline(always)]
     fn round(&self, x: f64) -> f64 {
         x.round()
     }
@@ -287,11 +274,6 @@ impl PowfBackend for FmaPowfBackend {
     const ERR: u64 = 64;
 }
 
-#[inline]
-const fn larger_exponent(a: f64, b: f64) -> bool {
-    biased_exponent_f64(a) >= biased_exponent_f64(b)
-}
-
 // Calculate 2^(y * log2(x)) in double-double precision.
 // At this point we can reuse the following values:
 //   idx_x: index for extra precision of log2 for the middle part of log2(x).
@@ -314,30 +296,55 @@ fn powf_dd<B: PowfBackend>(
     //   dx2 = (1 + dx) * r2 - 1
     // Output range:
     //   -0x1.3ffcp-15 <= dx2 <= 0x1.3e3dp-15
-    let idx2 = backend.round(backend.fma(
-        dx,
-        f64::from_bits(0x40d0000000000000),
-        f64::from_bits(0x4050000000000000),
-    )) as usize;
+    // dx is on the 2^-31 grid, so both index expressions are exact in
+    // binary64. The unrounded index lies in [0, 192), where rounding ties
+    // away from zero equals adding 1/2 and truncating.
+    let idx2 = backend.fma(dx, 16384.0, 64.5) as usize;
     let dx2 = backend.fma(1.0 + dx, f64::from_bits(POWF_R2[idx2]), -1.0); // Exact
 
-    const COEFFS: [(u64, u64); 6] = [
-        (0x3c7777d0ffda25e0, 0x3ff71547652b82fe),
-        (0xbc6777d101cf0a84, 0xbfe71547652b82fe),
-        (0x3c7ce04b5140d867, 0x3fdec709dc3a03fd),
-        (0x3c7137b47e635be5, 0xbfd71547652b82fb),
-        (0xbc5b5a30b3bdb318, 0x3fd2776c516a92a2),
-        (0x3c62d2fbd081e657, 0xbfcec70af1929ca6),
-    ];
     let dx_dd = DoubleDouble::new(0.0, dx2);
+    static OPQ_K: Opq<[f64; 30]> = Opq([
+        f64::from_bits(0x3c7777d0ffda25e0),
+        f64::from_bits(0x3ff71547652b82fe),
+        f64::from_bits(0xbc6777d101cf0a84),
+        f64::from_bits(0xbfe71547652b82fe),
+        f64::from_bits(0x3c7ce04b5140d867),
+        f64::from_bits(0x3fdec709dc3a03fd),
+        f64::from_bits(0x3c7137b47e635be5),
+        f64::from_bits(0xbfd71547652b82fb),
+        f64::from_bits(0xbc5b5a30b3bdb318),
+        f64::from_bits(0x3fd2776c516a92a2),
+        f64::from_bits(0x3c62d2fbd081e657),
+        f64::from_bits(0xbfcec70af1929ca6),
+        f64::from_bits(0x3c1abc9e3b398024),
+        f64::from_bits(0x3f862e42fefa39ef),
+        f64::from_bits(0xbba5e43a5429bddb),
+        f64::from_bits(0x3f0ebfbdff82c58f),
+        f64::from_bits(0xbb2d33162491268f),
+        f64::from_bits(0x3e8c6b08d704a0c0),
+        f64::from_bits(0x3a94fb32d240a14e),
+        f64::from_bits(0x3e03b2ab6fba4e77),
+        f64::from_bits(0x39ee84e916be83e0),
+        f64::from_bits(0x3d75d87fe78a6731),
+        f64::from_bits(0xb989a447bfddc5e6),
+        f64::from_bits(0x3ce430912f86bfb8),
+        f64::from_bits(0xb8e31a55719de47f),
+        f64::from_bits(0x3c4ffcbfc588ded9),
+        f64::from_bits(0xb850ba57164eb36b),
+        f64::from_bits(0x3bb62c034beb8339),
+        f64::from_bits(0xb7b8483eabd9642d),
+        f64::from_bits(0x3b1b5251ff97bee1),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
     let p = backend.dd_polyeval6(
         dx_dd,
-        DoubleDouble::from_bit_pair(COEFFS[0]),
-        DoubleDouble::from_bit_pair(COEFFS[1]),
-        DoubleDouble::from_bit_pair(COEFFS[2]),
-        DoubleDouble::from_bit_pair(COEFFS[3]),
-        DoubleDouble::from_bit_pair(COEFFS[4]),
-        DoubleDouble::from_bit_pair(COEFFS[5]),
+        DoubleDouble::new(opq_k[0], opq_k[1]),
+        DoubleDouble::new(opq_k[2], opq_k[3]),
+        DoubleDouble::new(opq_k[4], opq_k[5]),
+        DoubleDouble::new(opq_k[6], opq_k[7]),
+        DoubleDouble::new(opq_k[8], opq_k[9]),
+        DoubleDouble::new(opq_k[10], opq_k[11]),
     );
     // log2(1 + dx2) ~ dx2 * P(dx2)
     let log2_x_lo = backend.quick_mult_f64(p, dx2);
@@ -345,50 +352,30 @@ fn powf_dd<B: PowfBackend>(
     let log2_r_td = LOG2_R_TD[idx_x as usize];
     let log2_x_mid = DoubleDouble::new(f64::from_bits(log2_r_td.0), f64::from_bits(log2_r_td.1));
     // -log2(r2) + lower part of (e_x - log2(r1))
-    let log2_x_m = DoubleDouble::add(DoubleDouble::from_bit_pair(LOG2_R2_DD[idx2]), log2_x_mid);
+    let log2_x_m = DoubleDouble::add(DoubleDouble::from_bit_pair(LOG2_R2_DD.0[idx2]), log2_x_mid);
     // log2(1 + dx2) - log2(r2) + lower part of (e_x - log2(r1))
-    // Since we don't know which one has larger exponent to apply Fast2Sum
-    // algorithm, we need to check them before calling double-double addition.
-    let log2_x = if larger_exponent(log2_x_m.hi, log2_x_lo.hi) {
-        DoubleDouble::add(log2_x_m, log2_x_lo)
-    } else {
-        DoubleDouble::add(log2_x_lo, log2_x_m)
-    };
+    // DoubleDouble::add uses TwoSum, whose exact high-limb residual is
+    // symmetric. Both sums here have magnitude below 2^47, so their
+    // intermediate differences stay well inside the finite binary64 range.
+    let log2_x = DoubleDouble::add(log2_x_m, log2_x_lo);
     let lo6_hi_dd = DoubleDouble::new(0.0, lo6_hi);
     // 2^6 * y * (log2(1 + dx2) - log2(r2) + lower part of (e_x - log2(r1)))
     let prod = backend.quick_mult_f64(log2_x, y6);
     // 2^6 * (y * log2(x) - (hi + mid)) = 2^6 * lo
-    let lo6 = if larger_exponent(prod.hi, lo6_hi) {
-        DoubleDouble::add(prod, lo6_hi_dd)
-    } else {
-        DoubleDouble::add(lo6_hi_dd, prod)
-    };
-
-    const EXP2_COEFFS: [(u64, u64); 10] = [
-        (0x0000000000000000, 0x3ff0000000000000),
-        (0x3c1abc9e3b398024, 0x3f862e42fefa39ef),
-        (0xbba5e43a5429bddb, 0x3f0ebfbdff82c58f),
-        (0xbb2d33162491268f, 0x3e8c6b08d704a0c0),
-        (0x3a94fb32d240a14e, 0x3e03b2ab6fba4e77),
-        (0x39ee84e916be83e0, 0x3d75d87fe78a6731),
-        (0xb989a447bfddc5e6, 0x3ce430912f86bfb8),
-        (0xb8e31a55719de47f, 0x3c4ffcbfc588ded9),
-        (0xb850ba57164eb36b, 0x3bb62c034beb8339),
-        (0xb7b8483eabd9642d, 0x3b1b5251ff97bee1),
-    ];
+    let lo6 = DoubleDouble::add(prod, lo6_hi_dd);
 
     let pp = backend.dd_polyeval10(
         lo6,
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[0]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[1]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[2]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[3]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[4]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[5]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[6]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[7]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[8]),
-        DoubleDouble::from_bit_pair(EXP2_COEFFS[9]),
+        DoubleDouble::new(0.0, 1.0),
+        DoubleDouble::new(opq_k[12], opq_k[13]),
+        DoubleDouble::new(opq_k[14], opq_k[15]),
+        DoubleDouble::new(opq_k[16], opq_k[17]),
+        DoubleDouble::new(opq_k[18], opq_k[19]),
+        DoubleDouble::new(opq_k[20], opq_k[21]),
+        DoubleDouble::new(opq_k[22], opq_k[23]),
+        DoubleDouble::new(opq_k[24], opq_k[25]),
+        DoubleDouble::new(opq_k[26], opq_k[27]),
+        DoubleDouble::new(opq_k[28], opq_k[29]),
     );
     let rr = backend.quick_mult(exp2_hi_mid, pp);
 
@@ -411,6 +398,17 @@ fn powf_dd<B: PowfBackend>(
     f64::from_bits(r_bits)
 }
 
+#[inline]
+fn is_odd_powf_exponent(x: f32) -> bool {
+    let bits = x.to_bits();
+    let exponent = (bits >> 23) & 0xff;
+    // For a normal input x = ±m * 2^(exponent - 150), where m is the
+    // 24-bit significand. Filling the exponent field also supplies the
+    // leading 1 of m when counting trailing zeros.
+    let trailing = (bits | 0x7f80_0000).trailing_zeros();
+    exponent + trailing == 150
+}
+
 #[inline(always)]
 #[allow(clippy::manual_clamp)]
 fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
@@ -424,6 +422,7 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
     if ((y_abs & 0x0007_ffff) == 0) || (y_abs > 0x4f170000) {
         // y is signaling NaN
         if x.is_nan() || y.is_nan() {
+            crate::common::cold_path();
             if y.abs() == 0. {
                 return 1.;
             }
@@ -435,11 +434,13 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
 
         // Exceptional exponents.
         if y == 0.0 {
+            crate::common::cold_path();
             return 1.0;
         }
 
         match y_abs {
             0x7f80_0000 => {
+                crate::common::cold_path();
                 if x_abs > 0x7f80_0000 {
                     // pow(NaN, +-Inf) = NaN
                     return x;
@@ -467,6 +468,7 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
                     0x3f00_0000 => {
                         // pow(x, 1/2) = sqrt(x)
                         if x == 0.0 || x_u == 0xff80_0000 {
+                            crate::common::cold_path();
                             // pow(-0, 1/2) = +0
                             // pow(-inf, 1/2) = +inf
                             // Make sure it is correct for FTZ/DAZ.
@@ -511,6 +513,7 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
                         }
 
                         if y_abs > 0x4f17_0000 {
+                            crate::common::cold_path();
                             // if y is NaN
                             if y_abs > 0x7f80_0000 {
                                 if x_u == 0x3f80_0000 {
@@ -537,6 +540,7 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
     let mut sign: u64 = 0;
 
     if ((x_u & 0x801f_ffffu32) == 0) || x_u >= 0x7f80_0000u32 || x_u < 0x0080_0000u32 {
+        crate::common::cold_path();
         if x.is_nan() {
             return f32::NAN;
         }
@@ -545,13 +549,12 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
             return 1.;
         }
 
-        let x_is_neg = x.to_bits() > 0x8000_0000;
+        let x_is_neg = x.is_sign_negative();
 
         if x == 0.0 {
-            let out_is_neg = x_is_neg && backend.odd_integerf(f32::from_bits(y_u));
+            let out_is_neg = x_is_neg && is_odd_powf_exponent(f32::from_bits(y_u));
             if y_u > 0x8000_0000u32 {
-                // pow(0, negative number) = inf
-                return if x_is_neg {
+                return if out_is_neg {
                     f32::NEG_INFINITY
                 } else {
                     f32::INFINITY
@@ -563,7 +566,7 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
 
         if x_abs == 0x7f80_0000u32 {
             // x = +-Inf
-            let out_is_neg = x_is_neg && backend.odd_integerf(f32::from_bits(y_u));
+            let out_is_neg = x_is_neg && is_odd_powf_exponent(f32::from_bits(y_u));
             if y_u >= 0x7fff_ffff {
                 return if out_is_neg { -0.0 } else { 0.0 };
             }
@@ -590,7 +593,7 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
         if x.is_sign_negative() {
             if backend.integerf(y) {
                 x = -x;
-                if backend.odd_integerf(y) {
+                if is_odd_powf_exponent(y) {
                     sign = 0x8000_0000_0000_0000u64;
                 }
             } else {
@@ -644,19 +647,26 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
     // > P = fpminimax(log2(1 + x)/x, 5, [|D...|], [-2^-8, 2^-7]);
     // > dirtyinfnorm(log2(1 + x)/x - P, [-2^-8, 2^-7]);
     //   0x1.653...p-52
-    const COEFFS: [u64; 6] = [
-        0x3ff71547652b82fe,
-        0xbfe71547652b7a07,
-        0x3fdec709dc458db1,
-        0xbfd715479c2266c9,
-        0x3fd2776ae1ddf8f0,
-        0xbfce7b2178870157,
-    ];
 
-    let dx2 = dx * dx; // Exact
-    let c0 = backend.fma(dx, f64::from_bits(COEFFS[1]), f64::from_bits(COEFFS[0]));
-    let c1 = backend.fma(dx, f64::from_bits(COEFFS[3]), f64::from_bits(COEFFS[2]));
-    let c2 = backend.fma(dx, f64::from_bits(COEFFS[5]), f64::from_bits(COEFFS[4]));
+    let dx2 = dx * dx;
+    static OPQ_K: crate::common::Opq<[f64; 11]> = crate::common::Opq([
+        f64::from_bits(0xbfe71547652b7a07),
+        f64::from_bits(0x3ff71547652b82fe),
+        f64::from_bits(0xbfd715479c2266c9),
+        f64::from_bits(0x3fdec709dc458db1),
+        f64::from_bits(0xbfce7b2178870157),
+        f64::from_bits(0x3fd2776ae1ddf8f0),
+        f64::from_bits(0x3f862e42fefa39ef),
+        f64::from_bits(0x3e8c6b08d7076268),
+        f64::from_bits(0x3f0ebfbdff82a23a),
+        f64::from_bits(0x3d75d870c4d84445),
+        f64::from_bits(0x3e03b2ad33f8b48b),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = opaque_consts(&OPQ_K); // Exact
+    let c0 = backend.fma(dx, opq_k[0], opq_k[1]);
+    let c1 = backend.fma(dx, opq_k[2], opq_k[3]);
+    let c2 = backend.fma(dx, opq_k[4], opq_k[5]);
 
     let p = backend.polyeval3(dx2, c0, c1, c2);
 
@@ -724,12 +734,12 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
         hm_i
     };
 
-    let idx_y = hm_i & 0x3f;
+    let idx_y = (hm_i & 0x3f) as usize;
 
     // 2^hi
     let exp_hi_i = (hm_i >> 6).wrapping_shl(52);
     // 2^mid
-    let exp_mid_i = EXP2_MID1[idx_y as usize].1;
+    let exp_mid_i = EXP_REDUCE_T0.0[idx_y].1;
     // (-1)^sign * 2^hi * 2^mid
     // Error <= 2^hi * 2^-53
     let exp2_hi_mid_i = (exp_hi_i.wrapping_add(exp_mid_i as i64) as u64).wrapping_add(sign);
@@ -740,31 +750,11 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
     // > P = fpminimax(2^(x/64), 5, [|1, D...|], [-2^-1, 2^-1]);
     // > dirtyinfnorm(2^(x/64) - P, [-0.5, 0.5]);
     // 0x1.a2b77e618f5c4c176fd11b7659016cde5de83cb72p-60
-    const EXP2_COEFFS: [u64; 6] = [
-        0x3ff0000000000000,
-        0x3f862e42fefa39ef,
-        0x3f0ebfbdff82a23a,
-        0x3e8c6b08d7076268,
-        0x3e03b2ad33f8b48b,
-        0x3d75d870c4d84445,
-    ];
 
     let lo6_sqr = lo6 * lo6;
-    let d0 = backend.fma(
-        lo6,
-        f64::from_bits(EXP2_COEFFS[1]),
-        f64::from_bits(EXP2_COEFFS[0]),
-    );
-    let d1 = backend.fma(
-        lo6,
-        f64::from_bits(EXP2_COEFFS[3]),
-        f64::from_bits(EXP2_COEFFS[2]),
-    );
-    let d2 = backend.fma(
-        lo6,
-        f64::from_bits(EXP2_COEFFS[5]),
-        f64::from_bits(EXP2_COEFFS[4]),
-    );
+    let d0 = backend.fma(lo6, opq_k[6], 1.0);
+    let d1 = backend.fma(lo6, opq_k[7], opq_k[8]);
+    let d2 = backend.fma(lo6, opq_k[9], opq_k[10]);
     let pp = backend.polyeval3(lo6_sqr, d0, d1, d2);
 
     let r = pp * exp2_hi_mid;
@@ -779,7 +769,10 @@ fn powf_gen<B: PowfBackend>(x: f32, y: f32, backend: B) -> f32 {
     // Scale lower part of 2^(hi + mid)
     let exp2_hi_mid_dd = DoubleDouble {
         lo: if idx_y != 0 {
-            f64::from_bits((exp_hi_i as u64).wrapping_add(EXP2_MID1[idx_y as usize].0))
+            let bits = EXP_REDUCE_T0.0[idx_y]
+                .0
+                .wrapping_add_signed(EXP2_MID_LO_CORRECTION[idx_y] as i64);
+            f64::from_bits((exp_hi_i as u64).wrapping_add(bits))
         } else {
             0.
         },
@@ -877,6 +870,12 @@ mod tests {
         );
         assert_eq!(f_powf(f32::NAN, 0.0), 1.);
         assert_eq!(f_powf(1., f32::NAN), 1.);
+        assert_eq!(f_powf(-2.0, 4_294_967_296.0), f32::INFINITY);
+        assert_eq!(f_powf(-0.5, 4_294_967_296.0).to_bits(), 0);
+        assert_eq!(f_powf(f32::NEG_INFINITY, 1.5), f32::INFINITY);
+        assert_eq!(f_powf(-0.0, -3.0), f32::NEG_INFINITY);
+        assert_eq!(f_powf(-0.0, -2.0), f32::INFINITY);
+        assert_eq!(f_powf(-0.0, 25.0).to_bits(), (-0.0f32).to_bits());
     }
 
     #[test]

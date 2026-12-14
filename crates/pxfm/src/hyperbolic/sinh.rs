@@ -1,5 +1,5 @@
 /*
- * // Copyright (c) Radzivon Bartoshyk 7/2025. All rights reserved.
+ * // Copyright (c) Radzivon Bartoshyk 12/2026. All rights reserved.
  * //
  * // Redistribution and use in source and binary forms, with or without modification,
  * // are permitted provided that the following conditions are met:
@@ -26,296 +26,241 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::common::{dd_fmla, f_fmla};
+
 use crate::double_double::DoubleDouble;
-use crate::exponents::{EXP_REDUCE_T0, EXP_REDUCE_T1};
-use crate::hyperbolic::acosh::lpoly_xd_generic;
+use crate::exponents::{ExpfBackend, GenericExpfBackend};
+use crate::hyperbolic::hyp_core::{
+    exp_arg, exp_lo, exp2_dd, neg_kd, odd_series, pow2i, sinh_dyadic_small,
+};
+use crate::hyperbolic::sinh_cosh_dyadic;
 
-#[cold]
-pub(crate) fn hyperbolic_exp_accurate(x: f64, t: f64, zt: DoubleDouble) -> DoubleDouble {
-    static CH: [(u64, u64); 3] = [
-        (0x3a16c16bd194535d, 0x3ff0000000000000),
-        (0xba28259d904fd34f, 0x3fe0000000000000),
-        (0x3c653e93e9f26e62, 0x3fc5555555555555),
-    ];
-    const L2H: f64 = f64::from_bits(0x3f262e42ff000000);
-    const L2L: f64 = f64::from_bits(0x3d0718432a1b0e26);
-    const L2LL: f64 = f64::from_bits(0x3999ff0342542fc3);
-    let dx = x - L2H * t;
-    let mut dxl = L2L * t;
-    let dxll = f_fmla(L2LL, t, dd_fmla(L2L, t, -dxl));
-    let dxh = dx + dxl;
-    dxl = ((dx - dxh) + dxl) + dxll;
+/// (sinh(x)/x - 1 - x^2/6)/x^4 in y = x^2 for y <= 1/16, relative error 2^-56 (Sollya).
+static SINH_Q: crate::common::Opq<[f64; 5]> = crate::common::Opq([
+    f64::from_bits(0x3f81111111111111),
+    f64::from_bits(0x3f2a01a01a01a38a),
+    f64::from_bits(0x3ec71de3a52826f3),
+    f64::from_bits(0x3e5ae6471bbce232),
+    f64::from_bits(0x3de60eca3b25b680),
+]);
 
-    let fl0 = f_fmla(
-        dxh,
-        f64::from_bits(0x3f56c16c169400a7),
-        f64::from_bits(0x3f811111113e93e9),
+/// sinh for |x| < 2^-7, zero and subnormals included (-0 comes out of lb).
+#[inline(always)]
+fn sinh_tiny<B: ExpfBackend>(x: f64, bk: &B) -> f64 {
+    // |x| < 2^-7: x + x*y*P(y), P = 1/6 + y/120 + y^2/5040, all in double: the
+    // four roundings and 1/6 give below 4.3*2^-53 of |x*y*P| <= 0.1668*|x*y|,
+    // the rounding of l -+ e 0.17*2^-53|x*y| and the truncation 2^-60.5|x*y|:
+    // below 2^-53|x*y|.
+    static OPQ_T: crate::common::Opq<[f64; 4]> = crate::common::Opq([
+        f64::from_bits(0x3f2a01a01a01a01a), // 1/5040
+        f64::from_bits(0x3f81111111111111), // 1/120
+        f64::from_bits(0x3fc5555555555555), // 1/6
+        f64::from_bits(0x3ca6a09e667f3bcd), // 2^-52.5
+    ]);
+    let k = crate::common::opaque_consts(&OPQ_T);
+    let y = x * x;
+    let p = bk.fma(y, bk.fma(y, k[0], k[1]), k[2]);
+    let xy = x * y;
+    let l = xy * p;
+    let e = xy.abs() * k[3];
+    let lb = x + (l - e);
+    let ub = x + (l + e);
+    if ub == lb {
+        return lb;
+    }
+    sinh_dyadic_small(x)
+}
+
+/// sinh for 2^-7 <= |x| < 1/4: x + x^3*(1/6 + y*Q(y)) with y = x^2.
+#[inline(always)]
+fn sinh_small<B: ExpfBackend>(x: f64, ax: f64, bk: &B) -> f64 {
+    let k = crate::common::opaque_consts(&SINH_Q);
+    let x2 = bk.exact_mult(x, x);
+    let y = x2.hi;
+    let y2 = y * y;
+    let q = bk.fma(
+        y2,
+        bk.fma(y2, k[4], bk.fma(y, k[3], k[2])),
+        bk.fma(y, k[1], k[0]),
     );
+    const C1: DoubleDouble = DoubleDouble::from_bit_pair((0x3c65555555555555, 0x3fc5555555555555));
+    let (h, l, x4) = odd_series(x, x2, C1, q, bk);
+    // odd_series: 2^-50.6|x*x^4*Q| with Q < 0.0085, and the error of q (2^-56
+    // approximation, 1.5*2^-53 evaluation): below 0.06*2^-53|x|*x^4, plus 2^-102|x|.
+    let e = ax
+        * bk.fma(
+            x4,
+            f64::from_bits(0x3c76a09e667f3bcd), // 2^-55.5
+            f64::from_bits(0x39b0000000000000), // 2^-100
+        );
+    let ub = h + (l + e);
+    let lb = h + (l - e);
+    if ub == lb {
+        return lb;
+    }
+    sinh_dyadic_small(x)
+}
 
-    let fl = dxh * f_fmla(dxh, fl0, f64::from_bits(0x3fa5555555555555));
-    let mut f = lpoly_xd_generic(DoubleDouble::new(dxl, dxh), CH, fl);
-    f = DoubleDouble::quick_mult(DoubleDouble::new(dxl, dxh), f);
-    f = DoubleDouble::quick_mult(zt, f);
-    let zh = zt.hi + f.hi;
-    let zl = (zt.hi - zh) + f.hi;
-    let uh = zh + zt.lo;
-    let ul = ((zh - uh) + zt.lo) + zl;
-    let vh = uh + f.lo;
-    let vl = ((uh - vh) + f.lo) + ul;
-    DoubleDouble::new(vl, vh)
+/// Without FMA the double-double products of `sinh_small` are expensive: try first
+/// x + x*y*P(y), P = 1/6 + y*Q(y), all in double, as `sinh_tiny`: P <= 0.1672, and
+/// the roundings in Q and of y*Q are scaled down by y*Q/P < 2^-10.5, so the bound of
+/// `sinh_tiny` holds. It fails for about 5% of uniform inputs (12% near 1/4).
+#[inline(always)]
+fn sinh_small_nofma<B: ExpfBackend>(x: f64, ax: f64, bk: &B) -> f64 {
+    static OPQ_N: crate::common::Opq<[f64; 2]> = crate::common::Opq([
+        f64::from_bits(0x3fc5555555555555), // 1/6
+        f64::from_bits(0x3ca6a09e667f3bcd), // 2^-52.5
+    ]);
+    let k = crate::common::opaque_consts(&SINH_Q);
+    let c = crate::common::opaque_consts(&OPQ_N);
+    let y = x * x;
+    let y2 = y * y;
+    let q = bk.fma(
+        y2,
+        bk.fma(y2, k[4], bk.fma(y, k[3], k[2])),
+        bk.fma(y, k[1], k[0]),
+    );
+    let p = bk.fma(y, q, c[0]);
+    let xy = x * y;
+    let l = xy * p;
+    let e = xy.abs() * c[1];
+    let lb = x + (l - e);
+    let ub = x + (l + e);
+    if ub == lb {
+        return lb;
+    }
+    sinh_small(x, ax, bk)
+}
+
+/// lb*2^1024 with the sign of x, for 1024.5*log(2) < |x| below overflow, where the
+/// scale 2^1024 is not a double.
+#[cold]
+#[inline(never)]
+fn sinh_top(lb: f64, x: f64) -> f64 {
+    f64::copysign(lb * pow2i(1023) * 2.0, x)
 }
 
 #[cold]
-fn as_sinh_zero(x: f64) -> f64 {
-    static CH: [(u64, u64); 5] = [
-        (0x3c6555555555552f, 0x3fc5555555555555),
-        (0x3c011111115cf00d, 0x3f81111111111111),
-        (0x3b6a0011c925b85c, 0x3f2a01a01a01a01a),
-        (0xbb6b4e2835532bcd, 0x3ec71de3a556c734),
-        (0xbaedefcf17a6ab79, 0x3e5ae64567f54482),
-    ];
-    let d2x = DoubleDouble::from_exact_mult(x, x);
+#[inline(never)]
+fn sinh_hard(x: f64) -> f64 {
+    f64::copysign(sinh_cosh_dyadic(x.abs(), true), x)
+}
 
-    let yw0 = f_fmla(
-        d2x.hi,
-        f64::from_bits(0x3ce95785063cd974),
-        f64::from_bits(0x3d6ae7f36beea815),
-    );
-
-    let y2 = d2x.hi * f_fmla(d2x.hi, yw0, f64::from_bits(0x3de6124613aef206));
-    let mut y1 = lpoly_xd_generic(d2x, CH, y2);
-    y1 = DoubleDouble::quick_mult_f64(y1, x);
-    y1 = DoubleDouble::quick_mult(y1, d2x); // y2 = y1.l
-    let y0 = DoubleDouble::from_exact_add(x, y1.hi); // y0 = y0.hi
-    let mut p = DoubleDouble::from_exact_add(y0.lo, y1.lo);
-    let mut t = p.hi.to_bits();
-    if (t & 0x000fffffffffffff) == 0 {
-        let w = p.lo.to_bits();
-        if ((w ^ t) >> 63) != 0 {
-            t = t.wrapping_sub(1);
-        } else {
-            t = t.wrapping_add(1);
-        }
-        p.hi = f64::from_bits(t);
+#[inline(always)]
+fn sinh_gen<B: ExpfBackend>(x: f64, bk: &B) -> f64 {
+    let ax = x.abs();
+    let aix = ax.to_bits();
+    if aix < 0x3f80000000000000 {
+        return sinh_tiny(x, bk);
     }
-    y0.hi + p.hi
+    if aix < 0x3fd0000000000000 {
+        if !B::HAS_FMA {
+            return sinh_small_nofma(x, ax, bk);
+        }
+        return sinh_small(x, ax, bk);
+    }
+    if aix >= 0x4039000000000000 {
+        // |x| >= 25: e^-|x| < 2^-72 e^|x| is left out, sinh(|x|) = e^|x|/2
+        if aix > 0x408633ce8fb9f87d {
+            // |x| > 0x1.633ce8fb9f87dp+9: overflow, or inf, nan
+            if aix >= 0x7ff0000000000000 {
+                return x + x;
+            }
+            return f64::copysign(f64::from_bits(0x7fe0000000000000), x) * 2.0;
+        }
+        let a = exp_arg(ax, bk);
+        let (ie, zh, zl) = exp2_dd(a.kd, bk);
+        let lo = exp_lo(zh, zl, &a, bk);
+        // Absolute error of zh + lo (zh in [1, 2)), in units of 2^-68: the roundings in
+        // exp_lo 2 and of lo -+ e 1, the small products and the table 0.12, e^-|x| left
+        // out 0.13: 3.3 against e = 2^-65.5 (5.6). Without FMA also the product zh*dxh
+        // 1 and rp 0.7: 5 against 2^-65 (8).
+        let e = if B::HAS_FMA {
+            f64::from_bits(0x3bd6a09e667f3bcd) // 2^-65.5
+        } else {
+            f64::from_bits(0x3be0000000000000) // 2^-65
+        };
+        let ub = zh + (lo + e);
+        let lb = zh + (lo - e);
+        if ub == lb {
+            if ie > 1024 {
+                return sinh_top(lb, x);
+            }
+            return f64::copysign(lb * pow2i(ie - 1), x);
+        }
+        return sinh_hard(x);
+    }
+    // 1/4 <= |x| < 25: 2 sinh(|x|) = A - B, A = e^|x| = 2^ie*z*(1 + dxh + rp),
+    // B = e^-|x| = 2^ie2*z2*(1 - dxh + rm), -37 <= ie2 < ie <= 36.
+    let a = exp_arg(ax, bk);
+    let (ie, zh, zl) = exp2_dd(a.kd, bk);
+    let (ie2, z2h, z2l) = exp2_dd(neg_kd(a.kd), bk);
+    // the halving folded into the scales
+    let sp = pow2i(ie - 1);
+    let sm = pow2i(ie2 - 1);
+    let ah = zh * sp;
+    let bh = z2h * sm;
+    // ah > bh: fast two-sum
+    let rh = ah - bh;
+    let rerr = (ah - rh) - bh;
+    // the low table parts times e^(+-dx) ~ 1 +- dxh
+    let spd = bk.fma(sp, a.dxh, sp);
+    let smd = bk.fma(sm, -a.dxh, sm);
+    let g3 = bk.fma(zl, spd, -z2l * smd);
+    let g1 = bk.fma(ah, a.rp, -bh * a.rm);
+    let inner = bk.fma(ah, a.dxh, bk.fma(bh, a.dxh, g1));
+    let rl = inner + (rerr + g3);
+    // Error of rh + rl against (A -+ B)/2, in units of 2^-68*2^(ie-1) <= 2^-68*ah: the
+    // roundings of the inner fma (a value below 2^(ie-15)) 1, of the outer one (below
+    // 2^(ie-14)) 2, of the last sum 2 and of rl -+ e 2; g1, g3 and the table parts
+    // below 0.1: 7.1 against 8. Without FMA also the products bh*dxh and ah*dxh 1 + 1
+    // and rp, rm 0.6: 9.7 against 11.3.
+    let e = ah
+        * if B::HAS_FMA {
+            f64::from_bits(0x3be0000000000000) // 2^-65
+        } else {
+            f64::from_bits(0x3be6a09e667f3bcd) // 2^-64.5
+        };
+    let ub = rh + (rl + e);
+    let lb = rh + (rl - e);
+    if ub == lb {
+        return f64::copysign(lb, x);
+    }
+    sinh_hard(x)
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx", enable = "fma")]
+unsafe fn sinh_fma_impl(x: f64) -> f64 {
+    use crate::exponents::FmaBackend;
+    sinh_gen(x, &FmaBackend {})
 }
 
 /// Hyperbolic sine function
 ///
-/// Max ULP 0.5
+/// Correctly rounded (to nearest).
 pub fn f_sinh(x: f64) -> f64 {
-    /*
-     The function sinh(x) is approximated by a minimax polynomial for
-     |x|<0.25. For other arguments the identity
-     sinh(x)=(exp(|x|)-exp(-|x|))/2*copysign(1,x) is used. For |x|<5
-     both exponents are calculated with slightly higher precision than
-     double. For 5<|x|<36.736801 the exp(-|x|) is small and is
-     calculated with double precision but exp(|x|) is calculated with
-     higher than double precision. For 36.736801<|x|<710.47586
-     exp(-|x|) becomes too small and only exp(|x|) is calculated.
-    */
-
-    const S: f64 = f64::from_bits(0x40b71547652b82fe);
-    let ax = x.abs();
-    let v0 = dd_fmla(ax, S, f64::from_bits(0x4198000002000000));
-    let jt = v0.to_bits();
-    let v = v0.to_bits() & 0xfffffffffc000000;
-    let t = f64::from_bits(v) - f64::from_bits(0x4198000000000000);
-    let ix = ax.to_bits();
-    let aix = ix;
-    if aix < 0x3fd0000000000000u64 {
-        // |x| < 0x1p-2
-        if aix < 0x3e57137449123ef7u64 {
-            // |x| < 0x1.7137449123ef7p-26
-            /* We have underflow exactly when 0 < |x| < 2^-1022:
-            for RNDU, sinh(2^-1022-2^-1074) would round to 2^-1022-2^-1075
-            with unbounded exponent range */
-            return dd_fmla(x, f64::from_bits(0x3c80000000000000), x);
-        }
-        const C: [u64; 5] = [
-            0x3fc5555555555555,
-            0x3f81111111111087,
-            0x3f2a01a01a12e1c3,
-            0x3ec71de2e415aa36,
-            0x3e5aed2bff4269e6,
-        ];
-        let x2 = x * x;
-        let x3 = x2 * x;
-        let x4 = x2 * x2;
-
-        let pw0 = f_fmla(x2, f64::from_bits(C[3]), f64::from_bits(C[2]));
-        let pw1 = f_fmla(x2, f64::from_bits(C[1]), f64::from_bits(C[0]));
-        let pw2 = f_fmla(x4, f64::from_bits(C[4]), pw0);
-
-        let p = x3 * f_fmla(x4, pw2, pw1);
-        let e = x3 * f64::from_bits(0x3ca9000000000000);
-        let lb = x + (p - e);
-        let ub = x + (p + e);
-        if lb == ub {
-            return lb;
-        }
-        return as_sinh_zero(x);
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        sinh_gen(x, &GenericExpfBackend {})
     }
-
-    if aix > 0x408633ce8fb9f87du64 {
-        // |x| >~ 710.47586
-        if aix >= 0x7ff0000000000000u64 {
-            return x + x;
-        } // nan Inf
-        return f64::copysign(f64::from_bits(0x7fe0000000000000), x) * 2.0;
-    }
-    let il: i64 = ((jt.wrapping_shl(14)) >> 40) as i64;
-    let jl = -il;
-    let i1 = il & 0x3f;
-    let i0 = (il >> 6) & 0x3f;
-    let ie = il >> 12;
-    let j1 = jl & 0x3f;
-    let j0 = (jl >> 6) & 0x3f;
-    let je = jl >> 12;
-    let mut sp = (1022i64.wrapping_add(ie) as u64).wrapping_shl(52);
-    let sm = (1022i64.wrapping_add(je) as u64).wrapping_shl(52);
-
-    let sn0 = EXP_REDUCE_T0[i0 as usize];
-    let sn1 = EXP_REDUCE_T1[i1 as usize];
-    let t0h = f64::from_bits(sn0.1);
-    let t0l = f64::from_bits(sn0.0);
-    let t1h = f64::from_bits(sn1.1);
-    let t1l = f64::from_bits(sn1.0);
-    let mut th = t0h * t1h;
-    let mut tl = f_fmla(t0h, t1l, t1h * t0l) + dd_fmla(t0h, t1h, -th);
-    const L2H: f64 = f64::from_bits(0x3f262e42ff000000);
-    const L2L: f64 = f64::from_bits(0x3d0718432a1b0e26);
-    let dx = f_fmla(L2L, t, f_fmla(-L2H, t, ax));
-    let dx2 = dx * dx;
-    let mx = -dx;
-    const CH: [u64; 4] = [
-        0x3ff0000000000000,
-        0x3fe0000000000000,
-        0x3fc5555555aaaaae,
-        0x3fa55555551c98c0,
-    ];
-
-    let (mut rl, mut rh);
-
-    let pp0 = f_fmla(dx, f64::from_bits(CH[3]), f64::from_bits(CH[2]));
-    let pp1 = f_fmla(dx, f64::from_bits(CH[1]), f64::from_bits(CH[0]));
-
-    let pp = dx * f_fmla(dx2, pp0, pp1);
-    if aix > 0x4014000000000000u64 {
-        // |x| > 5
-        if aix > 0x40425e4f7b2737fau64 {
-            // |x| >~ 36.736801
-            sp = (1021i64.wrapping_add(ie) as u64).wrapping_shl(52);
-            let mut rh = th;
-            let mut rl = tl + th * pp;
-            rh *= f64::copysign(1., x);
-            rl *= f64::copysign(1., x);
-            let e = 0.11e-18 * th;
-            let lb = rh + (rl - e);
-            let ub = rh + (rl + e);
-            if lb == ub {
-                return (lb * f64::from_bits(sp)) * 2.;
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        use std::sync::OnceLock;
+        static EXECUTOR: OnceLock<unsafe fn(f64) -> f64> = OnceLock::new();
+        let q = EXECUTOR.get_or_init(|| {
+            if std::arch::is_x86_feature_detected!("avx")
+                && std::arch::is_x86_feature_detected!("fma")
+            {
+                sinh_fma_impl
+            } else {
+                fn def_sinh(x: f64) -> f64 {
+                    sinh_gen(x, &GenericExpfBackend {})
+                }
+                def_sinh
             }
-            let mut tt = hyperbolic_exp_accurate(ax, t, DoubleDouble::new(tl, th));
-            tt = DoubleDouble::from_exact_add(tt.hi, tt.lo);
-            th = tt.hi;
-            tl = tt.lo;
-            th *= f64::copysign(1., x);
-            tl *= f64::copysign(1., x);
-            th += tl;
-            th *= 2.;
-            th *= f64::from_bits(sp);
-            return th;
-        }
-
-        let q0h = f64::from_bits(EXP_REDUCE_T0[j0 as usize].1);
-        let q1h = f64::from_bits(EXP_REDUCE_T1[j1 as usize].1);
-        let mut qh = q0h * q1h;
-        th *= f64::from_bits(sp);
-        tl *= f64::from_bits(sp);
-        qh *= f64::from_bits(sm);
-
-        let pm0 = f_fmla(mx, f64::from_bits(CH[3]), f64::from_bits(CH[2]));
-        let pm1 = f_fmla(mx, f64::from_bits(CH[1]), f64::from_bits(CH[0]));
-
-        let pm = mx * f_fmla(dx2, pm0, pm1);
-        let em = f_fmla(qh, pm, qh);
-        rh = th;
-        rl = f_fmla(th, pp, tl - em);
-
-        rh *= f64::copysign(1., x);
-        rl *= f64::copysign(1., x);
-        let e = 0.09e-18 * rh;
-        let lb = rh + (rl - e);
-        let ub = rh + (rl + e);
-        if lb == ub {
-            return lb;
-        }
-
-        let tt = hyperbolic_exp_accurate(ax, t, DoubleDouble::new(tl, th));
-        th = tt.hi;
-        tl = tt.lo;
-        if aix > 0x403f666666666666u64 {
-            rh = th - qh;
-            rl = ((th - rh) - qh) + tl;
-        } else {
-            qh = q0h * q1h;
-            let q0l = f64::from_bits(EXP_REDUCE_T0[j0 as usize].0);
-            let q1l = f64::from_bits(EXP_REDUCE_T1[j1 as usize].0);
-            let mut ql = f_fmla(q0h, q1l, q1h * q0l) + dd_fmla(q0h, q1h, -qh);
-            qh *= f64::from_bits(sm);
-            ql *= f64::from_bits(sm);
-            let qq = hyperbolic_exp_accurate(-ax, -t, DoubleDouble::new(ql, qh));
-            rh = th - qq.hi;
-            rl = (((th - rh) - qq.hi) - qq.lo) + tl;
-        }
-    } else {
-        let tq0 = EXP_REDUCE_T0[j0 as usize];
-        let tq1 = EXP_REDUCE_T1[j1 as usize];
-        let q0h = f64::from_bits(tq0.1);
-        let q0l = f64::from_bits(tq0.0);
-        let q1h = f64::from_bits(tq1.1);
-        let q1l = f64::from_bits(tq1.0);
-        let mut qh = q0h * q1h;
-        let mut ql = f_fmla(q0h, q1l, q1h * q0l) + dd_fmla(q0h, q1h, -qh);
-        th *= f64::from_bits(sp);
-        tl *= f64::from_bits(sp);
-        qh *= f64::from_bits(sm);
-        ql *= f64::from_bits(sm);
-
-        let pm0 = f_fmla(mx, f64::from_bits(CH[3]), f64::from_bits(CH[2]));
-        let pm1 = f_fmla(mx, f64::from_bits(CH[1]), f64::from_bits(CH[0]));
-
-        let pm = mx * f_fmla(dx2, pm0, pm1);
-        let fph = th;
-        let fpl = f_fmla(th, pp, tl);
-        let fmh = qh;
-        let fml = f_fmla(qh, pm, ql);
-
-        rh = fph - fmh;
-        rl = ((fph - rh) - fmh) - fml + fpl;
-        rh *= f64::copysign(1., x);
-        rl *= f64::copysign(1., x);
-        let e = 0.28e-18 * rh;
-        let lb = rh + (rl - e);
-        let ub = rh + (rl + e);
-        if lb == ub {
-            return lb;
-        }
-        let tt = hyperbolic_exp_accurate(ax, t, DoubleDouble::new(tl, th));
-        let qq = hyperbolic_exp_accurate(-ax, -t, DoubleDouble::new(ql, qh));
-        rh = tt.hi - qq.hi;
-        rl = ((tt.hi - rh) - qq.hi) - qq.lo + tt.lo;
+        });
+        unsafe { q(x) }
     }
-    let r = DoubleDouble::from_exact_add(rh, rl);
-    rh = r.hi;
-    rl = r.lo;
-    rh *= f64::copysign(1., x);
-    rl *= f64::copysign(1., x);
-    rh += rl;
-    rh
 }
 
 #[cfg(test)]
@@ -325,5 +270,11 @@ mod tests {
     #[test]
     fn test_f_sinh() {
         assert_eq!(f_sinh(1.), 1.1752011936438014);
+        assert_eq!(f_sinh(-0.0).to_bits(), (-0.0f64).to_bits());
+        assert_eq!(f_sinh(0.1), 0.10016675001984403);
+        assert_eq!(f_sinh(30.0), 5343237290762.231);
+        assert_eq!(f_sinh(-710.0), -1.1169973830808555e308);
+        assert_eq!(f_sinh(711.0), f64::INFINITY);
+        assert!(f_sinh(f64::NAN).is_nan());
     }
 }

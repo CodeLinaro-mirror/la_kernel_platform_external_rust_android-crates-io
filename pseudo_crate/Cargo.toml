@@ -7,7 +7,6 @@ license = "Apache-2.0"
 
 # go/keep-sorted start skip_lines=1
 [dependencies]
-# go/keep-sorted end
 aarch64-paging = "=0.7.0"
 aarch64-rt = "=0.4.3"
 acpi = "=6.1.1"
@@ -475,7 +474,7 @@ protobuf-parse = "=3.7.2"
 protobuf-support = "=3.7.2"
 ptr_meta = "=0.3.1"
 ptr_meta_derive = "=0.3.1"
-pxfm = "=0.1.30"
+pxfm = "=0.2.2"
 qrcode = "=0.15.0"
 quiche = "=0.24.9"
 quick-error = "=2.0.1"
@@ -727,3 +726,4 @@ zip = "=0.6.6"
 zlib-rs = "=0.6.9"
 zmij = "=1.0.23"
 zune-inflate = "=0.2.54"
+# go/keep-sorted end
