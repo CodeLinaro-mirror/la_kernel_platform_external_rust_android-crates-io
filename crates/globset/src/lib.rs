@@ -81,9 +81,14 @@ Standard Unix-style glob syntax is supported:
   the pattern, then it matches zero or more directories. Using `**` anywhere
   else is illegal (N.B. the glob `**` is allowed and means "match everything").
 * `{a,b}` matches `a` or `b` where `a` and `b` are arbitrary glob patterns.
-  (N.B. Nesting `{...}` is not currently allowed.)
+  (N.B. Nesting `{...}` is allowed.)
 * `[ab]` matches `a` or `b` where `a` and `b` are characters. Use
   `[!ab]` to match any character except for `a` and `b`.
+* `[[:alpha:]]`, `[[:digit:]]`, `[[:space:]]` etc. match POSIX character
+  classes using ASCII-only definitions. Supported classes: `alnum`, `alpha`,
+  `blank`, `cntrl`, `digit`, `graph`, `lower`, `print`, `punct`, `space`,
+  `upper`, `xdigit`. These can be combined with regular ranges, e.g.,
+  `[[:digit:]a-f]` matches hexadecimal digits.
 * Metacharacters such as `*` and `?` can be escaped with character class
   notation. e.g., `[*]` matches `*`.
 * When backslash escapes are enabled, a backslash (`\`) will escape all meta
@@ -189,6 +194,8 @@ pub enum ErrorKind {
     /// another alternating group, e.g., `{{a,b},{c,d}}`. However, this is now
     /// supported and as such this error cannot occur.
     NestedAlternates,
+    /// Occurs when alternating groups are nested too deeply.
+    TooManyNestedAlternates,
     /// Occurs when an unescaped '\' is found at the end of a glob.
     DanglingEscape,
     /// An error associated with parsing or compiling a regex.
@@ -234,6 +241,9 @@ impl ErrorKind {
             ErrorKind::NestedAlternates => {
                 "nested alternate groups are not allowed"
             }
+            ErrorKind::TooManyNestedAlternates => {
+                "alternate groups nested too deeply"
+            }
             ErrorKind::DanglingEscape => "dangling '\\'",
             ErrorKind::Regex(ref err) => err,
         }
@@ -259,6 +269,7 @@ impl std::fmt::Display for ErrorKind {
             | ErrorKind::UnopenedAlternates
             | ErrorKind::UnclosedAlternates
             | ErrorKind::NestedAlternates
+            | ErrorKind::TooManyNestedAlternates
             | ErrorKind::DanglingEscape
             | ErrorKind::Regex(_) => write!(f, "{}", self.description()),
             ErrorKind::InvalidRange(s, e) => {
@@ -305,10 +316,17 @@ fn new_regex_set(pats: Vec<String>) -> Result<Regex, Error> {
 
 /// GlobSet represents a group of globs that can be matched together in a
 /// single pass.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct GlobSet {
     len: usize,
     strats: Vec<GlobSetMatchStrategy>,
+    pats: Vec<Glob>,
+}
+
+impl std::fmt::Debug for GlobSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("GlobSet").field(&self.pats).finish()
+    }
 }
 
 impl GlobSet {
@@ -323,7 +341,7 @@ impl GlobSet {
     /// Create an empty `GlobSet`. An empty set matches nothing.
     #[inline]
     pub const fn empty() -> GlobSet {
-        GlobSet { len: 0, strats: vec![] }
+        GlobSet { len: 0, strats: vec![], pats: vec![] }
     }
 
     /// Returns true if this set is empty, and therefore matches nothing.
@@ -469,6 +487,7 @@ impl GlobSet {
         }
 
         let mut len = 0;
+        let mut pats = vec![];
         let mut lits = LiteralStrategy::new();
         let mut base_lits = LiteralStrategy::new();
         let mut exts = ExtensionStrategy::new();
@@ -481,6 +500,7 @@ impl GlobSet {
             len += 1;
 
             let p = p.as_ref();
+            pats.push(p.clone());
             match MatchStrategy::new(p) {
                 MatchStrategy::Literal(lit) => {
                     lits.add(i, lit);
@@ -560,7 +580,7 @@ impl GlobSet {
             strats.push(GlobSetMatchStrategy::Regex(regexes.regex_set()?));
         }
 
-        Ok(GlobSet { len, strats })
+        Ok(GlobSet { len, strats, pats })
     }
 }
 
@@ -933,7 +953,7 @@ impl RequiredExtensionStrategy {
     }
 
     fn matches_all(&self, candidate: &Candidate<'_>) -> bool {
-        if candidate.ext.is_empty() {
+        if self.0.len() != 1 || candidate.ext.is_empty() {
             return false;
         }
         if let Some(regexes) = self.0.get(candidate.ext.as_bytes()) {
@@ -1164,6 +1184,16 @@ mod tests {
     }
 
     #[test]
+    fn debug_impl_is_concise() {
+        let set = build_glob_set(&["src/**/*.rs", "*.c"]);
+        assert_eq!(
+            format!("{:?}", set),
+            r#"GlobSet([Glob("src/**/*.rs"), Glob("*.c")])"#
+        );
+        assert_eq!(format!("{:?}", GlobSet::empty()), "GlobSet([])");
+    }
+
+    #[test]
     fn set_works() {
         let set = build_glob_set(&["src/**/*.rs", "*.c", "src/lib.rs"]);
 
@@ -1233,6 +1263,14 @@ mod tests {
 
         assert!(!set.matches_all("main.rs"));
         assert!(!set.matches_all("a/lib.rs"));
+
+        let set = build_glob_set(&["x/m*.a", "y/n*.b"]);
+
+        for (path, index) in [("x/mt.a", 0), ("y/nz.b", 1)] {
+            assert_eq!(set.matches(path), vec![index]);
+            assert!(!set.matches_all(path));
+            assert!(!set.matches_all_candidate(&crate::Candidate::new(path)));
+        }
     }
 
     #[test]
