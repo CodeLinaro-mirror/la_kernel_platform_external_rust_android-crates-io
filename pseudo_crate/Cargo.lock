@@ -1479,11 +1479,12 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automotive_diag"
-version = "0.1.29"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28bd4099750181e31c078eba5f72d251033626748bc0c17a38903d4983b2148a"
+checksum = "5ef8fb88496b6675ff7917a05e01c89ee8e01286e8985a68ffaf3d7cfcfdee82"
 dependencies = [
  "bin-proto",
+ "bitflags 2.13.2",
  "displaydoc",
  "serde",
  "strum 0.28.0",
@@ -1665,9 +1666,9 @@ checksum = "7dfdb4953a096c551ce9ace855a604d702e6e62d77fac690575ae347571717f5"
 
 [[package]]
 name = "bin-proto"
-version = "0.12.9"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa3f0543e1dc90f7b8ffb882c6d78b7005c4bab496ab8a68da25c0103dfbac6b"
+checksum = "440998dbe10a743138ea6e7f3e9e645029e5b422769dfba865437d69c5393084"
 dependencies = [
  "bin-proto-derive",
  "bitstream-io",
@@ -1677,9 +1678,9 @@ dependencies = [
 
 [[package]]
 name = "bin-proto-derive"
-version = "0.12.8"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2122c8e5d4c61b8c401873877ed9e8baeb583468ef29adeed61fc2393276250f"
+checksum = "7819e8afa5d49d118ae2d2069bb8103dbe306ffc36b6f183c85597024c91e21e"
 dependencies = [
  "proc-macro2 1.0.107",
  "quote 1.0.47",
@@ -3054,9 +3055,9 @@ dependencies = [
 
 [[package]]
 name = "defmt"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2953bfe4f93bbd20cc71198842756f77d161884c99ebbabc41d80231ded88d1"
+checksum = "e4a0795ac740cb54d7b3775c9c17345f6aaecf884c01733b39d6017738e0e3e1"
 dependencies = [
  "bitflags 1.3.2",
  "defmt-macros",
@@ -3064,21 +3065,21 @@ dependencies = [
 
 [[package]]
 name = "defmt-macros"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad9c72e7ca2137e0dc3813245a0d282fd6daad32fd800af018306a9169b5fe8"
+checksum = "840bb056bd99c495c9188198a258ab787c79f306d864db3e6e8451442d6d8366"
 dependencies = [
  "defmt-parser",
  "proc-macro2 1.0.107",
  "quote 1.0.47",
- "syn 2.0.119",
+ "syn 3.0.3",
 ]
 
 [[package]]
 name = "defmt-parser"
-version = "1.0.0"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e"
+checksum = "71958f69fb2de856c5dd51ac9377e986ca1aa5919f931bf5395a807277f889a0"
 dependencies = [
  "thiserror 2.0.21",
 ]
