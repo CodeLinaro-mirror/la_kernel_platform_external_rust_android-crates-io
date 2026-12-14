@@ -1343,6 +1343,223 @@ mod tests {
 
     #[cfg(feature = "options")]
     #[test]
+    fn test_device_to_pcs_lut_follows_interpolation_method() {
+        // A Lab lut8Type CLUT that is white at RGB (1, 1, 1) and black at its other corners.
+        // Tetrahedral interpolation goes straight along the neutral axis, so gray 128 is
+        // L* 50.2, sRGB 119.4; trilinear interpolation would weight white by t^3 (L* 12.6, 33).
+        let mut clut = [0u8, 128, 128].repeat(8);
+        clut[21..].copy_from_slice(&[255, 128, 128]);
+        let identity: Vec<u8> = (0..=255).collect();
+        let lut = LutDataType {
+            num_input_channels: 3,
+            num_output_channels: 3,
+            num_clut_grid_points: 2,
+            matrix: Matrix3d::IDENTITY,
+            num_input_table_entries: 256,
+            num_output_table_entries: 256,
+            input_table: LutStore::Store8(identity.repeat(3)),
+            clut_table: LutStore::Store8(clut),
+            output_table: LutStore::Store8(identity.repeat(3)),
+            lut_type: LutType::Lut8,
+        };
+        let profile = ColorProfile {
+            color_space: DataColorSpace::Rgb,
+            pcs: DataColorSpace::Lab,
+            lut_a_to_b_colorimetric: Some(LutWarehouse::Lut(lut)),
+            ..Default::default()
+        };
+        let options = TransformOptions {
+            rendering_intent: RenderingIntent::RelativeColorimetric,
+            interpolation_method: InterpolationMethod::Tetrahedral,
+            ..Default::default()
+        };
+        let transform = profile
+            .create_transform_8bit(Layout::Rgb, &ColorProfile::new_srgb(), Layout::Rgb, options)
+            .unwrap();
+        let mut dst = [0u8; 3];
+        transform.transform(&[128; 3], &mut dst).unwrap();
+        assert!(dst.iter().all(|&v| v.abs_diff(119) <= 1), "{dst:?}");
+    }
+
+    #[cfg(feature = "options")]
+    #[test]
+    fn test_device_to_pcs_4ch_follows_interpolation_method() {
+        // 2x2x2x2 Lab CLUT: white at (C=1, M=1, Y=1, K=0) [index 14], black elsewhere.
+        // At (0.5, 0.5, 0.5, 0.0): tetrahedral gives L* ~50.2 (sRGB ~119), quadlinear gives L* ~12.6 (sRGB 33).
+        let mut clut = [0u8, 128, 128].repeat(16);
+        clut[14 * 3..14 * 3 + 3].copy_from_slice(&[255, 128, 128]);
+        let identity: Vec<u8> = (0..=255).collect();
+
+        let lut8 = LutDataType {
+            num_input_channels: 4,
+            num_output_channels: 3,
+            num_clut_grid_points: 2,
+            matrix: Matrix3d::IDENTITY,
+            num_input_table_entries: 256,
+            num_output_table_entries: 256,
+            input_table: LutStore::Store8(identity.repeat(4)),
+            clut_table: LutStore::Store8(clut.clone()),
+            output_table: LutStore::Store8(identity.repeat(3)),
+            lut_type: LutType::Lut8,
+        };
+        let mab_linear = LutMultidimensionalType {
+            num_input_channels: 4,
+            num_output_channels: 3,
+            grid_points: [2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            clut: Some(LutStore::Store8(clut.clone())),
+            a_curves: vec![ToneReprCurve::Lut(Vec::new()); 4],
+            b_curves: vec![ToneReprCurve::Lut(Vec::new()); 3],
+            m_curves: vec![],
+            matrix: Matrix3d::IDENTITY,
+            bias: Vector3d::default(),
+        };
+        let mut non_linear_curve: Vec<u16> = (0..=256)
+            .map(|i| ((i * 65535 + 128) / 256) as u16)
+            .collect();
+        non_linear_curve[255] = 65500;
+        let mab_curved = LutMultidimensionalType {
+            a_curves: vec![ToneReprCurve::Lut(non_linear_curve); 4],
+            ..mab_linear.clone()
+        };
+
+        let srgb = ColorProfile::new_srgb();
+        let options = TransformOptions {
+            rendering_intent: RenderingIntent::RelativeColorimetric,
+            interpolation_method: InterpolationMethod::Tetrahedral,
+            ..Default::default()
+        };
+
+        for (label, warehouse) in [
+            ("lut8", LutWarehouse::Lut(lut8)),
+            ("mab_linear_a", LutWarehouse::Multidimensional(mab_linear)),
+            ("mab_curved_a", LutWarehouse::Multidimensional(mab_curved)),
+        ] {
+            let profile = ColorProfile {
+                color_space: DataColorSpace::Cmyk,
+                pcs: DataColorSpace::Lab,
+                lut_a_to_b_colorimetric: Some(warehouse),
+                ..Default::default()
+            };
+            let transform = profile
+                .create_transform_8bit(Layout::Rgba, &srgb, Layout::Rgb, options)
+                .unwrap();
+            let mut dst = [0u8; 3];
+            transform.transform(&[128, 128, 128, 0], &mut dst).unwrap();
+            assert!(
+                dst.iter().all(|&v| v.abs_diff(119) <= 1),
+                "{label}: {dst:?}"
+            );
+        }
+    }
+
+    #[cfg(all(feature = "options", feature = "any_to_any"))]
+    #[test]
+    fn test_katana_device_to_pcs_follows_interpolation_method() {
+        let mut clut4 = [0u8, 128, 128].repeat(16);
+        clut4[14 * 3..14 * 3 + 3].copy_from_slice(&[255, 128, 128]);
+        let mut clut3 = [0u8, 128, 128].repeat(8);
+        clut3[21..].copy_from_slice(&[255, 128, 128]);
+
+        // Non-monotonic outside 128 (both in 0..4 and upper tail) to guarantee Katana dispatch.
+        let mut curve8: Vec<u8> = (0..=255).collect();
+        curve8[1] = 3;
+        curve8[2] = 1;
+        for (offset, slot) in curve8[220..].iter_mut().enumerate() {
+            *slot = (255 - offset) as u8;
+        }
+        let mut curve16: Vec<u16> = (0..=256)
+            .map(|i| ((i * 65535 + 128) / 256) as u16)
+            .collect();
+        for (offset, slot) in curve16[220..].iter_mut().enumerate() {
+            *slot = ((256 - offset) * 255) as u16;
+        }
+
+        let srgb = ColorProfile::new_srgb();
+        let options = TransformOptions {
+            rendering_intent: RenderingIntent::RelativeColorimetric,
+            interpolation_method: InterpolationMethod::Tetrahedral,
+            ..Default::default()
+        };
+
+        let cmyk_lut8 = ColorProfile {
+            color_space: DataColorSpace::Cmyk,
+            pcs: DataColorSpace::Lab,
+            lut_a_to_b_colorimetric: Some(LutWarehouse::Lut(LutDataType {
+                num_input_channels: 4,
+                num_output_channels: 3,
+                num_clut_grid_points: 2,
+                matrix: Matrix3d::IDENTITY,
+                num_input_table_entries: 256,
+                num_output_table_entries: 256,
+                input_table: LutStore::Store8(curve8.repeat(4)),
+                clut_table: LutStore::Store8(clut4.clone()),
+                output_table: LutStore::Store8((0..=255u8).collect::<Vec<_>>().repeat(3)),
+                lut_type: LutType::Lut8,
+            })),
+            ..Default::default()
+        };
+        let cmyk_mab = ColorProfile {
+            color_space: DataColorSpace::Cmyk,
+            pcs: DataColorSpace::Lab,
+            lut_a_to_b_colorimetric: Some(LutWarehouse::Multidimensional(
+                LutMultidimensionalType {
+                    num_input_channels: 4,
+                    num_output_channels: 3,
+                    grid_points: [2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                    clut: Some(LutStore::Store8(clut4)),
+                    a_curves: vec![ToneReprCurve::Lut(curve16.clone()); 4],
+                    b_curves: vec![ToneReprCurve::Lut(Vec::new()); 3],
+                    m_curves: vec![],
+                    matrix: Matrix3d::IDENTITY,
+                    bias: Vector3d::default(),
+                },
+            )),
+            ..Default::default()
+        };
+        let rgb_mab = ColorProfile {
+            color_space: DataColorSpace::Rgb,
+            pcs: DataColorSpace::Lab,
+            lut_a_to_b_colorimetric: Some(LutWarehouse::Multidimensional(
+                LutMultidimensionalType {
+                    num_input_channels: 3,
+                    num_output_channels: 3,
+                    grid_points: [2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                    clut: Some(LutStore::Store8(clut3)),
+                    a_curves: vec![ToneReprCurve::Lut(curve16); 3],
+                    b_curves: vec![ToneReprCurve::Lut(Vec::new()); 3],
+                    m_curves: vec![],
+                    matrix: Matrix3d::IDENTITY,
+                    bias: Vector3d::default(),
+                },
+            )),
+            ..Default::default()
+        };
+
+        for (label, prof) in [("katana_lut4x3", cmyk_lut8), ("katana_md4x3", cmyk_mab)] {
+            let transform = prof
+                .create_transform_8bit(Layout::Rgba, &srgb, Layout::Rgb, options)
+                .unwrap();
+            let mut dst = [0u8; 3];
+            transform.transform(&[128, 128, 128, 0], &mut dst).unwrap();
+            assert!(
+                dst.iter().all(|&v| v.abs_diff(119) <= 1),
+                "{label}: {dst:?}"
+            );
+        }
+
+        let transform = rgb_mab
+            .create_transform_8bit(Layout::Rgb, &srgb, Layout::Rgb, options)
+            .unwrap();
+        let mut dst = [0u8; 3];
+        transform.transform(&[128, 128, 128], &mut dst).unwrap();
+        assert!(
+            dst.iter().all(|&v| v.abs_diff(119) <= 1),
+            "katana_md3x3: {dst:?}"
+        );
+    }
+
+    #[cfg(feature = "options")]
+    #[test]
     fn test_high_weights_lut_u16_matches_f32() {
         // High weights give every 10-, 12- and 16-bit sample value its own bin, so these transforms
         // follow the f32 one up to their gamma tables and rounding (Low's 8-bit cut is off by 0.008).
@@ -2043,5 +2260,761 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[cfg(feature = "lut")]
+    fn abstract_xyz_test_profiles(
+        input_curve: &[u16],
+        pcs: DataColorSpace,
+    ) -> (ColorProfile, ColorProfile) {
+        let mut clut = Vec::new();
+        for x in 0..2 {
+            for y in 0..2 {
+                for z in 0..2 {
+                    clut.extend([x * 65535, y * 65535, z * 65535]);
+                }
+            }
+        }
+        let lut = LutDataType {
+            num_input_channels: 3,
+            num_output_channels: 3,
+            num_clut_grid_points: 2,
+            matrix: Matrix3d {
+                v: [[1.0, 0.5, 0.0], [0.0, 2.0, 0.0], [0.0, -0.5, 1.0]],
+            },
+            num_input_table_entries: input_curve.len() as u16,
+            num_output_table_entries: 3,
+            input_table: LutStore::Store16(input_curve.repeat(3)),
+            clut_table: LutStore::Store16(clut),
+            output_table: LutStore::Store16(vec![0, 32768, 65535].repeat(3)),
+            lut_type: LutType::Lut16,
+        };
+        let source = ColorProfile {
+            profile_class: ProfileClass::Abstract,
+            color_space: DataColorSpace::Xyz,
+            pcs,
+            lut_a_to_b_perceptual: Some(LutWarehouse::Lut(lut.clone())),
+            ..ColorProfile::default()
+        };
+        let dest = ColorProfile {
+            color_space: DataColorSpace::Rgb,
+            pcs,
+            lut_b_to_a_perceptual: Some(LutWarehouse::Lut(LutDataType {
+                matrix: Matrix3d::IDENTITY,
+                num_input_table_entries: 3,
+                input_table: LutStore::Store16(vec![0, 32768, 65535].repeat(3)),
+                ..lut
+            })),
+            ..ColorProfile::default()
+        };
+        (
+            ColorProfile::new_from_slice(&source.encode().unwrap()).unwrap(),
+            ColorProfile::new_from_slice(&dest.encode().unwrap()).unwrap(),
+        )
+    }
+
+    #[cfg(feature = "lut")]
+    #[test]
+    fn abstract_xyz_matrix_precedes_input_curves() {
+        for pcs in [DataColorSpace::Xyz, DataColorSpace::Lab] {
+            let (source, dest) = abstract_xyz_test_profiles(&[0, 16384, 65535], pcs);
+            #[cfg(feature = "any_to_any")]
+            assert!(
+                !source
+                    .lut_a_to_b_perceptual
+                    .as_ref()
+                    .unwrap()
+                    .is_katana_required()
+            );
+            let transform = source
+                .create_transform_f32(Layout::Rgb, &dest, Layout::Rgb, TransformOptions::default())
+                .unwrap();
+            let input = [0.125, 0.25, 0.375, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0];
+            let mut output = [0.0; 9];
+            transform.transform(&input, &mut output).unwrap();
+            // The first matrix result is [0.25, 0.5, 0.25]. The other samples require clamping.
+            let expected = [0.125, 0.25, 0.125, 0.25, 1.0, 0.0, 1.0, 1.0, 0.0];
+            for (actual, expected) in output.into_iter().zip(expected) {
+                assert!((actual - expected).abs() < 0.005, "{pcs:?}: {output:?}");
+            }
+        }
+
+        for (class, color_space) in [
+            (ProfileClass::DisplayDevice, DataColorSpace::Rgb),
+            (ProfileClass::InputDevice, DataColorSpace::Xyz),
+            (ProfileClass::Abstract, DataColorSpace::Lab),
+        ] {
+            let (mut source, dest) =
+                abstract_xyz_test_profiles(&[0, 16384, 65535], DataColorSpace::Xyz);
+            source.profile_class = class;
+            source.color_space = color_space;
+            let transform = source
+                .create_transform_f32(Layout::Rgb, &dest, Layout::Rgb, TransformOptions::default())
+                .unwrap();
+            let mut output = [0.0; 3];
+            transform
+                .transform(&[0.125, 0.25, 0.375], &mut output)
+                .unwrap();
+            for (actual, expected) in output.into_iter().zip([0.0625, 0.125, 0.1875]) {
+                assert!(
+                    (actual - expected).abs() < 0.005,
+                    "{class:?}, {color_space:?}: {output:?}"
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "any_to_any")]
+    #[test]
+    fn abstract_xyz_matrix_in_katana_fallback() {
+        for pcs in [DataColorSpace::Xyz, DataColorSpace::Lab] {
+            let (source, dest) = abstract_xyz_test_profiles(&[0, 65535, 0], pcs);
+            assert!(
+                source
+                    .lut_a_to_b_perceptual
+                    .as_ref()
+                    .unwrap()
+                    .is_katana_required()
+            );
+            let transform = source
+                .create_transform_f32(Layout::Rgb, &dest, Layout::Rgb, TransformOptions::default())
+                .unwrap();
+            let mut output = [0.0; 3];
+            transform
+                .transform(&[0.125, 0.25, 0.375], &mut output)
+                .unwrap();
+            for (actual, expected) in output.into_iter().zip([0.5, 1.0, 0.5]) {
+                assert!((actual - expected).abs() < 1e-4, "{pcs:?}: {output:?}");
+            }
+            let transform = source
+                .create_transform_16bit(
+                    Layout::Rgb,
+                    &dest,
+                    Layout::Rgb,
+                    TransformOptions::default(),
+                )
+                .unwrap();
+            let mut output = [0u16; 3];
+            transform
+                .transform(&[8192, 16384, 24576], &mut output)
+                .unwrap();
+            for (actual, expected) in output.into_iter().zip([32768, 65535, 32768]) {
+                assert!((actual as i32 - expected).abs() <= 4, "{pcs:?}: {output:?}");
+            }
+        }
+    }
+
+    #[cfg(feature = "any_to_any")]
+    #[test]
+    fn abstract_xyz_matrix_in_generic_pipeline() {
+        let (source, mut dest) =
+            abstract_xyz_test_profiles(&[0, 16384, 65535], DataColorSpace::Xyz);
+        let Some(LutWarehouse::Lut(lut)) = &mut dest.lut_b_to_a_perceptual else {
+            unreachable!();
+        };
+        let LutStore::Store16(clut) = &lut.clut_table else {
+            unreachable!();
+        };
+        lut.clut_table = LutStore::Store16(
+            clut.chunks_exact(3)
+                .flat_map(|point| [point[0], point[1], point[2], 0])
+                .collect(),
+        );
+        lut.num_output_channels = 4;
+        lut.output_table = LutStore::Store16(vec![0, 32768, 65535].repeat(4));
+        dest.color_space = DataColorSpace::Cmyk;
+        let dest = ColorProfile::new_from_slice(&dest.encode().unwrap()).unwrap();
+        let transform = source
+            .create_transform_f32(
+                Layout::Rgb,
+                &dest,
+                Layout::Rgba,
+                TransformOptions::default(),
+            )
+            .unwrap();
+        let mut output = [0.0; 4];
+        transform
+            .transform(&[0.125, 0.25, 0.375], &mut output)
+            .unwrap();
+        for (actual, expected) in output.into_iter().zip([0.125, 0.25, 0.125, 0.0]) {
+            assert!((actual - expected).abs() < 1e-4, "{output:?}");
+        }
+    }
+
+    #[cfg(feature = "lut")]
+    #[test]
+    fn test_xyz_lut_mft2_matrix_end_to_end() {
+        use crate::profile::{LutDataType, LutStore, LutType};
+
+        let matrix = Matrix3d {
+            v: [[1.2, -0.2, 0.1], [-0.1, 1.1, 0.2], [0.05, -0.15, 1.05]],
+        };
+        let input_table = LutStore::Store16(vec![0, 65535, 0, 65535, 0, 65535]);
+        let output_table = LutStore::Store16(vec![0, 65535, 0, 65535, 0, 65535]);
+        let mut clut = Vec::new();
+        for r in 0..2 {
+            for g in 0..2 {
+                for b in 0..2 {
+                    clut.push(if r == 1 { 65535 } else { 0 });
+                    clut.push(if g == 1 { 65535 } else { 0 });
+                    clut.push(if b == 1 { 65535 } else { 0 });
+                }
+            }
+        }
+        let lut_data = LutDataType {
+            num_input_channels: 3,
+            num_output_channels: 3,
+            num_clut_grid_points: 2,
+            matrix,
+            num_input_table_entries: 2,
+            num_output_table_entries: 2,
+            input_table,
+            clut_table: LutStore::Store16(clut),
+            output_table,
+            lut_type: LutType::Lut16,
+        };
+
+        let mut dest_profile = ColorProfile::new_srgb();
+        dest_profile.pcs = DataColorSpace::Xyz;
+        dest_profile.lut_b_to_a_perceptual = Some(LutWarehouse::Lut(lut_data));
+        dest_profile.red_colorant = Xyzd::default();
+        dest_profile.green_colorant = Xyzd::default();
+        dest_profile.blue_colorant = Xyzd::default();
+        dest_profile.red_trc = None;
+        dest_profile.green_trc = None;
+        dest_profile.blue_trc = None;
+
+        let encoded = dest_profile.encode().unwrap();
+        let decoded = ColorProfile::new_from_slice(&encoded).unwrap();
+        assert!(decoded.has_pcs_to_device_lut());
+
+        let srgb = ColorProfile::new_srgb();
+        let transform = srgb
+            .create_transform_f32(
+                Layout::Rgb,
+                &decoded,
+                Layout::Rgb,
+                TransformOptions::default(),
+            )
+            .unwrap();
+
+        let src = [
+            0.5f32, 0.5f32, 0.5f32, // mid gray
+            0.0f32, 0.0f32, 0.0f32, // black
+            1.0f32, 1.0f32, 1.0f32, // white
+        ];
+        let mut dst = [0.0f32; 9];
+        transform.transform(&src, &mut dst).unwrap();
+
+        // Black [0, 0, 0] maps near 0
+        assert!((dst[3] - 0.0).abs() < 0.005, "Black R: {}", dst[3]);
+        assert!((dst[4] - 0.0).abs() < 0.005, "Black G: {}", dst[4]);
+        assert!((dst[5] - 0.0).abs() < 0.005, "Black B: {}", dst[5]);
+
+        // Mid-gray [0.5, 0.5, 0.5] should produce finite in-gamut values
+        assert!(dst[0] > 0.0 && dst[0] < 1.0, "Gray R: {}", dst[0]);
+        assert!(dst[1] > 0.0 && dst[1] < 1.0, "Gray G: {}", dst[1]);
+        assert!(dst[2] > 0.0 && dst[2] < 1.0, "Gray B: {}", dst[2]);
+
+        // Hand-calculated expected values for sRGB White [1, 1, 1]:
+        // sRGB D65 White adapted to D50 XYZ is [0.9642, 1.0000, 0.8249].
+        // Moxcms normalizes PCSXYZ by (32768/65535): [0.4821, 0.5000, 0.4125].
+        // Applying test matrix M:
+        // X' = 1.2*0.4821 - 0.2*0.5000 + 0.1*0.4125 = 0.5198
+        // Y' = -0.1*0.4821 + 1.1*0.5000 + 0.2*0.4125 = 0.5843
+        // Z' = 0.05*0.4821 - 0.15*0.5000 + 1.05*0.4125 = 0.3822
+        assert!((dst[6] - 0.5198).abs() < 0.005, "White R: {}", dst[6]);
+        assert!((dst[7] - 0.5843).abs() < 0.005, "White G: {}", dst[7]);
+        assert!((dst[8] - 0.3822).abs() < 0.005, "White B: {}", dst[8]);
+
+        // Also test user's real calibrated DisplayCAL profile from disk if present
+        let test_profile_path = std::path::Path::new(
+            "HDR_QHD_#1_2026-11-06_22-17_100cdm2_0.3127x 0.329y_2.2_M-S_XYZLUT+MTX.icm",
+        );
+        if test_profile_path.exists() {
+            let bytes = std::fs::read(test_profile_path).unwrap();
+            let cal_profile = ColorProfile::new_from_slice(&bytes).unwrap();
+            assert!(cal_profile.has_pcs_to_device_lut());
+            let cal_transform = srgb
+                .create_transform_f32(
+                    Layout::Rgb,
+                    &cal_profile,
+                    Layout::Rgb,
+                    TransformOptions::default(),
+                )
+                .unwrap();
+            let mut cal_dst = [0.0f32; 9];
+            cal_transform.transform(&src, &mut cal_dst).unwrap();
+            for (i, val) in cal_dst.iter().enumerate() {
+                assert!(
+                    val.is_finite(),
+                    "Color component {} was not finite: {}",
+                    i,
+                    val
+                );
+                assert!(
+                    *val >= 0.0 && *val <= 1.05,
+                    "Color component {} out of range: {}",
+                    i,
+                    val
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "any_to_any")]
+    #[test]
+    fn test_matrix_shaper_source_uses_katana_for_degenerated_lab_dest() {
+        let mut clut = vec![0u8; 8 * 3];
+        for l in 0..2 {
+            for a in 0..2 {
+                for b in 0..2 {
+                    let idx = ((l * 2 + a) * 2 + b) * 3;
+                    let val = if l == 1 { 255u8 } else { 0u8 };
+                    clut[idx] = val;
+                    clut[idx + 1] = val;
+                    clut[idx + 2] = val;
+                }
+            }
+        }
+        // Step curve (128 leading zeros -> degenerated): output must be strictly 0 or 255.
+        let step: Vec<u16> = (0..256).map(|i| if i < 128 { 0 } else { 65535 }).collect();
+        let dest = ColorProfile {
+            color_space: DataColorSpace::Rgb,
+            pcs: DataColorSpace::Lab,
+            lut_b_to_a_colorimetric: Some(LutWarehouse::Multidimensional(
+                LutMultidimensionalType {
+                    num_input_channels: 3,
+                    num_output_channels: 3,
+                    grid_points: [2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                    clut: Some(LutStore::Store8(clut)),
+                    a_curves: vec![ToneReprCurve::Lut(step); 3],
+                    b_curves: vec![ToneReprCurve::Lut(Vec::new()); 3],
+                    m_curves: vec![],
+                    matrix: Matrix3d::IDENTITY,
+                    bias: Vector3d::default(),
+                },
+            )),
+            ..Default::default()
+        };
+
+        let transform = ColorProfile::new_srgb()
+            .create_transform_8bit(
+                Layout::Rgb,
+                &dest,
+                Layout::Rgb,
+                TransformOptions {
+                    rendering_intent: RenderingIntent::RelativeColorimetric,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        for v in (100u8..=140).step_by(2) {
+            let mut dst = [0u8; 3];
+            transform.transform(&[v, v, v], &mut dst).unwrap();
+            assert!(
+                dst.iter().all(|&c| c == 0 || c == 255),
+                "step curve smeared at input {v}: {dst:?}"
+            );
+        }
+    }
+
+    /// Bit `i` of `corner`, as 0 or 1.
+    #[cfg(feature = "any_to_any")]
+    fn corner_bit(corner: usize, i: usize) -> i32 {
+        ((corner >> i) & 1) as i32
+    }
+
+    /// Device -> Lab mAB LUT with 3 or 4 inputs. Leading zeros in the A curves make them
+    /// degenerate, which forces the Katana pipeline. Every grid corner has a distinct Lab value
+    /// so each input channel affects the output, which exposes any channel-stride error.
+    #[cfg(feature = "any_to_any")]
+    fn katana_device_to_lab_mab(inputs: usize) -> LutMultidimensionalType {
+        let mut a_curve: Vec<u16> = (0..=256)
+            .map(|i| ((i * 65535 + 128) / 256) as u16)
+            .collect();
+        a_curve[..40].fill(0);
+        let mut grid_points = [0u8; 16];
+        grid_points[..inputs].fill(2);
+        let clut: Vec<u8> = (0..1usize << inputs)
+            .flat_map(|corner| {
+                let b = |i: usize| if i < inputs { corner_bit(corner, i) } else { 0 };
+                [
+                    (200 - 40 * b(0) - 30 * b(1) - 20 * b(2) - 50 * b(3)) as u8,
+                    (128 + 40 * b(0) - 40 * b(1)) as u8,
+                    (128 + 30 * b(1) - 30 * b(2)) as u8,
+                ]
+            })
+            .collect();
+        LutMultidimensionalType {
+            num_input_channels: inputs as u8,
+            num_output_channels: 3,
+            grid_points,
+            clut: Some(LutStore::Store8(clut)),
+            a_curves: vec![ToneReprCurve::Lut(a_curve); inputs],
+            b_curves: vec![ToneReprCurve::Lut(Vec::new()); 3],
+            m_curves: vec![],
+            matrix: Matrix3d::IDENTITY,
+            bias: Vector3d::default(),
+        }
+    }
+
+    /// Lab -> RGB mBA LUT with a distinct RGB value per grid corner.
+    #[cfg(feature = "any_to_any")]
+    fn lab_to_rgb_mba() -> LutMultidimensionalType {
+        let clut: Vec<u8> = (0..8usize)
+            .flat_map(|corner| {
+                let b = |i: usize| corner_bit(corner, i);
+                [
+                    (30 + 150 * b(0) + 40 * b(1)) as u8,
+                    (60 + 120 * b(1) - 30 * b(2)) as u8,
+                    (90 + 100 * b(2) - 50 * b(0)) as u8,
+                ]
+            })
+            .collect();
+        LutMultidimensionalType {
+            num_input_channels: 3,
+            num_output_channels: 3,
+            grid_points: [2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            clut: Some(LutStore::Store8(clut)),
+            a_curves: vec![ToneReprCurve::Lut(Vec::new()); 3],
+            b_curves: vec![ToneReprCurve::Lut(Vec::new()); 3],
+            m_curves: vec![],
+            matrix: Matrix3d::IDENTITY,
+            bias: Vector3d::default(),
+        }
+    }
+
+    #[cfg(feature = "any_to_any")]
+    fn lut_profile(
+        color_space: DataColorSpace,
+        a_to_b: Option<LutWarehouse>,
+        b_to_a: Option<LutWarehouse>,
+    ) -> ColorProfile {
+        ColorProfile {
+            color_space,
+            pcs: DataColorSpace::Lab,
+            lut_a_to_b_colorimetric: a_to_b,
+            lut_b_to_a_colorimetric: b_to_a,
+            ..Default::default()
+        }
+    }
+
+    #[cfg(feature = "any_to_any")]
+    fn relative_colorimetric() -> TransformOptions {
+        TransformOptions {
+            rendering_intent: RenderingIntent::RelativeColorimetric,
+            ..Default::default()
+        }
+    }
+
+    /// Adds an alpha channel to packed 3-channel pixels.
+    #[cfg(feature = "any_to_any")]
+    fn with_alpha(rgb: &[u8], alpha: &[u8]) -> Vec<u8> {
+        rgb.as_chunks::<3>()
+            .0
+            .iter()
+            .zip(alpha)
+            .flat_map(|(px, &a)| [px[0], px[1], px[2], a])
+            .collect()
+    }
+
+    /// Drops the alpha channel from packed 4-channel pixels.
+    #[cfg(feature = "any_to_any")]
+    fn without_alpha(rgba: &[u8]) -> Vec<u8> {
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|px| [px[0], px[1], px[2]])
+            .collect()
+    }
+
+    #[cfg(feature = "any_to_any")]
+    #[test]
+    fn test_katana_cmyk_to_rgba_does_not_treat_k_as_alpha() {
+        let cmyk = lut_profile(
+            DataColorSpace::Cmyk,
+            Some(LutWarehouse::Multidimensional(katana_device_to_lab_mab(4))),
+            None,
+        );
+        let srgb = ColorProfile::new_srgb();
+
+        let t8 = cmyk
+            .create_transform_8bit(Layout::Rgba, &srgb, Layout::Rgba, relative_colorimetric())
+            .unwrap();
+        let mut dst = [0u8; 12];
+        t8.transform(&[0, 0, 0, 0, 0, 0, 0, 42, 90, 60, 30, 200], &mut dst)
+            .unwrap();
+        assert_eq!(
+            [dst[3], dst[7], dst[11]],
+            [255; 3],
+            "K leaked into alpha: {dst:?}"
+        );
+
+        let t16 = cmyk
+            .create_transform_16bit(Layout::Rgba, &srgb, Layout::Rgba, relative_colorimetric())
+            .unwrap();
+        let mut dst = [0u16; 8];
+        t16.transform(&[0, 0, 0, 0, 0, 0, 0, 4242], &mut dst)
+            .unwrap();
+        assert_eq!([dst[3], dst[7]], [65535; 2], "K leaked into alpha: {dst:?}");
+
+        let tf = cmyk
+            .create_transform_f32(Layout::Rgba, &srgb, Layout::Rgba, relative_colorimetric())
+            .unwrap();
+        let mut dst = [0f32; 8];
+        tf.transform(&[0., 0., 0., 0., 0., 0., 0., 0.25], &mut dst)
+            .unwrap();
+        assert_eq!([dst[3], dst[7]], [1.0; 2], "K leaked into alpha: {dst:?}");
+    }
+
+    /// 3-channel LUT sources (RGB and Lab) through Katana must accept `Layout::Rgba`, produce the
+    /// same colour as `Layout::Rgb`, and carry alpha through.
+    #[cfg(feature = "any_to_any")]
+    #[test]
+    fn test_katana_three_channel_lut_with_alpha_layouts() {
+        let rgb_dest_lut = lut_profile(
+            DataColorSpace::Rgb,
+            None,
+            Some(LutWarehouse::Multidimensional(lab_to_rgb_mba())),
+        );
+        let srgb = ColorProfile::new_srgb();
+        let sources = [
+            (
+                "rgb",
+                lut_profile(
+                    DataColorSpace::Rgb,
+                    Some(LutWarehouse::Multidimensional(katana_device_to_lab_mab(3))),
+                    None,
+                ),
+            ),
+            (
+                "lab",
+                lut_profile(
+                    DataColorSpace::Lab,
+                    Some(LutWarehouse::Multidimensional(katana_device_to_lab_mab(3))),
+                    None,
+                ),
+            ),
+        ];
+        let src_rgb: [u8; 12] = [0, 0, 0, 255, 255, 255, 200, 40, 90, 70, 180, 230];
+        let alpha: [u8; 4] = [0, 77, 128, 255];
+        let src_rgba = with_alpha(&src_rgb, &alpha);
+
+        for (name, source) in sources.iter() {
+            for (dest_name, dest) in [("srgb", &srgb), ("rgb lut", &rgb_dest_lut)] {
+                let make = |src_layout, dst_layout| {
+                    source
+                        .create_transform_8bit(
+                            src_layout,
+                            dest,
+                            dst_layout,
+                            relative_colorimetric(),
+                        )
+                        .unwrap()
+                };
+                let mut rgb = [0u8; 12];
+                make(Layout::Rgb, Layout::Rgb)
+                    .transform(&src_rgb, &mut rgb)
+                    .unwrap();
+                assert!(
+                    rgb.as_chunks::<3>().0.iter().any(|px| px != &rgb[..3]),
+                    "{name} -> {dest_name}: test data must give distinct colours: {rgb:?}"
+                );
+
+                let mut rgba = [0u8; 16];
+                make(Layout::Rgba, Layout::Rgba)
+                    .transform(&src_rgba, &mut rgba)
+                    .unwrap();
+                assert_eq!(
+                    without_alpha(&rgba),
+                    rgb,
+                    "{name} -> {dest_name}: Rgba -> Rgba"
+                );
+                let out_alpha: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|px| px[3]).collect();
+                assert_eq!(out_alpha, alpha, "{name} -> {dest_name}: alpha not copied");
+
+                let mut rgba = [0u8; 16];
+                make(Layout::Rgb, Layout::Rgba)
+                    .transform(&src_rgb, &mut rgba)
+                    .unwrap();
+                assert_eq!(
+                    without_alpha(&rgba),
+                    rgb,
+                    "{name} -> {dest_name}: Rgb -> Rgba"
+                );
+                assert!(
+                    rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255),
+                    "{name} -> {dest_name}: alpha must be opaque: {rgba:?}"
+                );
+
+                let mut rgb_out = [0u8; 12];
+                make(Layout::Rgba, Layout::Rgb)
+                    .transform(&src_rgba, &mut rgb_out)
+                    .unwrap();
+                assert_eq!(rgb_out, rgb, "{name} -> {dest_name}: Rgba -> Rgb");
+            }
+        }
+    }
+
+    /// CMYK through Katana into a LUT-based RGB profile with `Layout::Rgba` output.
+    #[cfg(feature = "any_to_any")]
+    #[test]
+    fn test_katana_cmyk_to_rgb_lut_rgba_destination() {
+        let cmyk = lut_profile(
+            DataColorSpace::Cmyk,
+            Some(LutWarehouse::Multidimensional(katana_device_to_lab_mab(4))),
+            None,
+        );
+        let rgb_dest_lut = lut_profile(
+            DataColorSpace::Rgb,
+            None,
+            Some(LutWarehouse::Multidimensional(lab_to_rgb_mba())),
+        );
+        let src: [u8; 12] = [0, 0, 0, 0, 255, 0, 0, 30, 60, 200, 90, 255];
+        let mut rgb = [0u8; 9];
+        cmyk.create_transform_8bit(
+            Layout::Rgba,
+            &rgb_dest_lut,
+            Layout::Rgb,
+            relative_colorimetric(),
+        )
+        .unwrap()
+        .transform(&src, &mut rgb)
+        .unwrap();
+        assert!(
+            rgb.as_chunks::<3>().0.iter().any(|px| px != &rgb[..3]),
+            "{rgb:?}"
+        );
+
+        let mut rgba = [0u8; 12];
+        cmyk.create_transform_8bit(
+            Layout::Rgba,
+            &rgb_dest_lut,
+            Layout::Rgba,
+            relative_colorimetric(),
+        )
+        .unwrap()
+        .transform(&src, &mut rgba)
+        .unwrap();
+        assert_eq!(without_alpha(&rgba), rgb);
+        assert!(
+            rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255),
+            "{rgba:?}"
+        );
+    }
+
+    /// Any-to-any between a 5-ink profile and LUT-based RGB profiles, in both directions,
+    /// with `Layout::Rgb` and `Layout::Rgba`.
+    #[cfg(feature = "any_to_any")]
+    #[test]
+    fn test_any_to_any_inks5_with_lut_rgb() {
+        let identity: Vec<u8> = (0..=255).collect();
+        let lut8 = |inputs: usize, outputs: usize, clut: Vec<u8>| {
+            LutWarehouse::Lut(LutDataType {
+                num_input_channels: inputs as u8,
+                num_output_channels: outputs as u8,
+                num_clut_grid_points: 2,
+                matrix: Matrix3d::IDENTITY,
+                num_input_table_entries: 256,
+                num_output_table_entries: 256,
+                input_table: LutStore::Store8(identity.repeat(inputs)),
+                clut_table: LutStore::Store8(clut),
+                output_table: LutStore::Store8(identity.repeat(outputs)),
+                lut_type: LutType::Lut8,
+            })
+        };
+        // Distinct values per grid corner, so every input channel affects the output.
+        let corner_clut = |inputs: usize, outputs: usize| -> Vec<u8> {
+            (0..1usize << inputs)
+                .flat_map(|corner| {
+                    (0..outputs).map(move |o| {
+                        let mut v = 60 + 20 * o as i32;
+                        for i in 0..inputs {
+                            v += corner_bit(corner, i) * (((i + o) % 4) as i32 * 12 - 18);
+                        }
+                        v.clamp(0, 255) as u8
+                    })
+                })
+                .collect()
+        };
+        let inks5 = lut_profile(
+            DataColorSpace::Color5,
+            Some(lut8(5, 3, corner_clut(5, 3))),
+            Some(lut8(3, 5, corner_clut(3, 5))),
+        );
+        let rgb_lut8 = lut_profile(
+            DataColorSpace::Rgb,
+            Some(lut8(3, 3, corner_clut(3, 3))),
+            Some(lut8(3, 3, corner_clut(3, 3))),
+        );
+        let rgb_mab = lut_profile(
+            DataColorSpace::Rgb,
+            Some(LutWarehouse::Multidimensional(katana_device_to_lab_mab(3))),
+            Some(LutWarehouse::Multidimensional(lab_to_rgb_mba())),
+        );
+
+        let src_inks: [u8; 15] = [0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 10, 200, 40, 160, 90];
+        let src_rgb: [u8; 9] = [0, 0, 0, 255, 255, 255, 200, 40, 90];
+        let src_rgba = with_alpha(&src_rgb, &[0, 128, 255]);
+
+        for (name, rgb_profile) in [("lut8", &rgb_lut8), ("mAB/mBA", &rgb_mab)] {
+            // 5-ink -> RGB / RGBA
+            let mut rgb = [0u8; 9];
+            inks5
+                .create_transform_8bit(
+                    Layout::Inks5,
+                    rgb_profile,
+                    Layout::Rgb,
+                    relative_colorimetric(),
+                )
+                .unwrap()
+                .transform(&src_inks, &mut rgb)
+                .unwrap();
+            assert!(
+                rgb.as_chunks::<3>().0.iter().any(|px| px != &rgb[..3]),
+                "{name}: {rgb:?}"
+            );
+            let mut rgba = [0u8; 12];
+            inks5
+                .create_transform_8bit(
+                    Layout::Inks5,
+                    rgb_profile,
+                    Layout::Rgba,
+                    relative_colorimetric(),
+                )
+                .unwrap()
+                .transform(&src_inks, &mut rgba)
+                .unwrap();
+            assert_eq!(without_alpha(&rgba), rgb, "{name}: 5-ink -> Rgba");
+            assert!(
+                rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255),
+                "{name}: {rgba:?}"
+            );
+
+            // RGB / RGBA -> 5-ink
+            let mut from_rgb = [0u8; 15];
+            rgb_profile
+                .create_transform_8bit(Layout::Rgb, &inks5, Layout::Inks5, relative_colorimetric())
+                .unwrap()
+                .transform(&src_rgb, &mut from_rgb)
+                .unwrap();
+            assert!(
+                from_rgb
+                    .as_chunks::<5>()
+                    .0
+                    .iter()
+                    .any(|px| px != &from_rgb[..5]),
+                "{name}: {from_rgb:?}"
+            );
+            let mut from_rgba = [0u8; 15];
+            rgb_profile
+                .create_transform_8bit(Layout::Rgba, &inks5, Layout::Inks5, relative_colorimetric())
+                .unwrap()
+                .transform(&src_rgba, &mut from_rgba)
+                .unwrap();
+            assert_eq!(from_rgba, from_rgb, "{name}: Rgba -> 5-ink");
+        }
     }
 }
