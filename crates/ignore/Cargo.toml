@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.88"
 name = "ignore"
-version = "0.4.34"
+version = "0.4.35"
 authors = ["Andrew Gallant <jamslam@gmail.com>"]
 build = false
 autolib = false
@@ -65,7 +65,7 @@ path = "benches/workloads.rs"
 version = "0.8.3"
 
 [dependencies.globset]
-version = "0.4.18"
+version = "0.4.22"
 
 [dependencies.log]
 version = "0.4.20"
