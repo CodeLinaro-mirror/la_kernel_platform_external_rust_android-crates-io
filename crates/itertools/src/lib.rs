@@ -95,9 +95,9 @@ pub mod structs {
     #[cfg(feature = "use_alloc")]
     pub use crate::adaptors::MultiProduct;
     pub use crate::adaptors::{
-        Batching, Coalesce, Dedup, DedupBy, DedupByWithCount, DedupWithCount, FilterMapOk,
-        FilterOk, Interleave, InterleaveShortest, MapInto, MapOk, Positions, Product, PutBack,
-        TakeWhileRef, TupleCombinations, Update, WhileSome,
+        Batching, Coalesce, Dedup, DedupBy, DedupByKey, DedupByWithCount, DedupWithCount,
+        FilterMapOk, FilterOk, Interleave, InterleaveShortest, MapInto, MapOk, Positions, Product,
+        PutBack, TakeWhileRef, TupleCombinations, Update, WhileSome,
     };
     pub use crate::all_equal_value_err::AllEqualValueError;
     pub use crate::array_impl::{ArrayWindows, CircularArrayWindows};
@@ -158,6 +158,9 @@ pub mod traits {
     pub use crate::tuple_impl::HomogeneousTuple;
 }
 
+// Shared with integration tests.
+#[doc(hidden)]
+pub use crate::adaptors::checked_binomial;
 #[cfg(feature = "use_alloc")]
 use crate::combinations_with_replacement::ArrayCombinationsWithReplacement;
 pub use crate::concat_impl::concat;
@@ -206,6 +209,8 @@ mod group_map;
 mod groupbylazy;
 #[cfg(feature = "use_std")]
 mod grouping_map;
+#[cfg(feature = "use_alloc")]
+mod heap;
 mod intersperse;
 mod iter_index;
 #[cfg(feature = "use_alloc")]
@@ -915,7 +920,7 @@ pub trait Itertools: Iterator {
     ///
     /// If the input iterator contains fewer than `N` items, no
     /// windows are returned. Otherwise, if the input iterator
-    /// contains `k` items, exactly `k+N-1` windows are returned.
+    /// contains `k` items, exactly `k-N+1` windows are returned.
     ///
     /// (This formula still applies when `N==0`, and means that `k+1`
     /// zero-length windows are returned for `k` input items.)
@@ -1513,6 +1518,29 @@ pub trait Itertools: Iterator {
         adaptors::dedup_by(self, cmp)
     }
 
+    /// Remove duplicates from sections of consecutive elements that resolve to the same key.
+    /// If the iterator is sorted by that key, all keys will be unique.
+    ///
+    /// Iterator element type is `Self::Item`.
+    ///
+    /// This iterator is *fused*.
+    ///
+    /// ```
+    /// use itertools::Itertools;
+    ///
+    /// let data = vec![(0, 1.), (1, 1.), (0, 2.), (0, 3.), (1, 3.), (1, 2.), (2, 2.)];
+    /// itertools::assert_equal(data.into_iter().dedup_by_key(|x| x.1),
+    ///                         vec![(0, 1.), (0, 2.), (0, 3.), (1, 2.)]);
+    /// ```
+    fn dedup_by_key<F, K>(self, key: F) -> DedupByKey<Self, F>
+    where
+        Self: Sized,
+        F: FnMut(&Self::Item) -> K,
+        K: PartialEq,
+    {
+        adaptors::dedup_by_key(self, key)
+    }
+
     /// Remove duplicates from sections of consecutive identical elements, while keeping a count of
     /// how many repeated elements were present.
     /// If the iterator is sorted, all elements will be unique.
@@ -1586,7 +1614,7 @@ pub trait Itertools: Iterator {
     /// [.duplicates()](crate::Itertools::duplicates), but uses the specified hash builder to hash
     /// the elements for comparison.
     ///
-    /// Warning: `hash_builder` is normally randomly generated, and is designed to allow it's
+    /// Warning: `hash_builder` is normally randomly generated, and is designed to allow its
     /// users to be resistant to attacks that cause many collisions and very poor performance.
     /// Setting it manually using this function can expose a DoS attack vector.
     ///
@@ -1902,6 +1930,7 @@ pub trait Itertools: Iterator {
     ///     "0123456789abcdef".chars(),
     /// );
     /// ```
+    #[deprecated(note = "Use .map_while() instead", since = "0.16.0")]
     fn while_some<A>(self) -> WhileSome<Self>
     where
         Self: Sized + Iterator<Item = Option<A>>,
@@ -2898,10 +2927,7 @@ pub trait Itertools: Iterator {
         F: FnMut(B, A) -> B,
     {
         for elt in self {
-            match elt {
-                Ok(v) => start = f(start, v),
-                Err(u) => return Err(u),
-            }
+            start = f(start, elt?);
         }
         Ok(start)
     }
@@ -2931,10 +2957,7 @@ pub trait Itertools: Iterator {
         F: FnMut(B, A) -> B,
     {
         for elt in self {
-            match elt {
-                Some(v) => start = f(start, v),
-                None => return None,
-            }
+            start = f(start, elt?);
         }
         Some(start)
     }
@@ -3164,6 +3187,7 @@ pub trait Itertools: Iterator {
     /// The big difference between the computations of `result2` and `result3` is that while
     /// `fold()` called the provided closure for every item of the callee iterator,
     /// `fold_while()` actually stopped iterating as soon as it encountered `Fold::Done(_)`.
+    #[deprecated(note = "use .try_fold() instead", since = "0.16.0")]
     fn fold_while<B, F>(&mut self, init: B, mut f: F) -> FoldWhile<B>
     where
         Self: Sized,
@@ -4614,15 +4638,13 @@ pub trait Itertools: Iterator {
     /// let a = [1_i32, 1, -1, -1];
     /// assert_eq!(a.iter().position_max_by_key(|x| x.abs()), Some(3));
     /// ```
-    fn position_max_by_key<K, F>(self, mut key: F) -> Option<usize>
+    fn position_max_by_key<K, F>(self, key: F) -> Option<usize>
     where
         Self: Sized,
         K: Ord,
-        F: FnMut(&Self::Item) -> K,
+        F: FnMut(Self::Item) -> K,
     {
-        self.enumerate()
-            .max_by(|x, y| Ord::cmp(&key(&x.1), &key(&y.1)))
-            .map(|x| x.0)
+        self.map(key).position_max()
     }
 
     /// Return the position of the maximum element in the iterator, as
@@ -4704,15 +4726,13 @@ pub trait Itertools: Iterator {
     /// let a = [1_i32, 1, -1, -1];
     /// assert_eq!(a.iter().position_min_by_key(|x| x.abs()), Some(0));
     /// ```
-    fn position_min_by_key<K, F>(self, mut key: F) -> Option<usize>
+    fn position_min_by_key<K, F>(self, key: F) -> Option<usize>
     where
         Self: Sized,
         K: Ord,
-        F: FnMut(&Self::Item) -> K,
+        F: FnMut(Self::Item) -> K,
     {
-        self.enumerate()
-            .min_by(|x, y| Ord::cmp(&key(&x.1), &key(&y.1)))
-            .map(|x| x.0)
+        self.map(key).position_min()
     }
 
     /// Return the position of the minimum element in the iterator, as
@@ -4834,18 +4854,13 @@ pub trait Itertools: Iterator {
     /// ```
     ///
     /// [`position_minmax`]: Self::position_minmax
-    fn position_minmax_by_key<K, F>(self, mut key: F) -> MinMaxResult<usize>
+    fn position_minmax_by_key<K, F>(self, key: F) -> MinMaxResult<usize>
     where
         Self: Sized,
         K: PartialOrd,
-        F: FnMut(&Self::Item) -> K,
+        F: FnMut(Self::Item) -> K,
     {
-        use crate::MinMaxResult::{MinMax, NoElements, OneElement};
-        match self.enumerate().minmax_by_key(|e| key(&e.1)) {
-            NoElements => NoElements,
-            OneElement(x) => OneElement(x.0),
-            MinMax(x, y) => MinMax(x.0, y.0),
-        }
+        self.map(key).position_minmax()
     }
 
     /// Return the positions of the minimum and maximum elements of an
@@ -4909,6 +4924,7 @@ pub trait Itertools: Iterator {
     /// assert!((0..10).filter(|&x| x > 1 && x < 5).exactly_one().unwrap_err().eq(2..5));
     /// assert!((0..10).filter(|&_| false).exactly_one().unwrap_err().eq(0..0));
     /// ```
+    #[doc(alias("single"))]
     fn exactly_one(mut self) -> Result<Self::Item, ExactlyOneError<Self>>
     where
         Self: Sized,
