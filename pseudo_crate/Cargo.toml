@@ -7,7 +7,6 @@ license = "Apache-2.0"
 
 # go/keep-sorted start skip_lines=1
 [dependencies]
-# go/keep-sorted end
 aarch64-paging = "=0.7.0"
 aarch64-rt = "=0.4.3"
 acpi = "=6.1.1"
@@ -26,7 +25,7 @@ anes = "=0.2.1"
 annotate-snippets = "=0.11.5"
 anstream = "=1.0.0"
 anstyle = "=1.0.15"
-anstyle-parse = "=1.0.0"
+anstyle-parse = "=1.0.1"
 anstyle-query = "=1.1.6"
 anyhow = "=1.0.104"
 aom-roar = "=1.2.1"
@@ -727,3 +726,4 @@ zip = "=0.6.6"
 zlib-rs = "=0.6.9"
 zmij = "=1.0.23"
 zune-inflate = "=0.2.54"
+# go/keep-sorted end
