@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.82.0"
 name = "yuv"
-version = "0.8.21"
+version = "0.8.23"
 authors = ["Radzivon Bartoshyk"]
 build = false
 exclude = [
@@ -85,7 +85,7 @@ optional = true
 version = "0.2.19"
 
 [dependencies.rayon]
-version = "1.10"
+version = "1.12"
 optional = true
 
 [dev-dependencies.rand]
