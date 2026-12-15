@@ -1,10 +1,10 @@
 {
-  "run_cargo": false,
   "min_sdk_version": "29",
   "ota_recovery_ramdisk_available": true,
   "package": {
     "cpufeatures": {
-      "add_module_block": "libc.bp.fragment"
+      "add_module_block": "libc.bp.fragment",
+      "copy_out": true
     }
   }
 }
