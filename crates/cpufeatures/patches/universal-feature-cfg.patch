@@ -1,0 +1,71 @@
+diff --git a/build.rs b/build.rs
+index 63ea01512..e6a568405 100644
+--- a/build.rs
++++ b/build.rs
+@@ -22,16 +22,31 @@ fn main() {
+     println!("cargo::rerun-if-changed=build.rs");
+     println!("cargo::rerun-if-env-changed=RUSTC");
+ 
+-    // Listing features does not require the target's standard library.
+-    let (target, candidates): (_, &[&str]) = match env::var("CARGO_CFG_TARGET_ARCH")
+-        .expect("Cargo did not set CARGO_CFG_TARGET_ARCH")
+-        .as_str()
+-    {
+-        "aarch64" => ("aarch64-unknown-linux-gnu", &["fpmr"]),
+-        "x86" => ("i686-unknown-linux-gnu", X86),
+-        "x86_64" => ("x86_64-unknown-linux-gnu", X86),
+-        _ => return,
++    // Android checks in a single copy_out feature_cfg.rs shared across arches.
++    // Emit unknown-feature rules for both aarch64 and x86_64 (names are disjoint).
++    let mut rules = String::from("#[macro_export]\n#[doc(hidden)]\nmacro_rules! __feature_cfg {\n");
++    for &(target, candidates) in &[
++        ("aarch64-unknown-linux-gnu", &["fpmr"][..]),
++        ("x86_64-unknown-linux-gnu", X86),
++    ] {
++        append_unknown_features(&mut rules, target, candidates);
++    }
++    rules.push_str(
++        r#"    ($all:tt [$feature:tt, $($rest:tt)*] => $body:expr) => {
++        $crate::__feature_cfg!($all [$($rest)*] => $body)
++    };
++    ($all:tt [] => $body:expr) => {
++        $crate::__unless_target_features!(@check $all => $body)
+     };
++}
++"#,
++    );
++    let out_dir = env::var_os("OUT_DIR").expect("Cargo did not set OUT_DIR");
++    fs::write(Path::new(&out_dir).join("feature_cfg.rs"), rules)
++        .expect("failed to write feature_cfg.rs");
++}
++
++fn append_unknown_features(rules: &mut String, target: &str, candidates: &[&str]) {
+     let output = Command::new(env::var_os("RUSTC").expect("Cargo did not set RUSTC"))
+         .args(["--print", "target-features", "--target", target])
+         .output()
+@@ -52,7 +67,6 @@ fn main() {
+         .filter_map(|line| line.split_whitespace().next())
+         .collect::<Vec<_>>();
+ 
+-    let mut rules = String::from("#[macro_export]\n#[doc(hidden)]\nmacro_rules! __feature_cfg {\n");
+     for &feature in candidates {
+         if !known.contains(&feature) {
+             writeln!(
+@@ -64,17 +78,4 @@ fn main() {
+             .expect("failed to write a feature rule");
+         }
+     }
+-    rules.push_str(
+-        r#"    ($all:tt [$feature:tt, $($rest:tt)*] => $body:expr) => {
+-        $crate::__feature_cfg!($all [$($rest)*] => $body)
+-    };
+-    ($all:tt [] => $body:expr) => {
+-        $crate::__unless_target_features!(@check $all => $body)
+-    };
+-}
+-"#,
+-    );
+-    let out_dir = env::var_os("OUT_DIR").expect("Cargo did not set OUT_DIR");
+-    fs::write(Path::new(&out_dir).join("feature_cfg.rs"), rules)
+-        .expect("failed to write feature_cfg.rs");
+ }
