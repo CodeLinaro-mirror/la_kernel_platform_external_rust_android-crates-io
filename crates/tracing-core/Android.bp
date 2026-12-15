@@ -18,15 +18,13 @@ rust_library {
     host_supported: true,
     crate_name: "tracing_core",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.1.36",
+    cargo_pkg_version: "0.1.37",
     crate_root: "src/lib.rs",
     edition: "2018",
     features: [
         "default",
-        "once_cell",
         "std",
     ],
-    rustlibs: ["libonce_cell"],
     apex_available: [
         "//apex_available:platform",
         "//apex_available:anyapex",
