@@ -30,6 +30,10 @@ rust_test {
         "default",
         "std",
     ],
+    cfgs: [
+        "stable_arm_crc32_intrinsics",
+        "stable_vpclmulqdq",
+    ],
     rustlibs: [
         "libcfg_if",
         "libcriterion",
@@ -60,6 +64,10 @@ rust_test {
         "default",
         "std",
     ],
+    cfgs: [
+        "stable_arm_crc32_intrinsics",
+        "stable_vpclmulqdq",
+    ],
     rustlibs: [
         "libcfg_if",
         "libcrc32fast",
@@ -85,6 +93,10 @@ rust_library {
     features: [
         "default",
         "std",
+    ],
+    cfgs: [
+        "stable_arm_crc32_intrinsics",
+        "stable_vpclmulqdq",
     ],
     rustlibs: ["libcfg_if"],
     target: {
