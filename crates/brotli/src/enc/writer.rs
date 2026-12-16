@@ -1,6 +1,6 @@
 #[cfg(feature = "std")]
-use alloc::Allocator;
-use alloc::SliceWrapperMut;
+use crate::memory::Allocator;
+use crate::memory::SliceWrapperMut;
 #[cfg(feature = "std")]
 use std::io;
 #[cfg(feature = "std")]
@@ -21,7 +21,7 @@ use super::encode::{
 };
 use super::interface;
 #[cfg(feature = "std")]
-use crate::enc::combined_alloc::allocate;
+use crate::memory::try_alloc_cell;
 
 #[cfg(feature = "std")]
 pub struct CompressorWriterCustomAlloc<
@@ -35,12 +35,7 @@ impl<W: Write, BufferType: SliceWrapperMut<u8>, Alloc: BrotliAlloc>
     CompressorWriterCustomAlloc<W, BufferType, Alloc>
 {
     pub fn new(w: W, buffer: BufferType, alloc: Alloc, q: u32, lgwin: u32) -> Self {
-        CompressorWriterCustomAlloc::<W, BufferType, Alloc>(CompressorWriterCustomIo::<
-            Error,
-            IntoIoWriter<W>,
-            BufferType,
-            Alloc,
-        >::new(
+        let mut writer = CompressorWriterCustomIo::<Error, IntoIoWriter<W>, BufferType, Alloc>::new(
             IntoIoWriter::<W>(w),
             buffer,
             alloc,
@@ -48,7 +43,9 @@ impl<W: Write, BufferType: SliceWrapperMut<u8>, Alloc: BrotliAlloc>
             Error::new(ErrorKind::WriteZero, "No room in output."),
             q,
             lgwin,
-        ))
+        );
+        writer.allocation_error = Some(|| ErrorKind::OutOfMemory.into());
+        Self(writer)
     }
 
     pub fn get_ref(&self) -> &W {
@@ -59,6 +56,11 @@ impl<W: Write, BufferType: SliceWrapperMut<u8>, Alloc: BrotliAlloc>
     }
     pub fn into_inner(self) -> W {
         self.0.into_inner().0
+    }
+
+    /// Finishes compression and returns the underlying writer or an error.
+    pub fn finish(self) -> io::Result<W> {
+        self.0.finish().map(|writer| writer.0)
     }
 }
 
@@ -87,10 +89,12 @@ pub struct CompressorWriter<W: Write>(
 impl<W: Write> CompressorWriter<W> {
     pub fn new(w: W, buffer_size: usize, q: u32, lgwin: u32) -> Self {
         let mut alloc = StandardAlloc::default();
-        let buffer = allocate::<u8, _>(
+        let buffer = try_alloc_cell::<u8, _>(
             &mut alloc,
             if buffer_size == 0 { 4096 } else { buffer_size },
-        );
+        )
+        // StandardAlloc aborts on exhaustion rather than returning a short buffer.
+        .expect("failed to allocate the compression buffer");
         CompressorWriter::<W>(CompressorWriterCustomAlloc::new(w, buffer, alloc, q, lgwin))
     }
 
@@ -108,6 +112,11 @@ impl<W: Write> CompressorWriter<W> {
     }
     pub fn into_inner(self) -> W {
         self.0.into_inner()
+    }
+
+    /// Finishes compression and returns the underlying writer or an error.
+    pub fn finish(self) -> io::Result<W> {
+        self.0.finish()
     }
 }
 
@@ -131,6 +140,7 @@ pub struct CompressorWriterCustomIo<
     total_out: Option<usize>,
     output: Option<W>,
     error_if_invalid_data: Option<ErrType>,
+    allocation_error: Option<fn() -> ErrType>,
     state: BrotliEncoderStateStruct<Alloc>,
     error_if_zero_bytes_written: Option<ErrType>,
 }
@@ -175,6 +185,7 @@ impl<ErrType, W: CustomWrite<ErrType>, BufferType: SliceWrapperMut<u8>, Alloc: B
             output: Some(w),
             state: BrotliEncoderStateStruct::new(alloc),
             error_if_invalid_data: Some(invalid_data_error_type),
+            allocation_error: None,
             error_if_zero_bytes_written: Some(error_if_zero_bytes_written),
         };
         ret.state
@@ -184,6 +195,16 @@ impl<ErrType, W: CustomWrite<ErrType>, BufferType: SliceWrapperMut<u8>, Alloc: B
 
         ret
     }
+
+    fn compression_error(&mut self) -> ErrType {
+        if self.state.allocation_failed() {
+            if let Some(error) = self.allocation_error {
+                return error();
+            }
+        }
+        self.error_if_invalid_data.take().unwrap()
+    }
+
     fn flush_or_close(&mut self, op: BrotliEncoderOperation) -> Result<(), ErrType> {
         let mut nop_callback =
             |_data: &mut interface::PredictionModeContextMap<interface::InputReferenceMut>,
@@ -225,7 +246,7 @@ impl<ErrType, W: CustomWrite<ErrType>, BufferType: SliceWrapperMut<u8>, Alloc: B
                 }
             }
             if !ret {
-                return Err(self.error_if_invalid_data.take().unwrap());
+                return Err(self.compression_error());
             }
             if let BrotliEncoderOperation::BROTLI_OPERATION_FLUSH = op {
                 if self.state.has_more_output() {
@@ -246,11 +267,17 @@ impl<ErrType, W: CustomWrite<ErrType>, BufferType: SliceWrapperMut<u8>, Alloc: B
         self.output.as_mut().unwrap()
     }
     pub fn into_inner(mut self) -> W {
-        match self.flush_or_close(BrotliEncoderOperation::BROTLI_OPERATION_FINISH) {
-            Ok(_) => {}
-            Err(_) => {}
+        if !self.state.allocation_failed() {
+            let _ = self.flush_or_close(BrotliEncoderOperation::BROTLI_OPERATION_FINISH);
         }
         self.output.take().unwrap()
+    }
+
+    /// Finishes compression and returns the underlying writer or an error.
+    pub fn finish(mut self) -> Result<W, ErrType> {
+        let result = self.flush_or_close(BrotliEncoderOperation::BROTLI_OPERATION_FINISH);
+        let output = self.output.take().unwrap();
+        result.map(|()| output)
     }
 }
 
@@ -258,7 +285,7 @@ impl<ErrType, W: CustomWrite<ErrType>, BufferType: SliceWrapperMut<u8>, Alloc: B
     for CompressorWriterCustomIo<ErrType, W, BufferType, Alloc>
 {
     fn drop(&mut self) {
-        if self.output.is_some() {
+        if self.output.is_some() && !self.state.allocation_failed() {
             match self.flush_or_close(BrotliEncoderOperation::BROTLI_OPERATION_FINISH) {
                 Ok(_) => {}
                 Err(_) => {}
@@ -310,7 +337,7 @@ impl<ErrType, W: CustomWrite<ErrType>, BufferType: SliceWrapperMut<u8>, Alloc: B
                 }
             }
             if !ret {
-                return Err(self.error_if_invalid_data.take().unwrap());
+                return Err(self.compression_error());
             }
         }
         Ok(buf.len())

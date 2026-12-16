@@ -1,4 +1,4 @@
-use alloc::{Allocator, SliceWrapper, SliceWrapperMut};
+use crate::memory::{AllocError, Allocator, SliceWrapper, SliceWrapperMut};
 #[cfg(feature = "std")]
 use core::any;
 use core::marker::PhantomData;
@@ -7,15 +7,28 @@ use core::ops::Range;
 #[cfg(feature = "std")]
 use std;
 
-use super::backward_references::{AnyHasher, BrotliEncoderParams, CloneWithAlloc, UnionHasher};
+use super::backward_references::{AnyHasher, BrotliEncoderParams, UnionHasher};
 use super::encode::{
     hasher_setup, BrotliEncoderDestroyInstance, BrotliEncoderMaxCompressedSize,
     BrotliEncoderOperation, SanitizeParams,
 };
 use super::BrotliAlloc;
 use crate::concat::{BroCatli, BroCatliResult};
-use crate::enc::combined_alloc::{alloc_default, allocate};
 use crate::enc::encode::BrotliEncoderStateStruct;
+use crate::memory::{alloc_default, try_alloc_cell, try_copy_slice};
+
+// Fail closed if a worker can no longer report completion or be drained.
+#[cfg(feature = "std")]
+pub(crate) struct AbortOnDrop(pub(crate) bool);
+
+#[cfg(feature = "std")]
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        if self.0 {
+            std::process::abort();
+        }
+    }
+}
 
 pub type PoisonedThreadError = ();
 
@@ -33,6 +46,7 @@ pub trait Joinable<T: Send + 'static, U: Send + 'static>: Sized {
 }
 #[derive(Debug)]
 pub enum BrotliEncoderThreadError {
+    /// The output buffer was too small, or a worker could not allocate a buffer it needed.
     InsufficientOutputSpace,
     ConcatenationDidNotProcessFullFile,
     ConcatenationError(BroCatliResult),
@@ -44,6 +58,18 @@ pub enum BrotliEncoderThreadError {
 impl AnyBoxConstructor for BrotliEncoderThreadError {
     fn new(data: LowLevelThreadError) -> Self {
         BrotliEncoderThreadError::ThreadExecError(data)
+    }
+}
+
+pub(crate) fn catch_thread_panic<T>(f: impl FnOnce() -> T) -> Result<T, BrotliEncoderThreadError> {
+    #[cfg(feature = "std")]
+    {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+            .map_err(BrotliEncoderThreadError::ThreadExecError)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        Ok(f())
     }
 }
 
@@ -312,9 +338,8 @@ where
     <Alloc as Allocator<u32>>::AllocatedMemory: Send + Sync,
 {
     let input = if let InternalSendAlloc::A(ref mut alloc, ref _extra) = alloc_per_thread[0].0 {
-        let mut input = allocate::<u8, _>(alloc, input_slice.len());
-        input.slice_mut().clone_from_slice(input_slice);
-        input
+        try_copy_slice(alloc, input_slice)
+            .map_err(|_| BrotliEncoderThreadError::InsufficientOutputSpace)?
     } else {
         alloc_default::<u8, Alloc>()
     };
@@ -337,7 +362,7 @@ fn get_range(thread_index: usize, num_threads: usize, file_size: usize) -> Range
 }
 
 fn compress_part<Alloc: BrotliAlloc + Send + 'static, SliceW: SliceWrapper<u8>>(
-    hasher: UnionHasher<Alloc>,
+    mut hasher: UnionHasher<Alloc>,
     thread_index: usize,
     num_threads: usize,
     input_and_params: &(SliceW, BrotliEncoderParams),
@@ -347,10 +372,17 @@ where
     <Alloc as Allocator<u8>>::AllocatedMemory: Send + 'static,
 {
     let mut range = get_range(thread_index, num_threads, input_and_params.0.len());
-    let mut mem = allocate::<u8, _>(
-        &mut alloc,
-        BrotliEncoderMaxCompressedSize(range.end - range.start),
-    );
+    let out_capacity = BrotliEncoderMaxCompressedSize(range.end - range.start);
+    let mut mem = match try_alloc_cell::<u8, _>(&mut alloc, out_capacity) {
+        Ok(mem) => mem,
+        Err(AllocError) => {
+            hasher.free(&mut alloc);
+            return CompressionThreadResult {
+                compressed: Err(BrotliEncoderThreadError::InsufficientOutputSpace),
+                alloc,
+            };
+        }
+    };
     let mut state = BrotliEncoderStateStruct::new(alloc);
     state.params = input_and_params.1.clone();
     if thread_index != 0 {
@@ -388,6 +420,9 @@ where
         if result {
             compression_result = Ok(out_offset);
             break;
+        } else if state.allocation_failed() {
+            compression_result = Err(BrotliEncoderThreadError::InsufficientOutputSpace);
+            break;
         } else if available_out == 0 {
             compression_result = Err(BrotliEncoderThreadError::InsufficientOutputSpace); // mark no space??
             break;
@@ -410,6 +445,50 @@ where
             }
         }
     }
+}
+
+// Join every submitted job and release any output buffers that won't be used.
+fn drain_workers<Alloc, Join>(
+    alloc_per_thread: &mut [SendAlloc<
+        CompressionThreadResult<Alloc>,
+        UnionHasher<Alloc>,
+        Alloc,
+        Join,
+    >],
+) -> Option<BrotliEncoderThreadError>
+where
+    Alloc: BrotliAlloc + Send + 'static,
+    <Alloc as Allocator<u8>>::AllocatedMemory: Send,
+    <Alloc as Allocator<u16>>::AllocatedMemory: Send,
+    <Alloc as Allocator<u32>>::AllocatedMemory: Send,
+    Join: Joinable<CompressionThreadResult<Alloc>, BrotliEncoderThreadError>,
+{
+    let mut join_error = None;
+    for thread in alloc_per_thread {
+        let join = match mem::replace(
+            &mut thread.0,
+            InternalSendAlloc::SpawningOrJoining(PhantomData),
+        ) {
+            InternalSendAlloc::Join(join) => join,
+            other => {
+                thread.0 = other;
+                continue;
+            }
+        };
+        match join.join() {
+            Ok(mut thread_result) => {
+                if let Ok(compressed_out) = thread_result.compressed {
+                    <Alloc as Allocator<u8>>::free_cell(
+                        &mut thread_result.alloc,
+                        compressed_out.data_backing,
+                    );
+                }
+                thread.0 = InternalSendAlloc::A(thread_result.alloc, UnionHasher::Uninit);
+            }
+            Err(error) => join_error = Some(error),
+        }
+    }
+    join_error
 }
 
 pub fn CompressMulti<
@@ -438,15 +517,72 @@ where
     <Alloc as Allocator<u16>>::AllocatedMemory: Send,
     <Alloc as Allocator<u32>>::AllocatedMemory: Send,
 {
-    let num_threads = alloc_per_thread.len();
     let actually_owned_mem = mem::replace(owned_input, Owned(InternalOwned::Borrowed));
     let mut owned_input_pair = Owned::new((actually_owned_mem.unwrap(), params.clone()));
-    // start thread spawner
     let mut spawner_and_input = thread_spawner.make_spawner(&mut owned_input_pair);
+    let mut result = match catch_thread_panic(|| {
+        compress_multi_batch(
+            params,
+            output,
+            alloc_per_thread,
+            thread_spawner,
+            &mut spawner_and_input,
+        )
+    }) {
+        Ok(result) => result,
+        Err(panic) => {
+            // The caller owns the handles. Drain them here before it can free
+            // the input or allocator state, even when compression unwinds.
+            #[cfg(feature = "std")]
+            let mut abort_if_drain_unwinds = AbortOnDrop(true);
+            let join_error = drain_workers(alloc_per_thread);
+            #[cfg(feature = "std")]
+            {
+                abort_if_drain_unwinds.0 = false;
+            }
+            drop(join_error);
+            Err(panic)
+        }
+    };
+    if let Ok(retrieved_owned_input) = spawner_and_input.unwrap() {
+        *owned_input = Owned::new(retrieved_owned_input.0);
+    } else if result.is_ok() {
+        result = Err(BrotliEncoderThreadError::OtherThreadPanic);
+    }
+    result
+}
+
+fn compress_multi_batch<
+    Alloc: BrotliAlloc + Send + 'static,
+    SliceW: SliceWrapper<u8> + Send + 'static + Sync,
+    Spawner: BatchSpawnableLite<
+        CompressionThreadResult<Alloc>,
+        UnionHasher<Alloc>,
+        Alloc,
+        (SliceW, BrotliEncoderParams),
+    >,
+>(
+    params: &BrotliEncoderParams,
+    output: &mut [u8],
+    alloc_per_thread: &mut [SendAlloc<
+        CompressionThreadResult<Alloc>,
+        UnionHasher<Alloc>,
+        Alloc,
+        Spawner::JoinHandle,
+    >],
+    thread_spawner: &mut Spawner,
+    spawner_and_input: &mut Spawner::FinalJoinHandle,
+) -> Result<usize, BrotliEncoderThreadError>
+where
+    <Alloc as Allocator<u8>>::AllocatedMemory: Send,
+    <Alloc as Allocator<u16>>::AllocatedMemory: Send,
+    <Alloc as Allocator<u32>>::AllocatedMemory: Send,
+{
+    let num_threads = alloc_per_thread.len();
     if num_threads > 1 {
         // spawn first thread without "custom dictionary" while we compute the custom dictionary for other work items
         thread_spawner.spawn(
-            &mut spawner_and_input,
+            spawner_and_input,
             &mut alloc_per_thread[0],
             0,
             num_threads,
@@ -459,79 +595,54 @@ where
         let mut local_params = params.clone();
         SanitizeParams(&mut local_params);
         let mut hasher = UnionHasher::Uninit;
-        hasher_setup(
-            alloc_per_thread[num_threads - 1].0.unwrap_input().0,
-            &mut hasher,
-            &mut local_params,
-            None, // No unwrappable custom dict used here.
-            &[],
-            0,
-            0,
-            false,
-        );
-        let mut setup_error = false;
-        for thread_index in 1..num_threads {
-            let res = spawner_and_input.view(|input_and_params: &(SliceW, BrotliEncoderParams)| {
-                let range = get_range(thread_index - 1, num_threads, input_and_params.0.len());
-                let overlap = hasher.StoreLookahead().wrapping_sub(1);
-                if range.end - range.start > overlap {
-                    hasher.BulkStoreRange(
-                        input_and_params.0.slice(),
-                        usize::MAX,
-                        if range.start > overlap {
-                            range.start - overlap
-                        } else {
-                            0
-                        },
-                        range.end - overlap,
+        let setup = (|| {
+            if !hasher_setup(
+                alloc_per_thread[num_threads - 1].0.unwrap_input().0,
+                &mut hasher,
+                &mut local_params,
+                None, // No unwrappable custom dict used here.
+                &[],
+                0,
+                0,
+                false,
+            ) {
+                return Err(BrotliEncoderThreadError::InsufficientOutputSpace);
+            }
+            for thread_index in 1..num_threads {
+                spawner_and_input
+                    .view(|input_and_params: &(SliceW, BrotliEncoderParams)| {
+                        let range =
+                            get_range(thread_index - 1, num_threads, input_and_params.0.len());
+                        let overlap = hasher.StoreLookahead().wrapping_sub(1);
+                        if range.end - range.start > overlap {
+                            hasher.BulkStoreRange(
+                                input_and_params.0.slice(),
+                                usize::MAX,
+                                range.start.saturating_sub(overlap),
+                                range.end - overlap,
+                            );
+                        }
+                    })
+                    .map_err(|()| BrotliEncoderThreadError::OtherThreadPanic)?;
+                if thread_index + 1 != num_threads {
+                    let (alloc, out_hasher) = alloc_per_thread[thread_index].unwrap_view_mut();
+                    *out_hasher = hasher
+                        .try_clone_with_alloc(alloc)
+                        .map_err(|_| BrotliEncoderThreadError::InsufficientOutputSpace)?;
+                    thread_spawner.spawn(
+                        spawner_and_input,
+                        &mut alloc_per_thread[thread_index],
+                        thread_index,
+                        num_threads,
+                        compress_part,
                     );
                 }
-            });
-            if let Err(_e) = res {
-                setup_error = true;
-                break;
             }
-            if thread_index + 1 != num_threads {
-                {
-                    let (alloc, out_hasher) = alloc_per_thread[thread_index].unwrap_view_mut();
-                    *out_hasher = hasher.clone_with_alloc(alloc);
-                }
-                thread_spawner.spawn(
-                    &mut spawner_and_input,
-                    &mut alloc_per_thread[thread_index],
-                    thread_index,
-                    num_threads,
-                    compress_part,
-                );
-            }
-        }
-        if setup_error {
-            let mut setup_result = Err(BrotliEncoderThreadError::OtherThreadPanic);
-            for thread in alloc_per_thread.iter_mut() {
-                match mem::replace(
-                    &mut thread.0,
-                    InternalSendAlloc::SpawningOrJoining(PhantomData),
-                ) {
-                    InternalSendAlloc::Join(join) => match join.join() {
-                        Ok(mut thread_result) => {
-                            if let Ok(compressed_out) = thread_result.compressed {
-                                <Alloc as Allocator<u8>>::free_cell(
-                                    &mut thread_result.alloc,
-                                    compressed_out.data_backing,
-                                );
-                            }
-                            thread.0 =
-                                InternalSendAlloc::A(thread_result.alloc, UnionHasher::Uninit);
-                        }
-                        Err(join_error) => setup_result = Err(join_error),
-                    },
-                    other => thread.0 = other,
-                }
-            }
-            if let Ok(retrieved_owned_input) = spawner_and_input.unwrap() {
-                *owned_input = Owned::new(retrieved_owned_input.0);
-            }
-            return setup_result;
+            Ok(())
+        })();
+        if let Err(error) = setup {
+            hasher.free(alloc_per_thread[num_threads - 1].0.unwrap_input().0);
+            return Err(drain_workers(alloc_per_thread).unwrap_or(error));
         }
         let (alloc, _extra) = alloc_per_thread[num_threads - 1].replace_with_default();
         compression_last_thread_result = spawner_and_input.view(move |input_and_params:&(SliceW, BrotliEncoderParams)| -> CompressionThreadResult<Alloc> {
@@ -546,7 +657,7 @@ where
         if num_threads > 1 {
             for thread_index in 1..num_threads - 1 {
                 thread_spawner.spawn(
-                    &mut spawner_and_input,
+                    spawner_and_input,
                     &mut alloc_per_thread[thread_index],
                     thread_index,
                     num_threads,
@@ -653,11 +764,6 @@ where
                 ))
             }
         }
-    }
-    if let Ok(retrieved_owned_input) = spawner_and_input.unwrap() {
-        *owned_input = Owned::new(retrieved_owned_input.0); // return the input to its rightful owner before returning
-    } else if compression_result.is_ok() {
-        compression_result = Err(BrotliEncoderThreadError::OtherThreadPanic);
     }
     compression_result
 }

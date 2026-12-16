@@ -13,7 +13,7 @@
 edition = "2015"
 rust-version = "1.59.0"
 name = "brotli"
-version = "9.1.3"
+version = "9.1.5"
 authors = [
     "Daniel Reiter Horn <danielrh@dropbox.com>",
     "The Brotli Authors",
@@ -92,6 +92,14 @@ path = "src/bin/catbrotli.rs"
 doc = false
 
 [[example]]
+name = "alloc_sweep"
+path = "examples/alloc_sweep.rs"
+required-features = [
+    "std",
+    "ffi-api",
+]
+
+[[example]]
 name = "compress"
 path = "examples/compress.rs"
 
@@ -99,9 +107,29 @@ path = "examples/compress.rs"
 name = "decompress"
 path = "examples/decompress.rs"
 
+[[example]]
+name = "oom_check_sweep"
+path = "examples/oom_check_sweep.rs"
+required-features = ["std"]
+
 [[test]]
 name = "dictionary_boundary_fuzz"
 path = "tests/dictionary_boundary_fuzz.rs"
+required-features = ["std"]
+
+[[test]]
+name = "precomputed_h10_dictionary"
+path = "tests/precomputed_h10_dictionary.rs"
+required-features = ["std"]
+
+[[test]]
+name = "truncated_worker_dictionary"
+path = "tests/truncated_worker_dictionary.rs"
+required-features = ["std"]
+
+[[test]]
+name = "worker_allocation_lengths"
+path = "tests/worker_allocation_lengths.rs"
 required-features = ["std"]
 
 [dependencies.alloc-no-stdlib]
@@ -122,6 +150,9 @@ optional = true
 [dev-dependencies.alloc-no-stdlib]
 version = ">=3.0.0, <4.0.0"
 features = ["unsafe"]
+
+[dev-dependencies.rustversion]
+version = "1.0"
 
 [profile.release]
 lto = true
