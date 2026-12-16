@@ -70,6 +70,7 @@ generate_enum! {
     #[cfg_attr(feature = "iter", derive(strum::EnumIter))]
     #[cfg_attr(feature = "pyo3", pyo3::pyclass(eq, eq_int, from_py_object))]
     #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+    #[non_exhaustive]
     pub enum ScalingExtension {
         /// No unit or presentation
         NoUnit = 0x00,
@@ -325,5 +326,24 @@ generate_enum! {
         DateAndTime3 = 0x58,
         /// Date and time in `Second/Minute/Hour/Month/Day/Year/Local minute offset/Local hour offset` format.
         DateAndTime4 = 0x59,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ScalingExtension;
+
+    #[test]
+    fn test_postfix_and_prefix() {
+        assert_eq!(ScalingExtension::Meter.get_postfix(), Some("m"));
+        assert_eq!(ScalingExtension::Meter.get_prefix(), None);
+        assert_eq!(ScalingExtension::Week.get_postfix(), Some("W"));
+        assert_eq!(ScalingExtension::Week.get_prefix(), None);
+        assert_eq!(ScalingExtension::Exa.get_prefix(), Some("E"));
+        assert_eq!(ScalingExtension::Exa.get_postfix(), None);
+        assert_eq!(ScalingExtension::Giga.get_prefix(), Some("G"));
+        assert_eq!(ScalingExtension::Giga.get_postfix(), None);
+        assert_eq!(ScalingExtension::NoUnit.get_postfix(), None);
+        assert_eq!(ScalingExtension::NoUnit.get_prefix(), None);
     }
 }
