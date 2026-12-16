@@ -13,7 +13,7 @@ the [Unified Diagnostic Services](https://en.wikipedia.org/wiki/Unified_Diagnost
 [KWP2000](https://en.wikipedia.org/wiki/Keyword_Protocol_2000) (ISO-142330),
 [OBD-II](https://en.wikipedia.org/wiki/On-board_diagnostics) (ISO-9141)
 and [DoIP](https://automotivevehicletesting.com/vehicle-diagnostics/doip/) (ISO-13400) diagnostic
-specifications for the road vehicles in Rust. Optionally supports `defmt`, `serde`, and `pyo3`. See features section in the `Cargo.toml` file.
+specifications for the road vehicles in Rust. Optionally supports `bin-proto`, `defmt`, `serde`, and `pyo3`. See features section in the `Cargo.toml` file. The `bin-proto` feature requires Rust 1.100 or newer; all other features support the crate's MSRV (`rust-version` in `Cargo.toml`).
 
 Most features have been implemented and documented to handle the most common diagnostic commands and responses.
 If you find a missing feature, please open an issue or better yet, a pull request.
@@ -25,7 +25,7 @@ The long-term goal is to provide all core functionality for message definitions 
 All values are presented as Rust `enum`, and can be converted to/from their underlying numeric values using
 the `T::from_repr(u8)` and `u8::from(value)`. Most enums also have a corresponding `...Byte` enums as
 `ByteWrapper<T>` to
-handle the non-standard `Extended(u8)` values in addition to the defined `Standand(T)` ones.
+handle the non-standard `Extended(u8)` values in addition to the defined `Standard(T)` ones.
 
 ```rust
 use automotive_diag::ByteWrapper::{Extended, Standard};
@@ -50,6 +50,8 @@ fn handle_cmd_byte(cmd: u8) {
     }
 }
 ```
+
+Most enums are marked `#[non_exhaustive]`, so new values defined by future revisions of the ISO standards can be added without a breaking change. When matching on them (directly or inside `Standard(..)`), include a wildcard `_` arm.
 
 ## Development
 
