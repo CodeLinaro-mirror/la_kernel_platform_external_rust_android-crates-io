@@ -5,12 +5,11 @@ use core::cmp::{max, min};
 #[cfg(feature = "std")]
 use std::io::Write;
 
-use super::super::alloc::{Allocator, SliceWrapper, SliceWrapperMut};
+use super::super::core;
 use super::super::dictionary::{
     kBrotliDictionary, kBrotliDictionaryOffsetsByLength, kBrotliDictionarySizeBitsByLength,
 };
 use super::super::transform::TransformDictionaryWord;
-use super::super::{alloc, core};
 use super::block_split::BlockSplit;
 use super::combined_alloc::BrotliAlloc;
 use super::command::{Command, GetCopyLengthCode, GetInsertLengthCode};
@@ -35,7 +34,10 @@ use super::static_dict::kNumDistanceCacheEntries;
 use super::util::floatX;
 use super::{find_stride, interface, prior_eval, stride_eval};
 use crate::enc::backward_references::BrotliEncoderParams;
-use crate::enc::combined_alloc::{alloc_default, alloc_or_default, allocate};
+use crate::memory as alloc;
+use crate::memory::AllocError;
+use crate::memory::{alloc_default, try_alloc_cell};
+use crate::memory::{Allocator, SliceWrapper, SliceWrapperMut};
 use crate::VERSION;
 
 pub struct PrefixCodeRange {
@@ -72,22 +74,32 @@ struct CommandQueue<'a, Alloc: BrotliAlloc + 'a> {
 }
 
 impl<'a, Alloc: BrotliAlloc> CommandQueue<'a, Alloc> {
-    fn new(
+    fn try_new(
         alloc: &'a mut Alloc,
         num_commands: usize,
         pred_mode: interface::PredictionModeContextMap<InputReferenceMut<'a>>,
         mb: InputPair<'a>,
         stride_detection_quality: u8,
         high_entropy_detection_quality: u8,
-        context_map_entropy: ContextMapEntropy<'a, Alloc>,
+        mut context_map_entropy: ContextMapEntropy<'a, Alloc>,
         best_strides: <Alloc as Allocator<u8>>::AllocatedMemory,
-        entropy_tally_scratch: find_stride::EntropyTally<Alloc>,
-        entropy_pyramid: find_stride::EntropyPyramid<Alloc>,
-    ) -> CommandQueue<'a, Alloc> {
+        mut entropy_tally_scratch: find_stride::EntropyTally<Alloc>,
+        mut entropy_pyramid: find_stride::EntropyPyramid<Alloc>,
+    ) -> Result<CommandQueue<'a, Alloc>, AllocError> {
         // assume no more than 1/16 of the stream is block_types which may chop up literals
         // also there's the first btypel and a potential wrap around the ring buffer
-        let queue = allocate::<StaticCommand, _>(alloc, num_commands * 17 / 16 + 4);
-        CommandQueue {
+        let queue = match try_alloc_cell::<StaticCommand, _>(alloc, num_commands * 17 / 16 + 4) {
+            Ok(queue) => queue,
+            Err(AllocError) => {
+                // The queue owns these once it exists, so release them here instead.
+                context_map_entropy.free(alloc);
+                entropy_tally_scratch.free(alloc);
+                entropy_pyramid.free(alloc);
+                <Alloc as Allocator<u8>>::free_cell(alloc, best_strides);
+                return Err(AllocError);
+            }
+        };
+        Ok(CommandQueue {
             mc: alloc,
             queue, // always need a spare command in case the ring buffer splits a literal into two
             pred_mode,
@@ -103,7 +115,7 @@ impl<'a, Alloc: BrotliAlloc> CommandQueue<'a, Alloc> {
             block_type_literal: 0,
             best_stride_index: 0,
             overfull: false,
-        }
+        })
     }
     fn full(&self) -> bool {
         self.loc == self.queue.len()
@@ -117,7 +129,7 @@ impl<'a, Alloc: BrotliAlloc> CommandQueue<'a, Alloc> {
         self.loc = 0;
         self.block_type_literal = 0;
     }
-    fn free<Cb>(&mut self, callback: &mut Cb) -> Result<(), ()>
+    fn free<Cb>(&mut self, callback: &mut Cb) -> Result<(), AllocError>
     where
         Cb: FnMut(
             &mut interface::PredictionModeContextMap<InputReferenceMut>,
@@ -126,12 +138,14 @@ impl<'a, Alloc: BrotliAlloc> CommandQueue<'a, Alloc> {
             &mut Alloc,
         ),
     {
-        callback(
-            &mut self.pred_mode,
-            self.queue.slice_mut().split_at_mut(self.loc).0,
-            self.mb,
-            self.mc,
-        );
+        if !self.overfull {
+            callback(
+                &mut self.pred_mode,
+                self.queue.slice_mut().split_at_mut(self.loc).0,
+                self.mb,
+                self.mc,
+            );
+        }
         self.clear();
         self.entropy_tally_scratch.free(self.mc);
         self.entropy_pyramid.free(self.mc);
@@ -142,7 +156,7 @@ impl<'a, Alloc: BrotliAlloc> CommandQueue<'a, Alloc> {
             core::mem::take(&mut self.best_strides_per_block_type),
         );
         if self.overfull {
-            return Err(());
+            return Err(AllocError);
         }
         Ok(())
     }
@@ -150,16 +164,21 @@ impl<'a, Alloc: BrotliAlloc> CommandQueue<'a, Alloc> {
 
 impl<'a, Alloc: BrotliAlloc> interface::CommandProcessor<'a> for CommandQueue<'a, Alloc> {
     fn push(&mut self, val: interface::Command<InputReference<'a>>) {
+        if self.overfull {
+            return;
+        }
         if self.full() {
-            let mut tmp = allocate::<StaticCommand, _>(self.mc, self.queue.slice().len() * 2);
-            tmp.slice_mut()
-                .split_at_mut(self.queue.slice().len())
-                .0
-                .clone_from_slice(self.queue.slice());
-            <Alloc as Allocator<StaticCommand>>::free_cell(
-                self.mc,
-                core::mem::replace(&mut self.queue, tmp),
-            );
+            let new_len = self.queue.slice().len() * 2;
+            if let Ok(mut tmp) = try_alloc_cell::<StaticCommand, _>(self.mc, new_len) {
+                tmp.slice_mut()
+                    .split_at_mut(self.queue.slice().len())
+                    .0
+                    .clone_from_slice(self.queue.slice());
+                <Alloc as Allocator<StaticCommand>>::free_cell(
+                    self.mc,
+                    core::mem::replace(&mut self.queue, tmp),
+                );
+            }
         }
         if !self.full() {
             self.queue.slice_mut()[self.loc] = val.freeze();
@@ -428,7 +447,8 @@ fn LogMetaBlock<'a, Alloc: BrotliAlloc, Cb>(
     params: &BrotliEncoderParams,
     context_type: Option<ContextType>,
     callback: &mut Cb,
-) where
+) -> Result<(), AllocError>
+where
     Cb: FnMut(
         &mut interface::PredictionModeContextMap<InputReferenceMut>,
         &mut [interface::StaticCommand],
@@ -498,8 +518,14 @@ fn LogMetaBlock<'a, Alloc: BrotliAlloc, Cb>(
     let mut entropy_tally_scratch;
     let mut entropy_pyramid;
     if params.stride_detection_quality == 1 || params.stride_detection_quality == 2 {
-        entropy_tally_scratch = find_stride::EntropyTally::<Alloc>::new(alloc, None);
-        entropy_pyramid = find_stride::EntropyPyramid::<Alloc>::new(alloc);
+        entropy_tally_scratch = find_stride::EntropyTally::<Alloc>::try_new(alloc, None)?;
+        entropy_pyramid = match find_stride::EntropyPyramid::<Alloc>::try_new(alloc) {
+            Ok(entropy_pyramid) => entropy_pyramid,
+            Err(AllocError) => {
+                entropy_tally_scratch.free(alloc);
+                return Err(AllocError);
+            }
+        };
         entropy_pyramid.populate(input0, input1, &mut entropy_tally_scratch);
     } else {
         entropy_tally_scratch = find_stride::EntropyTally::<Alloc>::disabled_placeholder(alloc);
@@ -517,29 +543,51 @@ fn LogMetaBlock<'a, Alloc: BrotliAlloc, Cb>(
     );
     let mut best_strides = alloc_default::<u8, Alloc>();
     if params.stride_detection_quality > 2 {
-        let mut stride_selector =
-            stride_eval::StrideEval::<Alloc>::new(alloc, input, &prediction_mode, params);
-        process_command_queue(
-            &mut stride_selector,
-            input,
-            commands,
-            dist_cache,
-            *recoder_state,
-            &block_type,
-            params,
-            context_type,
-        );
-        let ntypes = stride_selector.num_types();
-        best_strides = allocate::<u8, _>(stride_selector.alloc(), ntypes);
-        stride_selector.choose_stride(best_strides.slice_mut());
+        let chosen = (|| -> Result<_, AllocError> {
+            let mut stride_selector =
+                stride_eval::StrideEval::<Alloc>::try_new(alloc, input, &prediction_mode, params)?;
+            process_command_queue(
+                &mut stride_selector,
+                input,
+                commands,
+                dist_cache,
+                *recoder_state,
+                &block_type,
+                params,
+                context_type,
+            );
+            if stride_selector.allocation_failed() {
+                return Err(AllocError);
+            }
+            let ntypes = stride_selector.num_types();
+            let mut strides = try_alloc_cell::<u8, _>(stride_selector.alloc(), ntypes)?;
+            stride_selector.choose_stride(strides.slice_mut());
+            Ok(strides)
+        })();
+        match chosen {
+            Ok(strides) => best_strides = strides,
+            Err(AllocError) => {
+                entropy_tally_scratch.free(alloc);
+                entropy_pyramid.free(alloc);
+                return Err(AllocError);
+            }
+        }
     }
-    let mut context_map_entropy = ContextMapEntropy::<Alloc>::new(
+    let mut context_map_entropy = match ContextMapEntropy::<Alloc>::try_new(
         alloc,
         input,
         entropy_pyramid.stride_last_level_range(),
         prediction_mode,
         params.cdf_adaptation_detection,
-    );
+    ) {
+        Ok(context_map_entropy) => context_map_entropy,
+        Err(AllocError) => {
+            <Alloc as Allocator<u8>>::free_cell(alloc, best_strides);
+            entropy_tally_scratch.free(alloc);
+            entropy_pyramid.free(alloc);
+            return Err(AllocError);
+        }
+    };
     if params.cdf_adaptation_detection != 0 {
         process_command_queue(
             &mut context_map_entropy,
@@ -582,13 +630,22 @@ fn LogMetaBlock<'a, Alloc: BrotliAlloc, Cb>(
         best_speed_log("Stride", &stride_speed, &bcost);
         best_speed_log("StrideCombined", &combined_speed, &ccost);
     }
-    let mut prior_selector = prior_eval::PriorEval::<Alloc>::new(
+    let mut prior_selector = match prior_eval::PriorEval::<Alloc>::try_new(
         alloc,
         input,
         entropy_pyramid.stride_last_level_range(),
         context_map_entropy.take_prediction_mode(),
         params,
-    );
+    ) {
+        Ok(prior_selector) => prior_selector,
+        Err(AllocError) => {
+            context_map_entropy.free(alloc);
+            <Alloc as Allocator<u8>>::free_cell(alloc, best_strides);
+            entropy_tally_scratch.free(alloc);
+            entropy_pyramid.free(alloc);
+            return Err(AllocError);
+        }
+    };
     if params.prior_bitmask_detection != 0 {
         process_command_queue(
             &mut prior_selector,
@@ -604,7 +661,7 @@ fn LogMetaBlock<'a, Alloc: BrotliAlloc, Cb>(
     }
     let prediction_mode = prior_selector.take_prediction_mode();
     prior_selector.free(alloc);
-    let mut command_queue = CommandQueue::new(
+    let mut command_queue = CommandQueue::try_new(
         alloc,
         commands.len(),
         prediction_mode,
@@ -615,7 +672,7 @@ fn LogMetaBlock<'a, Alloc: BrotliAlloc, Cb>(
         best_strides,
         entropy_tally_scratch,
         entropy_pyramid,
-    );
+    )?;
 
     *recoder_state = process_command_queue(
         &mut command_queue,
@@ -627,7 +684,8 @@ fn LogMetaBlock<'a, Alloc: BrotliAlloc, Cb>(
         params,
         context_type,
     );
-    command_queue.free(callback).unwrap();
+    // An overfull queue means a command buffer could not grow.
+    command_queue.free(callback)
     //   ::std::io::stderr().write(input0).unwrap();
     //   ::std::io::stderr().write(input1).unwrap();
 }
@@ -932,6 +990,29 @@ pub fn BrotliBuildAndStoreHuffmanTreeFast<AllocHT: alloc::Allocator<HuffmanTree>
     storage_ix: &mut usize,
     storage: &mut [u8],
 ) {
+    try_build_and_store_huffman_tree_fast(
+        m,
+        histogram,
+        histogram_total,
+        max_bits,
+        depth,
+        bits,
+        storage_ix,
+        storage,
+    )
+    .expect("failed to allocate fast Huffman tree");
+}
+
+pub(crate) fn try_build_and_store_huffman_tree_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
+    m: &mut AllocHT,
+    histogram: &[u32],
+    histogram_total: usize,
+    max_bits: usize,
+    depth: &mut [u8],
+    bits: &mut [u16],
+    storage_ix: &mut usize,
+    storage: &mut [u8],
+) -> Result<(), AllocError> {
     let mut count: u64 = 0;
     let mut symbols: [u64; 4] = [0; 4];
     let mut length: u64 = 0;
@@ -951,16 +1032,14 @@ pub fn BrotliBuildAndStoreHuffmanTreeFast<AllocHT: alloc::Allocator<HuffmanTree>
         BrotliWriteBits(max_bits as u8, symbols[0], storage_ix, storage);
         depth[symbols[0] as usize] = 0u8;
         bits[symbols[0] as usize] = 0u16;
-        return;
+        return Ok(());
     }
     for depth_elem in depth[..(length as usize)].iter_mut() {
         *depth_elem = 0; // memset
     }
     {
-        // FIXME: computation in u64, followed by allocation which might be less than u64
-        let max_tree_size: u64 = (2u64).wrapping_mul(length).wrapping_add(1);
-        // FIXME: makes little sense to test if N+1 > 0 -- always true unless wrapping. Perhaps use allocate() instead?
-        let mut tree = alloc_or_default::<HuffmanTree, _>(m, max_tree_size as usize);
+        let max_tree_size = 2 * length as usize + 1;
+        let mut tree = try_alloc_cell::<HuffmanTree, _>(m, max_tree_size)?;
         let mut count_limit: u32;
         count_limit = 1u32;
         'break11: loop {
@@ -1129,6 +1208,7 @@ pub fn BrotliBuildAndStoreHuffmanTreeFast<AllocHT: alloc::Allocator<HuffmanTree>
             }
         }
     }
+    Ok(())
 }
 
 pub struct MetaBlockSplit<
@@ -1780,7 +1860,7 @@ fn RunLengthCodeZeros(
     }
 }
 
-fn EncodeContextMap<AllocU32: alloc::Allocator<u32>>(
+fn try_encode_context_map<AllocU32: alloc::Allocator<u32>>(
     m: &mut AllocU32,
     context_map: &[u32],
     context_map_size: usize,
@@ -1788,8 +1868,7 @@ fn EncodeContextMap<AllocU32: alloc::Allocator<u32>>(
     tree: &mut [HuffmanTree],
     storage_ix: &mut usize,
     storage: &mut [u8],
-) {
-    let mut rle_symbols: AllocU32::AllocatedMemory;
+) -> Result<(), AllocError> {
     let mut max_run_length_prefix: u32 = 6u32;
     let mut num_rle_symbols: usize = 0usize;
     static kSymbolMask: u32 = (1u32 << 9) - 1;
@@ -1797,9 +1876,9 @@ fn EncodeContextMap<AllocU32: alloc::Allocator<u32>>(
     let mut bits: [u16; 272] = [0; 272];
     StoreVarLenUint8(num_clusters.wrapping_sub(1) as u64, storage_ix, storage);
     if num_clusters == 1 {
-        return;
+        return Ok(());
     }
-    rle_symbols = alloc_or_default::<u32, _>(m, context_map_size);
+    let mut rle_symbols = try_alloc_cell::<u32, _>(m, context_map_size)?;
     MoveToFrontTransform(context_map, context_map_size, rle_symbols.slice_mut());
     RunLengthCodeZeros(
         context_map_size,
@@ -1855,10 +1934,11 @@ fn EncodeContextMap<AllocU32: alloc::Allocator<u32>>(
     }
     BrotliWriteBits(1, 1, storage_ix, storage);
     m.free_cell(rle_symbols);
+    Ok(())
 }
 
 impl<Alloc: Allocator<u8> + Allocator<u16>> BlockEncoder<'_, Alloc> {
-    fn build_and_store_entropy_codes<HistogramType: SliceWrapper<u32>>(
+    fn try_build_and_store_entropy_codes<HistogramType: SliceWrapper<u32>>(
         &mut self,
         m: &mut Alloc,
         histograms: &[HistogramType],
@@ -1867,10 +1947,10 @@ impl<Alloc: Allocator<u8> + Allocator<u16>> BlockEncoder<'_, Alloc> {
         tree: &mut [HuffmanTree],
         storage_ix: &mut usize,
         storage: &mut [u8],
-    ) {
+    ) -> Result<(), AllocError> {
         let table_size: usize = histograms_size.wrapping_mul(self.histogram_length_);
-        self.depths_ = alloc_or_default::<u8, _>(m, table_size);
-        self.bits_ = alloc_or_default::<u16, _>(m, table_size);
+        self.depths_ = try_alloc_cell::<u8, _>(m, table_size)?;
+        self.bits_ = try_alloc_cell::<u16, _>(m, table_size)?;
         {
             for i in 0usize..histograms_size {
                 let ix: usize = i.wrapping_mul(self.histogram_length_);
@@ -1886,6 +1966,7 @@ impl<Alloc: Allocator<u8> + Allocator<u16>> BlockEncoder<'_, Alloc> {
                 );
             }
         }
+        Ok(())
     }
 
     fn store_symbol(&mut self, symbol: usize, storage_ix: &mut usize, storage: &mut [u8]) {
@@ -2032,7 +2113,7 @@ pub fn JumpToByteBoundary(storage_ix: &mut usize, storage: &mut [u8]) {
     storage[(*storage_ix >> 3)] = 0u8;
 }
 
-pub(crate) fn store_meta_block<Alloc: BrotliAlloc, Cb>(
+pub(crate) fn try_store_meta_block<Alloc: BrotliAlloc, Cb>(
     alloc: &mut Alloc,
     input: &[u8],
     start_pos: usize,
@@ -2051,7 +2132,8 @@ pub(crate) fn store_meta_block<Alloc: BrotliAlloc, Cb>(
     storage_ix: &mut usize,
     storage: &mut [u8],
     callback: &mut Cb,
-) where
+) -> Result<(), AllocError>
+where
     Cb: FnMut(
         &mut interface::PredictionModeContextMap<InputReferenceMut>,
         &mut [interface::StaticCommand],
@@ -2072,7 +2154,7 @@ pub(crate) fn store_meta_block<Alloc: BrotliAlloc, Cb>(
             params,
             Some(literal_context_mode),
             callback,
-        );
+        )?;
     }
     let mut pos: usize = start_pos;
     let num_distance_symbols = params.dist.alphabet_size;
@@ -2087,7 +2169,7 @@ pub(crate) fn store_meta_block<Alloc: BrotliAlloc, Cb>(
         num_effective_distance_symbols = BROTLI_NUM_HISTOGRAM_DISTANCE_SYMBOLS;
     }
     StoreCompressedMetaBlockHeader(is_last, length, storage_ix, storage);
-    let mut tree = allocate::<HuffmanTree, _>(alloc, 2 * 704 + 1);
+    let mut tree = try_alloc_cell::<HuffmanTree, _>(alloc, 2 * BROTLI_NUM_COMMAND_SYMBOLS + 1)?;
     literal_enc = BlockEncoder::new(
         BROTLI_NUM_LITERAL_SYMBOLS,
         mb.literal_split.num_types,
@@ -2122,142 +2204,145 @@ pub(crate) fn store_meta_block<Alloc: BrotliAlloc, Cb>(
     for _i in 0usize..mb.literal_split.num_types {
         BrotliWriteBits(2, literal_context_mode as (u64), storage_ix, storage);
     }
-    if mb.literal_context_map_size == 0usize {
-        StoreTrivialContextMap(
-            mb.literal_histograms_size,
-            6,
-            tree.slice_mut(),
-            storage_ix,
-            storage,
-        );
-    } else {
-        EncodeContextMap(
-            alloc,
-            mb.literal_context_map.slice(),
-            mb.literal_context_map_size,
-            mb.literal_histograms_size,
-            tree.slice_mut(),
-            storage_ix,
-            storage,
-        );
-    }
-    if mb.distance_context_map_size == 0usize {
-        StoreTrivialContextMap(
-            mb.distance_histograms_size,
-            2usize,
-            tree.slice_mut(),
-            storage_ix,
-            storage,
-        );
-    } else {
-        EncodeContextMap(
-            alloc,
-            mb.distance_context_map.slice(),
-            mb.distance_context_map_size,
-            mb.distance_histograms_size,
-            tree.slice_mut(),
-            storage_ix,
-            storage,
-        );
-    }
-    literal_enc.build_and_store_entropy_codes(
-        alloc,
-        mb.literal_histograms.slice(),
-        mb.literal_histograms_size,
-        BROTLI_NUM_LITERAL_SYMBOLS,
-        tree.slice_mut(),
-        storage_ix,
-        storage,
-    );
-    command_enc.build_and_store_entropy_codes(
-        alloc,
-        mb.command_histograms.slice(),
-        mb.command_histograms_size,
-        BROTLI_NUM_COMMAND_SYMBOLS,
-        tree.slice_mut(),
-        storage_ix,
-        storage,
-    );
-    distance_enc.build_and_store_entropy_codes(
-        alloc,
-        mb.distance_histograms.slice(),
-        mb.distance_histograms_size,
-        num_distance_symbols as usize,
-        tree.slice_mut(),
-        storage_ix,
-        storage,
-    );
-    {
-        <Alloc as Allocator<HuffmanTree>>::free_cell(alloc, core::mem::take(&mut tree));
-    }
-    for i in 0usize..n_commands {
-        let cmd: Command = commands[i];
-        let cmd_code: usize = cmd.cmd_prefix_ as usize;
-        command_enc.store_symbol(cmd_code, storage_ix, storage);
-        StoreCommandExtra(&cmd, storage_ix, storage);
+    let entropy_result = (|| {
         if mb.literal_context_map_size == 0usize {
-            let mut j: usize;
-            j = cmd.insert_len_ as usize;
-            while j != 0usize {
-                {
-                    literal_enc.store_symbol(input[(pos & mask)] as usize, storage_ix, storage);
-                    pos = pos.wrapping_add(1);
-                }
-                j = j.wrapping_sub(1);
-            }
+            StoreTrivialContextMap(
+                mb.literal_histograms_size,
+                6,
+                tree.slice_mut(),
+                storage_ix,
+                storage,
+            );
         } else {
-            let mut j: usize;
-            j = cmd.insert_len_ as usize;
-            while j != 0usize {
-                {
-                    let context: usize =
-                        Context(prev_byte, prev_byte2, literal_context_mode) as usize;
-                    let literal: u8 = input[(pos & mask)];
-                    literal_enc.store_symbol_with_context(
-                        literal as usize,
-                        context,
-                        mb.literal_context_map.slice(),
-                        storage_ix,
-                        storage,
-                        6usize,
-                    );
-                    prev_byte2 = prev_byte;
-                    prev_byte = literal;
-                    pos = pos.wrapping_add(1);
+            try_encode_context_map(
+                alloc,
+                mb.literal_context_map.slice(),
+                mb.literal_context_map_size,
+                mb.literal_histograms_size,
+                tree.slice_mut(),
+                storage_ix,
+                storage,
+            )?;
+        }
+        if mb.distance_context_map_size == 0usize {
+            StoreTrivialContextMap(
+                mb.distance_histograms_size,
+                2usize,
+                tree.slice_mut(),
+                storage_ix,
+                storage,
+            );
+        } else {
+            try_encode_context_map(
+                alloc,
+                mb.distance_context_map.slice(),
+                mb.distance_context_map_size,
+                mb.distance_histograms_size,
+                tree.slice_mut(),
+                storage_ix,
+                storage,
+            )?;
+        }
+        literal_enc.try_build_and_store_entropy_codes(
+            alloc,
+            mb.literal_histograms.slice(),
+            mb.literal_histograms_size,
+            BROTLI_NUM_LITERAL_SYMBOLS,
+            tree.slice_mut(),
+            storage_ix,
+            storage,
+        )?;
+        command_enc.try_build_and_store_entropy_codes(
+            alloc,
+            mb.command_histograms.slice(),
+            mb.command_histograms_size,
+            BROTLI_NUM_COMMAND_SYMBOLS,
+            tree.slice_mut(),
+            storage_ix,
+            storage,
+        )?;
+        distance_enc.try_build_and_store_entropy_codes(
+            alloc,
+            mb.distance_histograms.slice(),
+            mb.distance_histograms_size,
+            num_distance_symbols as usize,
+            tree.slice_mut(),
+            storage_ix,
+            storage,
+        )
+    })();
+    <Alloc as Allocator<HuffmanTree>>::free_cell(alloc, tree);
+    if entropy_result.is_ok() {
+        for i in 0usize..n_commands {
+            let cmd: Command = commands[i];
+            let cmd_code: usize = cmd.cmd_prefix_ as usize;
+            command_enc.store_symbol(cmd_code, storage_ix, storage);
+            StoreCommandExtra(&cmd, storage_ix, storage);
+            if mb.literal_context_map_size == 0usize {
+                let mut j: usize;
+                j = cmd.insert_len_ as usize;
+                while j != 0usize {
+                    {
+                        literal_enc.store_symbol(input[(pos & mask)] as usize, storage_ix, storage);
+                        pos = pos.wrapping_add(1);
+                    }
+                    j = j.wrapping_sub(1);
                 }
-                j = j.wrapping_sub(1);
+            } else {
+                let mut j: usize;
+                j = cmd.insert_len_ as usize;
+                while j != 0usize {
+                    {
+                        let context: usize =
+                            Context(prev_byte, prev_byte2, literal_context_mode) as usize;
+                        let literal: u8 = input[(pos & mask)];
+                        literal_enc.store_symbol_with_context(
+                            literal as usize,
+                            context,
+                            mb.literal_context_map.slice(),
+                            storage_ix,
+                            storage,
+                            6usize,
+                        );
+                        prev_byte2 = prev_byte;
+                        prev_byte = literal;
+                        pos = pos.wrapping_add(1);
+                    }
+                    j = j.wrapping_sub(1);
+                }
+            }
+            pos = pos.wrapping_add(cmd.copy_len() as usize);
+            if cmd.copy_len() != 0 {
+                prev_byte2 = input[(pos.wrapping_sub(2) & mask)];
+                prev_byte = input[(pos.wrapping_sub(1) & mask)];
+                if cmd.cmd_prefix_ as i32 >= 128i32 {
+                    let dist_code: usize = cmd.dist_prefix_ as usize & 0x03ff;
+                    let distnumextra: u32 = u32::from(cmd.dist_prefix_) >> 10; //FIXME: from command
+                    let distextra: u64 = cmd.dist_extra_ as (u64);
+                    if mb.distance_context_map_size == 0usize {
+                        distance_enc.store_symbol(dist_code, storage_ix, storage);
+                    } else {
+                        distance_enc.store_symbol_with_context(
+                            dist_code,
+                            cmd.distance_context() as usize,
+                            mb.distance_context_map.slice(),
+                            storage_ix,
+                            storage,
+                            2usize,
+                        );
+                    }
+                    BrotliWriteBits(distnumextra as u8, distextra, storage_ix, storage);
+                }
             }
         }
-        pos = pos.wrapping_add(cmd.copy_len() as usize);
-        if cmd.copy_len() != 0 {
-            prev_byte2 = input[(pos.wrapping_sub(2) & mask)];
-            prev_byte = input[(pos.wrapping_sub(1) & mask)];
-            if cmd.cmd_prefix_ as i32 >= 128i32 {
-                let dist_code: usize = cmd.dist_prefix_ as usize & 0x03ff;
-                let distnumextra: u32 = u32::from(cmd.dist_prefix_) >> 10; //FIXME: from command
-                let distextra: u64 = cmd.dist_extra_ as (u64);
-                if mb.distance_context_map_size == 0usize {
-                    distance_enc.store_symbol(dist_code, storage_ix, storage);
-                } else {
-                    distance_enc.store_symbol_with_context(
-                        dist_code,
-                        cmd.distance_context() as usize,
-                        mb.distance_context_map.slice(),
-                        storage_ix,
-                        storage,
-                        2usize,
-                    );
-                }
-                BrotliWriteBits(distnumextra as u8, distextra, storage_ix, storage);
-            }
+        if is_last {
+            JumpToByteBoundary(storage_ix, storage);
         }
     }
     distance_enc.cleanup(alloc);
     command_enc.cleanup(alloc);
     literal_enc.cleanup(alloc);
-    if is_last {
-        JumpToByteBoundary(storage_ix, storage);
-    }
+    entropy_result
 }
 
 fn BuildHistograms(
@@ -2361,7 +2446,8 @@ pub(crate) fn store_meta_block_trivial<Alloc: BrotliAlloc, Cb>(
     storage_ix: &mut usize,
     storage: &mut [u8],
     f: &mut Cb,
-) where
+) -> Result<(), AllocError>
+where
     Cb: FnMut(
         &mut interface::PredictionModeContextMap<InputReferenceMut>,
         &mut [interface::StaticCommand],
@@ -2382,7 +2468,7 @@ pub(crate) fn store_meta_block_trivial<Alloc: BrotliAlloc, Cb>(
             params,
             Some(ContextType::CONTEXT_LSB6),
             f,
-        );
+        )?;
     }
     let mut lit_histo: HistogramLiteral = HistogramLiteral::default();
     let mut cmd_histo: HistogramCommand = HistogramCommand::default();
@@ -2462,6 +2548,7 @@ pub(crate) fn store_meta_block_trivial<Alloc: BrotliAlloc, Cb>(
     if is_last {
         JumpToByteBoundary(storage_ix, storage);
     }
+    Ok(())
 }
 
 fn StoreStaticCommandHuffmanTree(storage_ix: &mut usize, storage: &mut [u8]) {
@@ -2575,7 +2662,7 @@ impl RecoderState {
     }
 }
 
-pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
+pub(crate) fn try_store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
     m: &mut Alloc,
     input: &[u8],
     start_pos: usize,
@@ -2590,7 +2677,8 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
     storage_ix: &mut usize,
     storage: &mut [u8],
     cb: &mut Cb,
-) where
+) -> Result<(), AllocError>
+where
     Cb: FnMut(
         &mut interface::PredictionModeContextMap<InputReferenceMut>,
         &mut [StaticCommand],
@@ -2611,7 +2699,7 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
             params,
             Some(ContextType::CONTEXT_LSB6),
             cb,
-        );
+        )?;
     }
     let num_distance_symbols = params.dist.alphabet_size;
     let distance_alphabet_bits = Log2FloorNonZero(u64::from(num_distance_symbols) - 1) + 1;
@@ -2641,7 +2729,7 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
             num_literals = num_literals.wrapping_add(cmd.insert_len_ as usize);
             pos = pos.wrapping_add(cmd.copy_len() as usize);
         }
-        BrotliBuildAndStoreHuffmanTreeFast(
+        try_build_and_store_huffman_tree_fast(
             m,
             &mut histogram[..],
             num_literals,
@@ -2650,7 +2738,7 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
             &mut lit_bits[..],
             storage_ix,
             storage,
-        );
+        )?;
         StoreStaticCommandHuffmanTree(storage_ix, storage);
         StoreStaticDistanceHuffmanTree(storage_ix, storage);
         StoreDataWithHuffmanCodes(
@@ -2690,7 +2778,7 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
             &mut cmd_histo,
             &mut dist_histo,
         );
-        BrotliBuildAndStoreHuffmanTreeFast(
+        try_build_and_store_huffman_tree_fast(
             m,
             lit_histo.slice(),
             lit_histo.total_count_,
@@ -2699,8 +2787,8 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
             &mut lit_bits[..],
             storage_ix,
             storage,
-        );
-        BrotliBuildAndStoreHuffmanTreeFast(
+        )?;
+        try_build_and_store_huffman_tree_fast(
             m,
             cmd_histo.slice(),
             cmd_histo.total_count_,
@@ -2709,8 +2797,8 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
             &mut cmd_bits[..],
             storage_ix,
             storage,
-        );
-        BrotliBuildAndStoreHuffmanTreeFast(
+        )?;
+        try_build_and_store_huffman_tree_fast(
             m,
             dist_histo.slice(),
             dist_histo.total_count_,
@@ -2719,7 +2807,7 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
             &mut dist_bits[..],
             storage_ix,
             storage,
-        );
+        )?;
         StoreDataWithHuffmanCodes(
             input,
             start_pos,
@@ -2739,7 +2827,9 @@ pub(crate) fn store_meta_block_fast<Cb, Alloc: BrotliAlloc>(
     if is_last {
         JumpToByteBoundary(storage_ix, storage);
     }
+    Ok(())
 }
+
 fn BrotliStoreUncompressedMetaBlockHeader(
     length: usize,
     storage_ix: &mut usize,
@@ -2785,7 +2875,8 @@ pub(crate) fn store_uncompressed_meta_block<Cb, Alloc: BrotliAlloc>(
     storage: &mut [u8],
     suppress_meta_block_logging: bool,
     cb: &mut Cb,
-) where
+) -> Result<(), AllocError>
+where
     Cb: FnMut(
         &mut interface::PredictionModeContextMap<InputReferenceMut>,
         &mut [StaticCommand],
@@ -2823,13 +2914,14 @@ pub(crate) fn store_uncompressed_meta_block<Cb, Alloc: BrotliAlloc>(
             params,
             None,
             cb,
-        );
+        )?;
     }
     if is_final_block {
         BrotliWriteBits(1u8, 1u64, storage_ix, storage);
         BrotliWriteBits(1u8, 1u64, storage_ix, storage);
         JumpToByteBoundary(storage_ix, storage);
     }
+    Ok(())
 }
 
 pub fn BrotliStoreSyncMetaBlock(storage_ix: &mut usize, storage: &mut [u8]) {

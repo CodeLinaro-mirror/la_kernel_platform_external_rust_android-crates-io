@@ -6,9 +6,8 @@ use core::cmp::min;
 // the hoops that BuildAndStoreCommandPrefixCode goes through are subtly different in order
 // (eg memcpy x+24, y instead of +24, y+40
 // pretty much assume compress_fragment_two_pass is a trap! except for store_meta_block_header
-use super::super::alloc;
 use super::backward_references::kHashMul32;
-use super::brotli_bit_stream::{BrotliBuildAndStoreHuffmanTreeFast, BrotliStoreHuffmanTree};
+use super::brotli_bit_stream::{try_build_and_store_huffman_tree_fast, BrotliStoreHuffmanTree};
 use super::compress_fragment_two_pass::{memcpy, BrotliWriteBits};
 use super::entropy_encode::{
     BrotliConvertBitDepthsToSymbols, BrotliCreateHuffmanTree, HuffmanTree,
@@ -19,6 +18,8 @@ use super::static_dict::{
 use super::util::{FastLog2, Log2FloorNonZero};
 use crate::enc::compress_fragment_two_pass::store_meta_block_header;
 use crate::enc::floatX;
+use crate::memory as alloc;
+use crate::memory::AllocError;
 
 //static kHashMul32: u32 = 0x1e35a7bdu32;
 
@@ -46,7 +47,7 @@ fn BuildAndStoreLiteralPrefixCode<AllocHT: alloc::Allocator<HuffmanTree>>(
     bits: &mut [u16],
     storage_ix: &mut usize,
     storage: &mut [u8],
-) -> usize {
+) -> Result<usize, AllocError> {
     let mut histogram: [u32; 256] = [0; 256];
     let mut histogram_total: usize;
     let mut i: usize;
@@ -100,7 +101,7 @@ fn BuildAndStoreLiteralPrefixCode<AllocHT: alloc::Allocator<HuffmanTree>>(
             i = i.wrapping_add(1);
         }
     }
-    BrotliBuildAndStoreHuffmanTreeFast(
+    try_build_and_store_huffman_tree_fast(
         mht,
         &mut histogram[..],
         histogram_total,
@@ -109,7 +110,7 @@ fn BuildAndStoreLiteralPrefixCode<AllocHT: alloc::Allocator<HuffmanTree>>(
         bits,
         storage_ix,
         storage,
-    );
+    )?;
     {
         let mut literal_ratio: usize = 0usize;
         for i in 0usize..256usize {
@@ -118,9 +119,9 @@ fn BuildAndStoreLiteralPrefixCode<AllocHT: alloc::Allocator<HuffmanTree>>(
                     .wrapping_add(histogram[i].wrapping_mul(depths[i] as u32) as usize);
             }
         }
-        literal_ratio
+        Ok(literal_ratio
             .wrapping_mul(125)
-            .wrapping_div(histogram_total)
+            .wrapping_div(histogram_total))
     }
 }
 #[derive(PartialEq, Eq, Copy, Clone)]
@@ -660,7 +661,7 @@ fn compress_fragment_fast_impl<AllocHT: alloc::Allocator<HuffmanTree>>(
     cmd_code: &mut [u8],
     storage_ix: &mut usize,
     storage: &mut [u8],
-) {
+) -> Result<(), AllocError> {
     let mut cmd_histo = [0u32; 128];
     let mut ip_end = 0usize;
     let mut next_emit = 0usize;
@@ -689,7 +690,7 @@ fn compress_fragment_fast_impl<AllocHT: alloc::Allocator<HuffmanTree>>(
         &mut lit_bits[..],
         storage_ix,
         storage,
-    );
+    )?;
     {
         let mut i = 0usize;
         while i.wrapping_add(7) < *cmd_code_numbits {
@@ -1021,7 +1022,7 @@ fn compress_fragment_fast_impl<AllocHT: alloc::Allocator<HuffmanTree>>(
                     &mut lit_bits[..],
                     storage_ix,
                     storage,
-                );
+                )?;
                 BuildAndStoreCommandPrefixCode(
                     &mut cmd_histo[..],
                     cmd_depth,
@@ -1046,6 +1047,7 @@ fn compress_fragment_fast_impl<AllocHT: alloc::Allocator<HuffmanTree>>(
             cmd_code,
         );
     }
+    Ok(())
 }
 
 macro_rules! compress_specialization {
@@ -1062,7 +1064,7 @@ macro_rules! compress_specialization {
             cmd_code: &mut [u8],
             storage_ix: &mut usize,
             storage: &mut [u8],
-        ) {
+        ) -> Result<(), AllocError> {
             compress_fragment_fast_impl(
                 mht,
                 input,
@@ -1076,7 +1078,7 @@ macro_rules! compress_specialization {
                 cmd_code,
                 storage_ix,
                 storage,
-            );
+            )
         }
     };
 }
@@ -1086,7 +1088,7 @@ compress_specialization!(11, BrotliCompressFragmentFastImpl11);
 compress_specialization!(13, BrotliCompressFragmentFastImpl13);
 compress_specialization!(15, BrotliCompressFragmentFastImpl15);
 
-pub(crate) fn compress_fragment_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
+pub(crate) fn try_compress_fragment_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
     m: &mut AllocHT,
     input: &[u8],
     input_size: usize,
@@ -1099,14 +1101,14 @@ pub(crate) fn compress_fragment_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
     cmd_code: &mut [u8],
     storage_ix: &mut usize,
     storage: &mut [u8],
-) {
+) -> Result<(), AllocError> {
     let initial_storage_ix: usize = *storage_ix;
     let table_bits: usize = Log2FloorNonZero(table_size as u64) as usize;
     if input_size == 0usize {
         BrotliWriteBits(1usize, 1, storage_ix, storage);
         BrotliWriteBits(1usize, 1, storage_ix, storage);
         *storage_ix = storage_ix.wrapping_add(7u32 as usize) & !7u32 as usize;
-        return;
+        return Ok(());
     }
     if table_bits == 9usize {
         BrotliCompressFragmentFastImpl9(
@@ -1121,7 +1123,7 @@ pub(crate) fn compress_fragment_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
             cmd_code,
             storage_ix,
             storage,
-        );
+        )?;
     }
     if table_bits == 11usize {
         BrotliCompressFragmentFastImpl11(
@@ -1136,7 +1138,7 @@ pub(crate) fn compress_fragment_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
             cmd_code,
             storage_ix,
             storage,
-        );
+        )?;
     }
     if table_bits == 13usize {
         BrotliCompressFragmentFastImpl13(
@@ -1151,7 +1153,7 @@ pub(crate) fn compress_fragment_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
             cmd_code,
             storage_ix,
             storage,
-        );
+        )?;
     }
     if table_bits == 15usize {
         BrotliCompressFragmentFastImpl15(
@@ -1166,7 +1168,7 @@ pub(crate) fn compress_fragment_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
             cmd_code,
             storage_ix,
             storage,
-        );
+        )?;
     }
     if storage_ix.wrapping_sub(initial_storage_ix) > (31usize).wrapping_add(input_size << 3) {
         EmitUncompressedMetaBlock(input, input_size, initial_storage_ix, storage_ix, storage);
@@ -1176,4 +1178,5 @@ pub(crate) fn compress_fragment_fast<AllocHT: alloc::Allocator<HuffmanTree>>(
         BrotliWriteBits(1usize, 1, storage_ix, storage);
         *storage_ix = storage_ix.wrapping_add(7u32 as usize) & !7u32 as usize;
     }
+    Ok(())
 }

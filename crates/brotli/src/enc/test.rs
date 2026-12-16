@@ -10,7 +10,7 @@ extern "C" {
 }
 
 // FIXME: Remove this after https://github.com/dropbox/rust-alloc-no-stdlib/issues/19 is fixed
-use alloc::{
+use crate::memory::{
     declare_stack_allocator_struct, define_allocator_memory_pool, define_stack_allocator_traits,
     static_array,
 };
@@ -20,9 +20,6 @@ use core::ops;
 
 use brotli_decompressor::HuffmanCode;
 
-use super::super::alloc::{
-    bzero, AllocatedStackMemory, Allocator, SliceWrapper, SliceWrapperMut, StackAllocator,
-};
 pub use super::super::{BrotliDecompressStream, BrotliResult, BrotliState};
 use super::cluster::HistogramPair;
 use super::combined_alloc::CombiningAllocator;
@@ -33,6 +30,10 @@ use super::histogram::{ContextType, HistogramCommand, HistogramDistance, Histogr
 use super::pdf::PDF;
 use super::{interface, s16, v8, StaticCommand, ZopfliNode};
 use crate::enc::encode::BrotliEncoderStateStruct;
+use crate::memory::CheckedAllocator;
+use crate::memory::{
+    bzero, AllocatedStackMemory, Allocator, SliceWrapper, SliceWrapperMut, StackAllocator,
+};
 
 declare_stack_allocator_struct!(MemPool, 128, stack);
 declare_stack_allocator_struct!(CallocatedFreelist4096, 128, calloc);
@@ -346,15 +347,16 @@ fn test_roundtrip_10x10y() {
 
 macro_rules! test_roundtrip_file {
     ($filedata : expr, $bufsize: expr, $quality: expr, $lgwin: expr, $magic: expr, $in_buf:expr, $out_buf:expr) => {{
-        let stack_u8_buffer = unsafe {
-            alloc::define_allocator_memory_pool!(4096, u8, [0; 18 * 1024 * 1024], calloc)
-        };
-        let mut stack_u8_allocator =
-            CallocatedFreelist4096::<u8>::new_allocator(stack_u8_buffer.data, bzero);
+        let stack_u8_buffer =
+            unsafe { define_allocator_memory_pool!(4096, u8, [0; 18 * 1024 * 1024], calloc) };
+        let mut stack_u8_allocator = CheckedAllocator(CallocatedFreelist4096::<u8>::new_allocator(
+            stack_u8_buffer.data,
+            bzero,
+        ));
 
-        let mut compressed = stack_u8_allocator.alloc_cell($bufsize);
+        let mut compressed = stack_u8_allocator.try_alloc_cell($bufsize).unwrap();
         let inp = $filedata;
-        let mut output = stack_u8_allocator.alloc_cell(inp.len() + 16);
+        let mut output = stack_u8_allocator.try_alloc_cell(inp.len() + 16).unwrap();
         let (result, compressed_offset, output_offset) = oneshot(
             &inp[..],
             compressed.slice_mut(),
@@ -582,6 +584,47 @@ fn test_roundtrip_empty() {
     }
     assert_eq!(output_offset, 0);
     assert_eq!(compressed_offset, compressed.len());
+}
+
+// At quality 1 the two-pass compressor's hash table is the smallest power of two at or
+// above the input size, so a 20,000-byte input gets a 2^15 table. Google's encoder uses
+// 4-byte matches for tables of up to 2^15 entries, `(B <= 15) ? 4 : 6`.
+#[test]
+fn test_quality_1_matches_c_with_2_15_hash_table() {
+    let mut input = [0u8; 20_000];
+    for (i, b) in input.iter_mut().enumerate() {
+        *b = ((i % 13) + (i >> 11)) as u8;
+    }
+    // BrotliEncoderCompress(1, 22, BROTLI_MODE_GENERIC, ...) in Google's brotli 1.1.0 and 1.2.0
+    let expected: [u8; 119] = [
+        0x8b, 0x0f, 0x27, 0x00, 0x80, 0xaa, 0xaa, 0xaa, 0xea, 0x5f, 0xb7, 0x4d, 0x58, 0x56, 0x85,
+        0xff, 0xdc, 0x6d, 0xad, 0x3a, 0xd5, 0x63, 0xbe, 0x6a, 0xfb, 0x78, 0x18, 0x1e, 0x61, 0x8c,
+        0x81, 0xd3, 0x83, 0x39, 0x19, 0x25, 0x10, 0xca, 0xdd, 0xd5, 0x7f, 0xca, 0xa5, 0xb6, 0x3e,
+        0xe6, 0xda, 0xe7, 0x3e, 0xc1, 0xea, 0xac, 0xec, 0x17, 0xe1, 0x40, 0x5d, 0x3c, 0x05, 0x40,
+        0x12, 0x30, 0x46, 0x17, 0x11, 0xf7, 0x62, 0x1c, 0xa9, 0x8b, 0xb3, 0xfd, 0x2f, 0x02, 0x0b,
+        0x03, 0xd3, 0x45, 0x81, 0x45, 0x4f, 0x00, 0x7b, 0x64, 0x3f, 0xaa, 0x8b, 0x38, 0xfd, 0x5f,
+        0xd9, 0x2f, 0xc3, 0x41, 0xba, 0xb8, 0x6a, 0xfe, 0xff, 0xd7, 0xf6, 0x20, 0xc0, 0xea, 0xe2,
+        0x14, 0x00, 0xe9, 0x81, 0x61, 0xba, 0xc8, 0xf8, 0x5b, 0x80, 0x29, 0x17, 0x2c, 0xc7,
+    ];
+    let mut compressed = [0u8; 1024];
+    let mut output = [0u8; 20_000];
+    let (result, compressed_len, output_len) = oneshot(
+        &input[..],
+        &mut compressed[..],
+        &mut output[..],
+        1,
+        22,
+        false,
+        input.len(),
+        1024,
+    );
+    match result {
+        BrotliResult::ResultSuccess => {}
+        _ => assert!(false),
+    }
+    assert_eq!(output_len, input.len());
+    assert!(output[..] == input[..]);
+    assert_eq!(&compressed[..compressed_len], &expected[..]);
 }
 
 #[cfg(feature = "std")]

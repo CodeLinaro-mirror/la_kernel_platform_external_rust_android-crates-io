@@ -1,6 +1,6 @@
 [package]
 name = "brotli"
-version = "9.1.3"
+version = "9.1.5"
 authors = ["Daniel Reiter Horn <danielrh@dropbox.com>", "The Brotli Authors"]
 description = "A brotli compressor and decompressor that with an interface avoiding the rust stdlib. This makes it suitable for embedded devices and kernels. It is designed with a pluggable allocator so that the standard lib's allocator may be employed. The default build also includes a stdlib allocator and stream interface. Disable this with --features=no-stdlib. All included code is safe."
 license = "BSD-3-Clause AND MIT"
@@ -11,6 +11,8 @@ keywords = ["brotli", "decompression", "lz77", "huffman", "nostd"]
 categories = ["compression", "no-std"]
 readme = "README.md"
 autobins = false
+# Edition 2015 stops inferring examples once one is declared explicitly.
+autoexamples = true
 edition = "2015"
 rust-version = "1.59.0"
 include = [
@@ -31,8 +33,28 @@ name = "brotli"
 doc = false
 name = "catbrotli"
 
+[[example]]
+name = "oom_check_sweep"
+required-features = ["std"]
+
+[[example]]
+name = "alloc_sweep"
+required-features = ["std", "ffi-api"]
+
+[[test]]
+name = "truncated_worker_dictionary"
+required-features = ["std"]
+
 [[test]]
 name = "dictionary_boundary_fuzz"
+required-features = ["std"]
+
+[[test]]
+name = "precomputed_h10_dictionary"
+required-features = ["std"]
+
+[[test]]
+name = "worker_allocation_lengths"
 required-features = ["std"]
 
 [profile.release]
@@ -57,6 +79,9 @@ incremental = false
 # alloc-no-stdlib 3.x live behind its "unsafe" feature. Enable it for tests
 # only; the library itself uses no calloc path.
 "alloc-no-stdlib" = { version = ">=3.0.0, <4.0.0", features = ["unsafe"] }
+# Lets examples/alloc_sweep.rs use std::backtrace (Rust 1.65+) and still build
+# on the MSRV. It has no dependencies and supports Rust 1.31+.
+rustversion = "1.0"
 
 [features]
 default = ["std"]
