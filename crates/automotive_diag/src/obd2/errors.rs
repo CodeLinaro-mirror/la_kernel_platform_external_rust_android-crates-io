@@ -14,6 +14,7 @@ python_test!(obd2, Obd2Error, GeneralReject, FormatIncorrect);
 #[cfg_attr(feature = "iter", derive(strum::EnumIter))]
 #[cfg_attr(feature = "pyo3", pyo3::pyclass(eq, eq_int, from_py_object))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub enum Obd2Error {
     /// ECU general reject
     GeneralReject = 0x10,
@@ -44,5 +45,19 @@ impl Obd2ErrorByte {
     #[must_use]
     pub fn is_not_supported(self) -> bool {
         matches!(self, Obd2ErrorByte::Extended(v) if v == 0x11 || v == 0x12 || v == 0x7E || v == 0x7F)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_not_supported() {
+        for b in [0x11, 0x12, 0x7E, 0x7F] {
+            assert!(Obd2ErrorByte::Extended(b).is_not_supported(), "{b:#04X}");
+        }
+        assert!(!Obd2ErrorByte::Extended(0x13).is_not_supported());
+        assert!(!Obd2ErrorByte::Standard(Obd2Error::GeneralReject).is_not_supported());
     }
 }

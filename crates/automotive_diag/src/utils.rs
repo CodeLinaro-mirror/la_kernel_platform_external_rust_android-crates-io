@@ -40,30 +40,30 @@ impl<T: Into<u8>> From<ByteWrapper<T>> for u8 {
 }
 
 #[cfg(feature = "bin-proto")]
-impl<Ctx, T> bin_proto::BitEncode<Ctx> for ByteWrapper<T>
+impl<E, Ctx, T> bin_proto::BitEncode<E, Ctx> for ByteWrapper<T>
 where
+    E: bin_proto::Endianness,
     T: Into<u8> + Copy,
 {
-    fn encode<W, E>(&self, write: &mut W, ctx: &mut Ctx, (): ()) -> bin_proto::Result<()>
+    fn encode<W>(&self, write: &mut W, ctx: &mut Ctx, (): ()) -> bin_proto::Result<()>
     where
-        W: bin_proto::BitWrite,
-        E: bin_proto::Endianness,
+        W: bin_proto::BitWrite + ?Sized,
     {
-        <u8 as bin_proto::BitEncode<_, _>>::encode::<_, E>(&(*self).into(), write, ctx, ())
+        <u8 as bin_proto::BitEncode<E, _>>::encode(&(*self).into(), write, ctx, ())
     }
 }
 
 #[cfg(feature = "bin-proto")]
-impl<Ctx, T> bin_proto::BitDecode<Ctx> for ByteWrapper<T>
+impl<E, Ctx, T> bin_proto::BitDecode<E, Ctx> for ByteWrapper<T>
 where
+    E: bin_proto::Endianness,
     u8: TryInto<T>,
 {
-    fn decode<R, E>(read: &mut R, ctx: &mut Ctx, (): ()) -> bin_proto::Result<Self>
+    fn decode<R>(read: &mut R, ctx: &mut Ctx, (): ()) -> bin_proto::Result<Self>
     where
-        R: bin_proto::BitRead,
-        E: bin_proto::Endianness,
+        R: bin_proto::BitRead + ?Sized,
     {
-        let byte = <u8 as bin_proto::BitDecode<_, _>>::decode::<_, E>(read, ctx, ())?;
+        let byte = <u8 as bin_proto::BitDecode<E, _>>::decode(read, ctx, ())?;
         Ok(match byte.try_into() {
             Ok(v) => Self::Standard(v),
             Err(_) => Self::Extended(byte),
@@ -177,7 +177,10 @@ macro_rules! python_test {
         $crate::utils::python_test!($ns, $enum_name, $val1, $val1 =>
             format!(r"
 assert a == enm.{}
-assert a == b", stringify!($val1)));
+assert a == b
+assert int(a) == int(b)
+assert repr(a) == repr(b)
+", stringify!($val1)));
     };
 
     ($ns:ident, $enum_name:ident, $val1:ident, $val2:ident) => {
@@ -185,7 +188,19 @@ assert a == b", stringify!($val1)));
             format!(r"
 assert a == enm.{}
 assert b == enm.{}
-assert a != b", stringify!($val1), stringify!($val2)));
+assert a != b
+assert int(a) != int(b)
+assert repr(a) != repr(b)
+assert a == int(a)
+assert a != int(b)
+assert a != None
+assert a != 'a'
+try:
+    a < b
+    raise AssertionError('ordering must not be supported')
+except TypeError:
+    pass
+", stringify!($val1), stringify!($val2)));
     };
 
     ($ns:ident, $enum_name:ident, $val1:ident, $val2:ident => $code:expr) => {
@@ -202,6 +217,28 @@ assert a != b", stringify!($val1), stringify!($val2)));
                     let enm = py.get_type::<$crate::$ns::$enum_name>();
                     pyo3::py_run!(py, a b enm, &$code)
                 })
+            }
+
+            /// The generated `__int__` / `__repr__` slots must report a borrow error
+            /// (not crash) while the object is mutably borrowed from Rust.
+            #[test]
+            fn test_py_borrowed() {
+                use pyo3::exceptions::PyRuntimeError;
+                use pyo3::types::PyAnyMethods as _;
+
+                Python::initialize();
+                Python::attach(|py| {
+                    let a = Py::new(py, $crate::$ns::$enum_name::$val1).unwrap();
+                    let a = a.bind(py);
+                    let guard = a.borrow_mut();
+                    for method in ["__int__", "__repr__"] {
+                        let err = a.as_any().call_method0(method).unwrap_err();
+                        assert!(err.is_instance_of::<PyRuntimeError>(py), "{method}: {err}");
+                    }
+                    drop(guard);
+                    assert!(a.as_any().call_method0("__int__").is_ok());
+                    assert!(a.as_any().call_method0("__repr__").is_ok());
+                });
             }
         }
     };
@@ -247,9 +284,8 @@ macro_rules! bin_proto_wrapper_test {
                     let mut buf = [0; 1];
                     assert_eq!(
                         1,
-                        bin_proto::BitCodec::encode_bytes_buf(
+                        bin_proto::BitEncodeExt::encode_bytes_buf::<bin_proto::BigEndian>(
                             &$crate::$ns::$enum_wrapper::from(byte),
-                            bin_proto::BigEndian,
                             &mut buf,
                         )
                         .unwrap()
@@ -263,8 +299,10 @@ macro_rules! bin_proto_wrapper_test {
                 for byte in 0x00u8..=0xFF {
                     assert_eq!(
                         $crate::$ns::$enum_wrapper::from(byte),
-                        bin_proto::BitCodec::decode_all_bytes(&[byte], bin_proto::BigEndian)
-                            .unwrap()
+                        <$crate::$ns::$enum_wrapper as bin_proto::BitDecodeExt>::decode_all_bytes::<
+                            bin_proto::BigEndian,
+                        >(&[byte])
+                        .unwrap()
                     );
                 }
             }
@@ -278,3 +316,63 @@ pub(crate) use enum_byte_wrapper;
 pub(crate) use enum_impls;
 pub(crate) use enum_wrapper;
 pub(crate) use python_test;
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::ByteWrapper;
+
+    #[test]
+    fn test_byte_wrapper_debug() {
+        assert_eq!(format!("{:?}", ByteWrapper::<u8>::Standard(5)), "5");
+        assert_eq!(
+            format!("{:?}", ByteWrapper::<u8>::Extended(0xAB)),
+            "Extended(0xAB)"
+        );
+        assert_eq!(
+            format!("{:?}", ByteWrapper::<u8>::Extended(0x05)),
+            "Extended(0x05)"
+        );
+    }
+}
+
+#[cfg(all(test, feature = "defmt"))]
+mod defmt_tests {
+    use super::ByteWrapper;
+
+    fn idx() -> u16 {
+        defmt::export::fetch_string_index()
+    }
+
+    #[test]
+    fn extended_format() {
+        let base = idx();
+        let _ = defmt::export::fetch_bytes();
+        defmt::Format::format(
+            &ByteWrapper::<u8>::Extended(0xAB),
+            defmt::export::make_formatter(),
+        );
+        let [a, b] = base.to_le_bytes();
+        let [c, d] = (base + 1).to_le_bytes();
+        // "Extended({:#04X})" index, "{=u8}" index, raw byte
+        assert_eq!(defmt::export::fetch_bytes().as_slice(), &[a, b, c, d, 0xAB]);
+    }
+
+    #[test]
+    fn standard_delegates() {
+        let _ = defmt::export::fetch_bytes();
+        let base = idx();
+        defmt::Format::format(&5u8, defmt::export::make_formatter());
+        let direct = defmt::export::fetch_bytes();
+        let [a, b] = base.to_le_bytes();
+        assert_eq!(direct.as_slice(), &[a, b, 5]);
+
+        let base = idx();
+        defmt::Format::format(
+            &ByteWrapper::<u8>::Standard(5),
+            defmt::export::make_formatter(),
+        );
+        let wrapped = defmt::export::fetch_bytes();
+        let [a, b] = base.to_le_bytes();
+        assert_eq!(wrapped.as_slice(), &[a, b, 5]);
+    }
+}

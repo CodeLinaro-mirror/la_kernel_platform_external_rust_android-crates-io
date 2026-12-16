@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.84"
 name = "automotive_diag"
-version = "0.1.29"
+version = "0.2.0"
 authors = [
     "Yuri Astrakhan <YuriAstrakhan@gmail.com>",
     "Ashcon Mohseninia <ashconm@outlook.com>",
@@ -73,18 +73,20 @@ std = [
     "strum/default",
     "bin-proto?/default",
 ]
-uds = []
-with-kwp2000 = ["kwp2000"]
-with-obd2 = ["obd2"]
-with-uds = ["uds"]
+uds = ["dep:bitflags"]
 
 [lib]
 name = "automotive_diag"
 path = "src/lib.rs"
 
 [dependencies.bin-proto]
-version = "0.12.6"
+version = "1.0.0"
 features = ["derive"]
+optional = true
+default-features = false
+
+[dependencies.bitflags]
+version = "2.6"
 optional = true
 default-features = false
 
@@ -93,12 +95,12 @@ version = "1.0.1"
 optional = true
 
 [dependencies.displaydoc]
-version = "0.2"
+version = "0.2.5"
 optional = true
 default-features = false
 
 [dependencies.pyo3]
-version = "0.29.2"
+version = "0.30.1"
 optional = true
 
 [dependencies.serde]
@@ -111,6 +113,10 @@ default-features = false
 version = "0.28.0"
 features = ["derive"]
 default-features = false
+
+[dev-dependencies.defmt]
+version = "1.0.1"
+features = ["unstable-test"]
 
 [dev-dependencies.insta]
 version = "1.43.1"
