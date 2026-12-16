@@ -3,6 +3,39 @@
 [![crates.io](https://img.shields.io/crates/v/brotli.svg)](https://crates.io/crates/brotli)
 [![Build Status](https://travis-ci.org/dropbox/rust-brotli.svg?branch=master)](https://travis-ci.org/dropbox/rust-brotli)
 
+# What's new in 9.1.5
+
+* Fixed undefined behavior when C callers pass unrecognized enum values to the
+  encoder. The C entry points check modes, streaming operations, and parameter
+  selectors before converting them to Rust enums. BrotliEncoderCompress
+  falls back to generic mode for unknown modes. The streaming functions return
+  false for unknown operations, and BrotliEncoderSetParameter returns false
+  for unknown selectors. BrotliEncoderCompressMulti and
+  BrotliEncoderCompressWorkPool also check parameter keys supplied by callers.
+
+# What's new in 9.1.4
+
+* When an allocator reports that it couldn't provide enough memory, the
+  encoder now returns a compression error. This covers streaming and
+  multithreaded compression, including optional meta-block logging.
+* Fixed a custom dictionary bug that could produce streams that a subset of
+  decoders reject.
+  After the fix, a copy that starts in the dictionary stops at the end of the
+  dictionary, before it reaches the ring buffer. Compression workers also
+  rebuild their match tables when they use a shortened dictionary.
+* High-quality compression uses less memory for small inputs that are fully
+  provided in a single shot. The encoder sizes its match-finding tree based on
+  the input size.
+* At quality 1, the encoder now looks for matches as short as 4 bytes when its
+  hash table has 32,768 entries, matching the reference C encoder's behavior.
+* Fixed a panic at quality 11 when font mode and large-window compression are
+  both enabled.
+* When a compression thread panics, the encoder waits for outstanding jobs
+  before returning an error so callers can reuse the worker pool.
+* Fixed a memory leak when C callers use BrotliEncoderCompressMulti with one
+  thread, and BrotliEncoderCreateInstance now returns NULL if only one of the
+  two allocator callbacks is supplied.
+
 # What's new in 9.1.3
 
 * Ensure the BrotliEncoderVersion matches the crate version at build time.

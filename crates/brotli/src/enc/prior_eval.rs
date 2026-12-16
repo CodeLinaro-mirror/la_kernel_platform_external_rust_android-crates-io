@@ -3,14 +3,15 @@ use core::cmp::min;
 #[cfg(feature = "simd")]
 use core::simd::prelude::SimdPartialOrd;
 
-use super::super::alloc;
-use super::super::alloc::{Allocator, SliceWrapper, SliceWrapperMut};
 use super::backward_references::BrotliEncoderParams;
 use super::input_pair::{InputPair, InputReference, InputReferenceMut};
 use super::ir_interpret::{push_base, IRInterpreter};
 use super::util::{floatX, FastLog2u16};
 use super::{find_stride, interface, s16, v8};
-use crate::enc::combined_alloc::{alloc_default, alloc_if};
+use crate::memory as alloc;
+use crate::memory::AllocError;
+use crate::memory::{alloc_default, try_alloc_cell};
+use crate::memory::{Allocator, SliceWrapper, SliceWrapperMut};
 
 // the high nibble, followed by the low nibbles
 pub const CONTEXT_MAP_PRIOR_SIZE: usize = 256 * 17;
@@ -402,6 +403,17 @@ impl<'a, Alloc: alloc::Allocator<s16> + alloc::Allocator<u32> + alloc::Allocator
         prediction_mode: interface::PredictionModeContextMap<InputReferenceMut<'a>>,
         params: &BrotliEncoderParams,
     ) -> Self {
+        Self::try_new(alloc, input, stride, prediction_mode, params)
+            .expect("failed to allocate prior evaluation tables")
+    }
+    /// Returns `AllocError`, with nothing left allocated, if the prior tables cannot be allocated.
+    pub fn try_new(
+        alloc: &mut Alloc,
+        input: InputPair<'a>,
+        stride: [u8; find_stride::NUM_LEAF_NODES],
+        prediction_mode: interface::PredictionModeContextMap<InputReferenceMut<'a>>,
+        params: &BrotliEncoderParams,
+    ) -> Result<Self, AllocError> {
         let do_alloc = params.prior_bitmask_detection != 0;
         let mut cm_speed = prediction_mode.context_map_speed();
         let mut stride_speed = prediction_mode.stride_context_speed();
@@ -436,23 +448,25 @@ impl<'a, Alloc: alloc::Allocator<s16> + alloc::Allocator<u32> + alloc::Allocator
             cur_stride: 1,
             local_byte_offset: 0,
             _nop: alloc_default::<u32, Alloc>(),
-            cm_priors: alloc_if::<s16, _>(do_alloc, alloc, CONTEXT_MAP_PRIOR_SIZE),
-            slow_cm_priors: alloc_if::<s16, _>(do_alloc, alloc, CONTEXT_MAP_PRIOR_SIZE),
-            fast_cm_priors: alloc_if::<s16, _>(do_alloc, alloc, CONTEXT_MAP_PRIOR_SIZE),
+            cm_priors: alloc_default::<s16, Alloc>(),
+            slow_cm_priors: alloc_default::<s16, Alloc>(),
+            fast_cm_priors: alloc_default::<s16, Alloc>(),
             stride_priors: [
-                alloc_if::<s16, _>(do_alloc, alloc, STRIDE_PRIOR_SIZE),
-                alloc_if::<s16, _>(do_alloc, alloc, STRIDE_PRIOR_SIZE),
-                alloc_if::<s16, _>(do_alloc, alloc, STRIDE_PRIOR_SIZE),
-                alloc_if::<s16, _>(do_alloc, alloc, STRIDE_PRIOR_SIZE),
-                /*if do_alloc {m16x16.alloc_cell(STRIDE_PRIOR_SIZE)} else {
-                Alloc16x16::AllocatedMemory::default()},*/
+                alloc_default::<s16, Alloc>(),
+                alloc_default::<s16, Alloc>(),
+                alloc_default::<s16, Alloc>(),
+                alloc_default::<s16, Alloc>(),
             ],
-            adv_priors: alloc_if::<s16, _>(do_alloc, alloc, ADV_PRIOR_SIZE),
+            adv_priors: alloc_default::<s16, Alloc>(),
             _stride_pyramid_leaves: stride,
-            score: alloc_if::<v8, _>(do_alloc, alloc, 8192),
+            score: alloc_default::<v8, Alloc>(),
             cm_speed,
             stride_speed,
         };
+        if do_alloc && ret.try_alloc_tables(alloc).is_err() {
+            ret.free(alloc);
+            return Err(AllocError);
+        }
         init_cdfs(ret.cm_priors.slice_mut());
         init_cdfs(ret.slow_cm_priors.slice_mut());
         init_cdfs(ret.fast_cm_priors.slice_mut());
@@ -462,7 +476,18 @@ impl<'a, Alloc: alloc::Allocator<s16> + alloc::Allocator<u32> + alloc::Allocator
         init_cdfs(ret.stride_priors[3].slice_mut());
         //init_cdfs(ret.stride_priors[4].slice_mut());
         init_cdfs(ret.adv_priors.slice_mut());
-        ret
+        Ok(ret)
+    }
+    fn try_alloc_tables(&mut self, alloc: &mut Alloc) -> Result<(), AllocError> {
+        self.cm_priors = try_alloc_cell::<s16, _>(alloc, CONTEXT_MAP_PRIOR_SIZE)?;
+        self.slow_cm_priors = try_alloc_cell::<s16, _>(alloc, CONTEXT_MAP_PRIOR_SIZE)?;
+        self.fast_cm_priors = try_alloc_cell::<s16, _>(alloc, CONTEXT_MAP_PRIOR_SIZE)?;
+        for stride_prior in self.stride_priors.iter_mut() {
+            *stride_prior = try_alloc_cell::<s16, _>(alloc, STRIDE_PRIOR_SIZE)?;
+        }
+        self.adv_priors = try_alloc_cell::<s16, _>(alloc, ADV_PRIOR_SIZE)?;
+        self.score = try_alloc_cell::<v8, _>(alloc, 8192)?;
+        Ok(())
     }
     pub fn choose_bitmask(&mut self) {
         let epsilon = 6.0;

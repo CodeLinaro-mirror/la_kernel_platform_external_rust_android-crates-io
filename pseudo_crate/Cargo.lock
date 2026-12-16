@@ -280,7 +280,7 @@ dependencies = [
  "bit_field",
  "bitflags 2.13.2",
  "bitvec",
- "brotli 9.1.3",
+ "brotli 9.1.5",
  "brotli-decompressor 6.3.0",
  "bstr",
  "buddy_system_allocator",
@@ -1918,9 +1918,9 @@ dependencies = [
 
 [[package]]
 name = "brotli"
-version = "9.1.3"
+version = "9.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9071f285ed78f04f37d675abaaef5de7689e2f30a216c8dc6795465d81910a13"
+checksum = "8aa80dae1bf2461007e6b64308edc7c59b1aca84e5b0fc59dc0a22606d897a86"
 dependencies = [
  "alloc-no-stdlib 3.0.0",
  "alloc-stdlib 0.3.0",

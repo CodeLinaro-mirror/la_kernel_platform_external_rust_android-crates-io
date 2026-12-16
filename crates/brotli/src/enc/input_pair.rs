@@ -1,8 +1,8 @@
 use core;
 use core::cmp::min;
 
-use super::super::alloc::{SliceWrapper, SliceWrapperMut};
 use super::interface::Freezable;
+use crate::memory::{SliceWrapper, SliceWrapperMut};
 #[derive(Copy, Clone, Default, Debug)]
 pub struct InputReference<'a> {
     pub data: &'a [u8],

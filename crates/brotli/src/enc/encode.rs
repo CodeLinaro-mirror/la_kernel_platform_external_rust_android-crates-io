@@ -1,44 +1,45 @@
-use alloc::Allocator;
+use crate::memory::Allocator;
 use core;
 use core::cmp::{max, min};
 
-use super::super::alloc;
-use super::super::alloc::{SliceWrapper, SliceWrapperMut};
 use super::backward_references::{
-    AdvHashSpecialization, AdvHasher, AnyHasher, BasicHasher, BrotliCreateBackwardReferences,
+    try_create_backward_references, AdvHashSpecialization, AdvHasher, AnyHasher, BasicHasher,
     BrotliEncoderMode, BrotliEncoderParams, BrotliHasherParams, H2Sub, H3Sub, H4Sub, H54Sub, H5Sub,
     H6Sub, HQ5Sub, HQ7Sub, HowPrepared, StoreLookaheadThenStore, Struct1, UnionHasher, H9,
     H9_BLOCK_BITS, H9_BLOCK_SIZE, H9_BUCKET_BITS, H9_NUM_LAST_DISTANCES_TO_CHECK,
 };
 use super::bit_cost::{shannon_entropy, BitsEntropy};
 use super::brotli_bit_stream::{
-    store_meta_block, store_meta_block_fast, store_meta_block_trivial,
-    store_uncompressed_meta_block, BrotliWriteEmptyLastMetaBlock, BrotliWriteMetadataMetaBlock,
+    store_meta_block_trivial, store_uncompressed_meta_block, try_store_meta_block,
+    try_store_meta_block_fast, BrotliWriteEmptyLastMetaBlock, BrotliWriteMetadataMetaBlock,
     BrotliWritePaddingMetaBlock, MetaBlockSplit, RecoderState,
 };
 use super::combined_alloc::BrotliAlloc;
 use super::command::{get_length_code, BrotliDistanceParams, Command};
-use super::compress_fragment::compress_fragment_fast;
-use super::compress_fragment_two_pass::{compress_fragment_two_pass, BrotliWriteBits};
+use super::compress_fragment::try_compress_fragment_fast;
+use super::compress_fragment_two_pass::{try_compress_fragment_two_pass, BrotliWriteBits};
 use super::constants::{
     BROTLI_CONTEXT, BROTLI_CONTEXT_LUT, BROTLI_MAX_NDIRECT, BROTLI_MAX_NPOSTFIX,
     BROTLI_NUM_HISTOGRAM_DISTANCE_SYMBOLS, BROTLI_WINDOW_GAP,
 };
-use super::hash_to_binary_tree::InitializeH10;
+use super::hash_to_binary_tree::try_initialize_h10;
 use super::histogram::{
     ContextType, CostAccessors, HistogramCommand, HistogramDistance, HistogramLiteral,
 };
 use super::interface;
 use super::metablock::{
-    BrotliBuildMetaBlock, BrotliBuildMetaBlockGreedy, BrotliInitDistanceParams,
+    try_build_meta_block, try_build_meta_block_greedy, BrotliInitDistanceParams,
     BrotliOptimizeHistograms,
 };
 pub use super::parameters::BrotliEncoderParameter;
 use super::static_dict::{kNumDistanceCacheEntries, BrotliGetDictionary};
 use super::util::{floatX, Log2FloorNonZero};
-use crate::enc::combined_alloc::{alloc_default, allocate};
 use crate::enc::input_pair::InputReferenceMut;
 use crate::enc::utf8_util::is_mostly_utf8;
+use crate::memory as alloc;
+use crate::memory::AllocError;
+use crate::memory::{alloc_default, try_alloc_cell};
+use crate::memory::{SliceWrapper, SliceWrapperMut};
 
 //fn BrotliCreateHqZopfliBackwardReferences(m: &mut [MemoryManager],
 //                                          dictionary: &[BrotliDictionary],
@@ -191,6 +192,7 @@ pub struct BrotliEncoderStateStruct<Alloc: BrotliAlloc> {
     pub recoder_state: RecoderState,
     custom_dictionary_size: Option<core::num::NonZeroUsize>,
     custom_dictionary: bool,
+    allocation_failed: bool,
 }
 
 pub fn set_parameter(
@@ -285,12 +287,77 @@ pub fn set_parameter(
     true
 }
 
+/// Translates a C-supplied parameter selector into the typed
+/// `BrotliEncoderParameter`, returning `None` for any value that is not a
+/// recognized parameter. The FFI receives the selector as an integer and calls
+/// this, so an out-of-range value coming from C cannot form an invalid enum
+/// discriminant at the ABI boundary.
+#[cfg(feature = "ffi-api")]
+pub(crate) fn encoder_parameter_from_u32(selector: u32) -> Option<BrotliEncoderParameter> {
+    use crate::enc::parameters::BrotliEncoderParameter::*;
+    Some(match selector {
+        x if x == BROTLI_PARAM_MODE as u32 => BROTLI_PARAM_MODE,
+        x if x == BROTLI_PARAM_QUALITY as u32 => BROTLI_PARAM_QUALITY,
+        x if x == BROTLI_PARAM_LGWIN as u32 => BROTLI_PARAM_LGWIN,
+        x if x == BROTLI_PARAM_LGBLOCK as u32 => BROTLI_PARAM_LGBLOCK,
+        x if x == BROTLI_PARAM_DISABLE_LITERAL_CONTEXT_MODELING as u32 => {
+            BROTLI_PARAM_DISABLE_LITERAL_CONTEXT_MODELING
+        }
+        x if x == BROTLI_PARAM_SIZE_HINT as u32 => BROTLI_PARAM_SIZE_HINT,
+        x if x == BROTLI_PARAM_LARGE_WINDOW as u32 => BROTLI_PARAM_LARGE_WINDOW,
+        x if x == BROTLI_PARAM_Q9_5 as u32 => BROTLI_PARAM_Q9_5,
+        x if x == BROTLI_METABLOCK_CALLBACK as u32 => BROTLI_METABLOCK_CALLBACK,
+        x if x == BROTLI_PARAM_STRIDE_DETECTION_QUALITY as u32 => {
+            BROTLI_PARAM_STRIDE_DETECTION_QUALITY
+        }
+        x if x == BROTLI_PARAM_HIGH_ENTROPY_DETECTION_QUALITY as u32 => {
+            BROTLI_PARAM_HIGH_ENTROPY_DETECTION_QUALITY
+        }
+        x if x == BROTLI_PARAM_LITERAL_BYTE_SCORE as u32 => BROTLI_PARAM_LITERAL_BYTE_SCORE,
+        x if x == BROTLI_PARAM_CDF_ADAPTATION_DETECTION as u32 => {
+            BROTLI_PARAM_CDF_ADAPTATION_DETECTION
+        }
+        x if x == BROTLI_PARAM_PRIOR_BITMASK_DETECTION as u32 => {
+            BROTLI_PARAM_PRIOR_BITMASK_DETECTION
+        }
+        x if x == BROTLI_PARAM_SPEED as u32 => BROTLI_PARAM_SPEED,
+        x if x == BROTLI_PARAM_SPEED_MAX as u32 => BROTLI_PARAM_SPEED_MAX,
+        x if x == BROTLI_PARAM_CM_SPEED as u32 => BROTLI_PARAM_CM_SPEED,
+        x if x == BROTLI_PARAM_CM_SPEED_MAX as u32 => BROTLI_PARAM_CM_SPEED_MAX,
+        x if x == BROTLI_PARAM_SPEED_LOW as u32 => BROTLI_PARAM_SPEED_LOW,
+        x if x == BROTLI_PARAM_SPEED_LOW_MAX as u32 => BROTLI_PARAM_SPEED_LOW_MAX,
+        x if x == BROTLI_PARAM_CM_SPEED_LOW as u32 => BROTLI_PARAM_CM_SPEED_LOW,
+        x if x == BROTLI_PARAM_CM_SPEED_LOW_MAX as u32 => BROTLI_PARAM_CM_SPEED_LOW_MAX,
+        x if x == BROTLI_PARAM_AVOID_DISTANCE_PREFIX_SEARCH as u32 => {
+            BROTLI_PARAM_AVOID_DISTANCE_PREFIX_SEARCH
+        }
+        x if x == BROTLI_PARAM_CATABLE as u32 => BROTLI_PARAM_CATABLE,
+        x if x == BROTLI_PARAM_APPENDABLE as u32 => BROTLI_PARAM_APPENDABLE,
+        x if x == BROTLI_PARAM_MAGIC_NUMBER as u32 => BROTLI_PARAM_MAGIC_NUMBER,
+        x if x == BROTLI_PARAM_FAVOR_EFFICIENCY as u32 => BROTLI_PARAM_FAVOR_EFFICIENCY,
+        x if x == BROTLI_PARAM_BYTE_ALIGN as u32 => BROTLI_PARAM_BYTE_ALIGN,
+        x if x == BROTLI_PARAM_BARE_STREAM as u32 => BROTLI_PARAM_BARE_STREAM,
+        _ => return None,
+    })
+}
+
 impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
     pub fn set_parameter(&mut self, p: BrotliEncoderParameter, value: u32) -> bool {
         if self.is_initialized_ {
             false
         } else {
             set_parameter(&mut self.params, p, value)
+        }
+    }
+
+    /// Like `set_parameter`, but takes the selector as the integer the C FFI
+    /// receives. Unrecognized selectors return `false` rather than being turned
+    /// into an invalid `BrotliEncoderParameter` discriminant.
+    #[cfg(feature = "ffi-api")]
+    pub(crate) fn set_parameter_u32(&mut self, selector: u32, value: u32) -> bool {
+        match encoder_parameter_from_u32(selector) {
+            Some(p) => self.set_parameter(p, value),
+            None => false,
         }
     }
 }
@@ -375,7 +442,24 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             || distance_code as u64 - (BROTLI_NUM_DISTANCE_SHORT_CODES - 1) as u64 == cmd_dist)
         {
             if (cmd_dist <= max_distance) {
-                while (*bytes != 0
+                // Like the reference encoder's ExtendLastCommand, stop a
+                // dictionary copy at the end of the dictionary. The match
+                // finder already enforces this for newly created commands.
+                // RFC 9841 permits crossing copies, but reference decoders
+                // reject them. Use absolute positions, not ring indices.
+                let stop_bytes = if let Some(dict_size) = self.custom_dictionary_size {
+                    let copy_start = last_processed_pos - cmd_dist;
+                    let dict_end = dict_size.get() as u64;
+                    if copy_start < dict_end {
+                        let extension_limit = (dict_end - copy_start).saturating_sub(last_copy_len);
+                        u64::from(*bytes).saturating_sub(extension_limit) as u32
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                };
+                while (*bytes > stop_bytes
                     && self.ringbuffer_.data_mo.slice()[self.ringbuffer_.buffer_index
                         + (*wrapped_last_processed_pos as usize & mask as usize)]
                         == self.ringbuffer_.data_mo.slice()[self.ringbuffer_.buffer_index
@@ -462,6 +546,7 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             recoder_state: RecoderState::new(),
             custom_dictionary: false,
             custom_dictionary_size: None,
+            allocation_failed: false,
         }
     }
 }
@@ -660,6 +745,9 @@ fn InitCommandPrefixCodes(
 
 impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
     fn ensure_initialized(&mut self) -> bool {
+        if self.allocation_failed {
+            return false;
+        }
         if self.is_initialized_ {
             return true;
         }
@@ -706,15 +794,15 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
     }
 }
 
-fn RingBufferInitBuffer<AllocU8: alloc::Allocator<u8>>(
+fn try_init_ring_buffer<AllocU8: alloc::Allocator<u8>>(
     m: &mut AllocU8,
     buflen: u32,
     rb: &mut RingBuffer<AllocU8>,
-) {
+) -> Result<(), AllocError> {
     static kSlackForEightByteHashingEverywhere: usize = 7usize;
-    let mut new_data = m.alloc_cell(
-        ((2u32).wrapping_add(buflen) as usize).wrapping_add(kSlackForEightByteHashingEverywhere),
-    );
+    let allocation_size =
+        ((2u32).wrapping_add(buflen) as usize).wrapping_add(kSlackForEightByteHashingEverywhere);
+    let mut new_data = try_alloc_cell(m, allocation_size)?;
     if !rb.data_mo.slice().is_empty() {
         let lim: usize = ((2u32).wrapping_add(rb.cur_size_) as usize)
             .wrapping_add(kSlackForEightByteHashingEverywhere);
@@ -732,6 +820,7 @@ fn RingBufferInitBuffer<AllocU8: alloc::Allocator<u8>>(
             .wrapping_add(rb.cur_size_ as usize)
             .wrapping_add(i)] = 0;
     }
+    Ok(())
 }
 
 fn RingBufferWriteTail<AllocU8: alloc::Allocator<u8>>(
@@ -748,21 +837,21 @@ fn RingBufferWriteTail<AllocU8: alloc::Allocator<u8>>(
     }
 }
 
-fn RingBufferWrite<AllocU8: alloc::Allocator<u8>>(
+fn try_write_ring_buffer<AllocU8: alloc::Allocator<u8>>(
     m: &mut AllocU8,
     bytes: &[u8],
     n: usize,
     rb: &mut RingBuffer<AllocU8>,
-) {
+) -> Result<(), AllocError> {
     if rb.pos_ == 0u32 && (n < rb.tail_size_ as usize) {
+        try_init_ring_buffer(m, n as u32, rb)?;
         rb.pos_ = n as u32;
-        RingBufferInitBuffer(m, rb.pos_, rb);
         rb.data_mo.slice_mut()[rb.buffer_index..(rb.buffer_index + n)]
             .clone_from_slice(&bytes[..n]);
-        return;
+        return Ok(());
     }
     if rb.cur_size_ < rb.total_size_ {
-        RingBufferInitBuffer(m, rb.total_size_, rb);
+        try_init_ring_buffer(m, rb.total_size_, rb)?;
         rb.data_mo.slice_mut()[rb
             .buffer_index
             .wrapping_add(rb.size_ as usize)
@@ -806,6 +895,7 @@ fn RingBufferWrite<AllocU8: alloc::Allocator<u8>>(
     if rb.pos_ > 1u32 << 30 {
         rb.pos_ = rb.pos_ & (1u32 << 30).wrapping_sub(1) | 1u32 << 30;
     }
+    Ok(())
 }
 
 impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
@@ -813,12 +903,17 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
         if !self.ensure_initialized() {
             return;
         }
-        RingBufferWrite(
+        if try_write_ring_buffer(
             &mut self.m8,
             input_buffer,
             input_size,
             &mut self.ringbuffer_,
-        );
+        )
+        .is_err()
+        {
+            self.allocation_failed = true;
+            return;
+        }
         self.input_pos_ = self.input_pos_.wrapping_add(input_size as u64);
         if (self.ringbuffer_).pos_ <= (self.ringbuffer_).mask_ {
             let start = (self.ringbuffer_)
@@ -892,11 +987,11 @@ fn ChooseHasher(params: &mut BrotliEncoderParams) {
     }
 }
 
-fn InitializeH2<AllocU32: alloc::Allocator<u32>>(
+fn try_initialize_h2<AllocU32: alloc::Allocator<u32>>(
     m32: &mut AllocU32,
     params: &BrotliEncoderParams,
-) -> BasicHasher<H2Sub<AllocU32>> {
-    BasicHasher {
+) -> Result<BasicHasher<H2Sub<AllocU32>>, AllocError> {
+    Ok(BasicHasher {
         GetHasherCommon: Struct1 {
             params: params.hasher,
             is_prepared_: 1,
@@ -904,16 +999,16 @@ fn InitializeH2<AllocU32: alloc::Allocator<u32>>(
             dict_num_matches: 0,
         },
         buckets_: H2Sub {
-            buckets_: m32.alloc_cell(65537 + 8),
+            buckets_: try_alloc_cell(m32, 65537 + 8)?,
         },
         h9_opts: super::backward_references::H9Opts::new(&params.hasher),
-    }
+    })
 }
-fn InitializeH3<AllocU32: alloc::Allocator<u32>>(
+fn try_initialize_h3<AllocU32: alloc::Allocator<u32>>(
     m32: &mut AllocU32,
     params: &BrotliEncoderParams,
-) -> BasicHasher<H3Sub<AllocU32>> {
-    BasicHasher {
+) -> Result<BasicHasher<H3Sub<AllocU32>>, AllocError> {
+    Ok(BasicHasher {
         GetHasherCommon: Struct1 {
             params: params.hasher,
             is_prepared_: 1,
@@ -921,16 +1016,16 @@ fn InitializeH3<AllocU32: alloc::Allocator<u32>>(
             dict_num_matches: 0,
         },
         buckets_: H3Sub {
-            buckets_: m32.alloc_cell(65538 + 8),
+            buckets_: try_alloc_cell(m32, 65538 + 8)?,
         },
         h9_opts: super::backward_references::H9Opts::new(&params.hasher),
-    }
+    })
 }
-fn InitializeH4<AllocU32: alloc::Allocator<u32>>(
+fn try_initialize_h4<AllocU32: alloc::Allocator<u32>>(
     m32: &mut AllocU32,
     params: &BrotliEncoderParams,
-) -> BasicHasher<H4Sub<AllocU32>> {
-    BasicHasher {
+) -> Result<BasicHasher<H4Sub<AllocU32>>, AllocError> {
+    Ok(BasicHasher {
         GetHasherCommon: Struct1 {
             params: params.hasher,
             is_prepared_: 1,
@@ -938,16 +1033,16 @@ fn InitializeH4<AllocU32: alloc::Allocator<u32>>(
             dict_num_matches: 0,
         },
         buckets_: H4Sub {
-            buckets_: m32.alloc_cell(131072 + 8),
+            buckets_: try_alloc_cell(m32, 131072 + 8)?,
         },
         h9_opts: super::backward_references::H9Opts::new(&params.hasher),
-    }
+    })
 }
-fn InitializeH54<AllocU32: alloc::Allocator<u32>>(
+fn try_initialize_h54<AllocU32: alloc::Allocator<u32>>(
     m32: &mut AllocU32,
     params: &BrotliEncoderParams,
-) -> BasicHasher<H54Sub<AllocU32>> {
-    BasicHasher {
+) -> Result<BasicHasher<H54Sub<AllocU32>>, AllocError> {
+    Ok(BasicHasher {
         GetHasherCommon: Struct1 {
             params: params.hasher,
             is_prepared_: 1,
@@ -955,44 +1050,71 @@ fn InitializeH54<AllocU32: alloc::Allocator<u32>>(
             dict_num_matches: 0,
         },
         buckets_: H54Sub {
-            buckets_: m32.alloc_cell(1048580 + 8),
+            buckets_: try_alloc_cell(m32, 1048580 + 8)?,
         },
         h9_opts: super::backward_references::H9Opts::new(&params.hasher),
-    }
+    })
 }
 
-fn InitializeH9<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
-    m16: &mut Alloc,
+fn try_initialize_h9<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
+    alloc: &mut Alloc,
     params: &BrotliEncoderParams,
-) -> H9<Alloc> {
-    H9 {
+) -> Result<H9<Alloc>, AllocError> {
+    let num = try_alloc_cell::<u16, _>(alloc, 1 << H9_BUCKET_BITS)?;
+    let buckets = match try_alloc_cell::<u32, _>(alloc, H9_BLOCK_SIZE << H9_BUCKET_BITS) {
+        Ok(buckets) => buckets,
+        Err(AllocError) => {
+            <Alloc as Allocator<u16>>::free_cell(alloc, num);
+            return Err(AllocError);
+        }
+    };
+    Ok(H9 {
         dict_search_stats_: Struct1 {
             params: params.hasher,
             is_prepared_: 1,
             dict_num_lookups: 0,
             dict_num_matches: 0,
         },
-        num_: allocate::<u16, _>(m16, 1 << H9_BUCKET_BITS),
-        buckets_: allocate::<u32, _>(m16, H9_BLOCK_SIZE << H9_BUCKET_BITS),
+        num_: num,
+        buckets_: buckets,
         h9_opts: super::backward_references::H9Opts::new(&params.hasher),
+    })
+}
+
+fn try_allocate_advanced_hasher_tables<Alloc: Allocator<u16> + Allocator<u32>>(
+    alloc: &mut Alloc,
+    bucket_size: usize,
+    block_size: usize,
+) -> Result<
+    (
+        <Alloc as Allocator<u32>>::AllocatedMemory,
+        <Alloc as Allocator<u16>>::AllocatedMemory,
+    ),
+    AllocError,
+> {
+    let buckets = try_alloc_cell::<u32, _>(alloc, bucket_size * block_size)?;
+    match try_alloc_cell::<u16, _>(alloc, bucket_size) {
+        Ok(num) => Ok((buckets, num)),
+        Err(AllocError) => {
+            <Alloc as Allocator<u32>>::free_cell(alloc, buckets);
+            Err(AllocError)
+        }
     }
 }
 
-fn InitializeH5<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
-    m16: &mut Alloc,
+fn try_initialize_h5<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
+    alloc: &mut Alloc,
     params: &BrotliEncoderParams,
-) -> UnionHasher<Alloc> {
+) -> Result<UnionHasher<Alloc>, AllocError> {
     let block_size = 1u64 << params.hasher.block_bits;
     let bucket_size = 1u64 << params.hasher.bucket_bits;
-    let buckets: <Alloc as Allocator<u32>>::AllocatedMemory =
-        allocate::<u32, _>(m16, (bucket_size * block_size) as usize);
-    let num: <Alloc as Allocator<u16>>::AllocatedMemory =
-        allocate::<u16, _>(m16, bucket_size as usize);
+    let (buckets, num) =
+        try_allocate_advanced_hasher_tables(alloc, bucket_size as usize, block_size as usize)?;
 
     if params.hasher.block_bits == (HQ5Sub {}).block_bits()
         && (1 << params.hasher.bucket_bits) == (HQ5Sub {}).bucket_size()
     {
-        return UnionHasher::H5q5(AdvHasher {
+        return Ok(UnionHasher::H5q5(AdvHasher {
             buckets,
             h9_opts: super::backward_references::H9Opts::new(&params.hasher),
             num,
@@ -1003,12 +1125,12 @@ fn InitializeH5<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
                 dict_num_matches: 0,
             },
             specialization: HQ5Sub {},
-        });
+        }));
     }
     if params.hasher.block_bits == (HQ7Sub {}).block_bits()
         && (1 << params.hasher.bucket_bits) == (HQ7Sub {}).bucket_size()
     {
-        return UnionHasher::H5q7(AdvHasher {
+        return Ok(UnionHasher::H5q7(AdvHasher {
             buckets,
             h9_opts: super::backward_references::H9Opts::new(&params.hasher),
             num,
@@ -1019,9 +1141,9 @@ fn InitializeH5<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
                 dict_num_matches: 0,
             },
             specialization: HQ7Sub {},
-        });
+        }));
     }
-    UnionHasher::H5(AdvHasher {
+    Ok(UnionHasher::H5(AdvHasher {
         buckets,
         h9_opts: super::backward_references::H9Opts::new(&params.hasher),
         num,
@@ -1037,19 +1159,17 @@ fn InitializeH5<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
             block_bits_: params.hasher.block_bits,
             block_mask_: block_size.wrapping_sub(1) as u32,
         },
-    })
+    }))
 }
-fn InitializeH6<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
-    m16: &mut Alloc,
+fn try_initialize_h6<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
+    alloc: &mut Alloc,
     params: &BrotliEncoderParams,
-) -> UnionHasher<Alloc> {
+) -> Result<UnionHasher<Alloc>, AllocError> {
     let block_size = 1u64 << params.hasher.block_bits;
     let bucket_size = 1u64 << params.hasher.bucket_bits;
-    let buckets: <Alloc as Allocator<u32>>::AllocatedMemory =
-        allocate::<u32, _>(m16, (bucket_size * block_size) as usize);
-    let num: <Alloc as Allocator<u16>>::AllocatedMemory =
-        allocate::<u16, _>(m16, bucket_size as usize);
-    UnionHasher::H6(AdvHasher {
+    let (buckets, num) =
+        try_allocate_advanced_hasher_tables(alloc, bucket_size as usize, block_size as usize)?;
+    Ok(UnionHasher::H6(AdvHasher {
         buckets,
         num,
         h9_opts: super::backward_references::H9Opts::new(&params.hasher),
@@ -1066,54 +1186,27 @@ fn InitializeH6<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
             hash_mask: 0xffffffffffffffffu64 >> (64i32 - 8i32 * params.hasher.hash_len),
             hash_shift_: 64i32 - params.hasher.bucket_bits,
         },
-    })
+    }))
 }
 
 fn BrotliMakeHasher<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
     m: &mut Alloc,
     params: &BrotliEncoderParams,
     ringbuffer_break: Option<core::num::NonZeroUsize>,
-) -> UnionHasher<Alloc> {
-    let hasher_type: i32 = params.hasher.type_;
-    if hasher_type == 2i32 {
-        return UnionHasher::H2(InitializeH2(m, params));
+    one_shot: bool,
+    input_size: usize,
+) -> Result<UnionHasher<Alloc>, AllocError> {
+    match params.hasher.type_ {
+        2 => try_initialize_h2(m, params).map(UnionHasher::H2),
+        3 => try_initialize_h3(m, params).map(UnionHasher::H3),
+        4 => try_initialize_h4(m, params).map(UnionHasher::H4),
+        5 => try_initialize_h5(m, params),
+        9 => try_initialize_h9(m, params).map(UnionHasher::H9),
+        10 => try_initialize_h10(m, one_shot, params, ringbuffer_break, input_size)
+            .map(UnionHasher::H10),
+        54 => try_initialize_h54(m, params).map(UnionHasher::H54),
+        _ => try_initialize_h6(m, params),
     }
-    if hasher_type == 3i32 {
-        return UnionHasher::H3(InitializeH3(m, params));
-    }
-    if hasher_type == 4i32 {
-        return UnionHasher::H4(InitializeH4(m, params));
-    }
-    if hasher_type == 5i32 {
-        return InitializeH5(m, params);
-    }
-    if hasher_type == 6i32 {
-        return InitializeH6(m, params);
-    }
-    if hasher_type == 9i32 {
-        return UnionHasher::H9(InitializeH9(m, params));
-    }
-    /*
-        if hasher_type == 40i32 {
-          return InitializeH40(params);
-        }
-        if hasher_type == 41i32 {
-          return InitializeH41(params);
-        }
-        if hasher_type == 42i32 {
-          return InitializeH42(params);
-        }
-    */
-    if hasher_type == 54i32 {
-        return UnionHasher::H54(InitializeH54(m, params));
-    }
-    if hasher_type == 10i32 {
-        return UnionHasher::H10(InitializeH10(m, false, params, ringbuffer_break, 0));
-    }
-    // since we don't support all of these, fall back to something sane
-    InitializeH6(m, params)
-
-    //  return UnionHasher::Uninit;
 }
 fn HasherReset<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(t: &mut UnionHasher<Alloc>) {
     match t {
@@ -1131,18 +1224,18 @@ pub(crate) fn hasher_setup<Alloc: Allocator<u16> + Allocator<u32>>(
     position: usize,
     input_size: usize,
     is_last: bool,
-) {
+) -> bool {
     let one_shot = position == 0 && is_last;
     let is_uninit = match (handle) {
         &mut UnionHasher::Uninit => true,
         _ => false,
     };
     if is_uninit {
-        //let alloc_size: usize;
         ChooseHasher(&mut (*params));
-        //alloc_size = HasherSize(params, one_shot, input_size);
-        //xself = BrotliAllocate(m, alloc_size.wrapping_mul(::core::mem::size_of::<u8>()))
-        *handle = BrotliMakeHasher(m16, params, ringbuffer_break);
+        match BrotliMakeHasher(m16, params, ringbuffer_break, one_shot, input_size) {
+            Ok(hasher) => *handle = hasher,
+            Err(AllocError) => return false,
+        }
         handle.GetHasherCommon().params = params.hasher;
         HasherReset(handle); // this sets everything to zero, unlike in C
         handle.GetHasherCommon().is_prepared_ = 1;
@@ -1158,6 +1251,7 @@ pub(crate) fn hasher_setup<Alloc: Allocator<u16> + Allocator<u32>>(
             }
         }
     }
+    true
 }
 
 fn HasherPrependCustomDictionary<Alloc: alloc::Allocator<u16> + alloc::Allocator<u32>>(
@@ -1167,8 +1261,8 @@ fn HasherPrependCustomDictionary<Alloc: alloc::Allocator<u16> + alloc::Allocator
     ringbuffer_break: Option<core::num::NonZeroUsize>,
     size: usize,
     dict: &[u8],
-) {
-    hasher_setup(
+) -> bool {
+    if !hasher_setup(
         m,
         handle,
         params,
@@ -1177,7 +1271,9 @@ fn HasherPrependCustomDictionary<Alloc: alloc::Allocator<u16> + alloc::Allocator
         0usize,
         size,
         false,
-    );
+    ) {
+        return false;
+    }
     match handle {
         &mut UnionHasher::H2(ref mut hasher) => StoreLookaheadThenStore(hasher, size, dict),
         &mut UnionHasher::H3(ref mut hasher) => StoreLookaheadThenStore(hasher, size, dict),
@@ -1191,6 +1287,7 @@ fn HasherPrependCustomDictionary<Alloc: alloc::Allocator<u16> + alloc::Allocator
         &mut UnionHasher::H10(ref mut hasher) => StoreLookaheadThenStore(hasher, size, dict),
         &mut UnionHasher::Uninit => panic!("Uninitialized"),
     }
+    true
 }
 
 impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
@@ -1210,6 +1307,11 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
         opt_hasher: UnionHasher<Alloc>,
         is_multithreading_file_continue: bool,
     ) {
+        if self.allocation_failed {
+            let mut opt_hasher = opt_hasher;
+            DestroyHasher(&mut self.m8, &mut opt_hasher);
+            return;
+        }
         self.params.use_dictionary = false;
 
         self.prev_byte_ = 0;
@@ -1223,29 +1325,35 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             }
         }
 
-        let has_optional_hasher = if let UnionHasher::Uninit = opt_hasher {
-            false
-        } else {
-            true
-        };
-        let max_dict_size: usize = (1usize << self.params.lgwin).wrapping_sub(16);
         self.hasher_ = opt_hasher;
-        let mut dict_size: usize = size;
         if !self.ensure_initialized() {
             return;
         }
-        if dict_size == 0 || self.params.quality == 0 || self.params.quality == 1 || size <= 1 {
+        if self.params.quality <= 1 || size <= 1 {
             self.params.catable = true; // don't risk a too-short dictionary
             self.params.appendable = true; // don't risk a too-short dictionary
             return;
         }
         self.custom_dictionary = true;
+        let max_dict_size = (1usize << self.params.lgwin) - BROTLI_WINDOW_GAP;
+        let dict_size = min(size, max_dict_size);
         if size > max_dict_size {
-            dict = &dict[size.wrapping_sub(max_dict_size)..];
-            dict_size = max_dict_size;
+            dict = &dict[size - max_dict_size..];
+            // A shared hasher indexes the full prefix. Rebuild it in the
+            // coordinate system of the retained suffix.
+            DestroyHasher(&mut self.m8, &mut self.hasher_);
         }
+        let has_optional_hasher = !matches!(self.hasher_, UnionHasher::Uninit);
         self.custom_dictionary_size = core::num::NonZeroUsize::new(dict_size);
+        if let UnionHasher::H10(ref mut hasher) = self.hasher_ {
+            // The precomputed tree was built over contiguous input. Set the
+            // dictionary boundary now that the tree belongs to this stream.
+            hasher.ringbuffer_break = self.custom_dictionary_size;
+        }
         self.copy_input_to_ring_buffer(dict_size, dict);
+        if self.allocation_failed {
+            return;
+        }
         self.last_flush_pos_ = dict_size as u64;
         self.last_processed_pos_ = dict_size as u64;
         let m16 = &mut self.m8;
@@ -1254,7 +1362,7 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             if has_optional_hasher {
                 orig_hasher = core::mem::replace(&mut self.hasher_, UnionHasher::Uninit);
             }
-            HasherPrependCustomDictionary(
+            let prepared = HasherPrependCustomDictionary(
                 m16,
                 &mut self.hasher_,
                 &mut self.params,
@@ -1262,10 +1370,11 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                 dict_size,
                 dict,
             );
-            if has_optional_hasher {
+            if prepared && has_optional_hasher {
                 debug_assert!(orig_hasher == self.hasher_);
-                DestroyHasher(m16, &mut orig_hasher);
             }
+            DestroyHasher(m16, &mut orig_hasher);
+            self.allocation_failed = !prepared;
         }
     }
 }
@@ -1308,8 +1417,8 @@ fn InitOrStitchToPreviousBlock<Alloc: alloc::Allocator<u16> + alloc::Allocator<u
     position: usize,
     input_size: usize,
     is_last: bool,
-) {
-    hasher_setup(
+) -> bool {
+    if !hasher_setup(
         m,
         handle,
         params,
@@ -1318,8 +1427,11 @@ fn InitOrStitchToPreviousBlock<Alloc: alloc::Allocator<u16> + alloc::Allocator<u
         position,
         input_size,
         is_last,
-    );
+    ) {
+        return false;
+    }
     handle.StitchToPreviousBlock(input_size, position, data, mask);
+    true
 }
 
 fn should_compress(
@@ -1481,7 +1593,14 @@ pub(crate) fn encoder_compress<
             params.q9_5 = true;
             params.quality = 10;
             ChooseHasher(&mut params);
-            s_orig.hasher_ = BrotliMakeHasher(m8, &params, None /*no custom dict */);
+            s_orig.hasher_ = match try_initialize_h9(&mut s_orig.m8, &params) {
+                Ok(hasher) => UnionHasher::H9(hasher),
+                Err(AllocError) => {
+                    *m8 = s_orig.m8;
+                    *encoded_size = 0;
+                    return false;
+                }
+            };
         }
         let mut result: bool;
         {
@@ -1522,6 +1641,10 @@ pub(crate) fn encoder_compress<
             BrotliEncoderDestroyInstance(s);
         }
         let _ = core::mem::replace(m8, s_orig.m8);
+        if s_orig.allocation_failed {
+            *encoded_size = 0;
+            return false;
+        }
         if !result || max_out_size != 0 && (*encoded_size > max_out_size) {
             is_fallback = true;
         } else {
@@ -1634,12 +1757,20 @@ fn WrapPosition(position: u64) -> u32 {
 }
 
 impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
-    fn get_brotli_storage(&mut self, size: usize) {
+    fn ensure_brotli_storage(&mut self, size: usize) -> bool {
         if self.storage_size_ < size {
             <Alloc as Allocator<u8>>::free_cell(&mut self.m8, core::mem::take(&mut self.storage_));
-            self.storage_ = allocate::<u8, _>(&mut self.m8, size);
+            self.storage_size_ = 0;
+            self.storage_ = match try_alloc_cell::<u8, _>(&mut self.m8, size) {
+                Ok(storage) => storage,
+                Err(AllocError) => {
+                    self.allocation_failed = true;
+                    return false;
+                }
+            };
             self.storage_size_ = size;
         }
+        true
     }
 }
 
@@ -1659,9 +1790,9 @@ fn HashTableSize(max_table_size: usize, input_size: usize) -> usize {
     htsize
 }
 
-macro_rules! GetHashTable {
+macro_rules! TryGetHashTable {
     ($s : expr, $quality: expr, $input_size : expr, $table_size : expr) => {
-        GetHashTableInternal(
+        try_get_hash_table(
             &mut $s.m8,
             &mut $s.small_table_,
             &mut $s.large_table_,
@@ -1671,14 +1802,14 @@ macro_rules! GetHashTable {
         )
     };
 }
-fn GetHashTableInternal<'a, AllocI32: alloc::Allocator<i32>>(
+fn try_get_hash_table<'a, AllocI32: alloc::Allocator<i32>>(
     mi32: &mut AllocI32,
     small_table_: &'a mut [i32; 1024],
     large_table_: &'a mut AllocI32::AllocatedMemory,
     quality: i32,
     input_size: usize,
     table_size: &mut usize,
-) -> &'a mut [i32] {
+) -> Result<&'a mut [i32], AllocError> {
     let max_table_size: usize = MaxHashTableSize(quality);
     let mut htsize: usize = HashTableSize(max_table_size, input_size);
     let table: &mut [i32];
@@ -1689,11 +1820,8 @@ fn GetHashTableInternal<'a, AllocI32: alloc::Allocator<i32>>(
         table = &mut small_table_[..];
     } else {
         if htsize > large_table_.slice().len() {
-            //s.large_table_size_ = htsize;
-            {
-                mi32.free_cell(core::mem::take(large_table_));
-            }
-            *large_table_ = mi32.alloc_cell(htsize);
+            mi32.free_cell(core::mem::take(large_table_));
+            *large_table_ = try_alloc_cell(mi32, htsize)?;
         }
         table = large_table_.slice_mut();
     }
@@ -1701,7 +1829,27 @@ fn GetHashTableInternal<'a, AllocI32: alloc::Allocator<i32>>(
     for item in table[..htsize].iter_mut() {
         *item = 0;
     }
-    table // FIXME: probably need a macro to do this without borrowing the whole EncoderStateStruct
+    Ok(table)
+}
+
+fn try_allocate_two_pass_buffers<Alloc: Allocator<u32> + Allocator<u8>>(
+    alloc: &mut Alloc,
+    len: usize,
+) -> Result<
+    (
+        <Alloc as Allocator<u32>>::AllocatedMemory,
+        <Alloc as Allocator<u8>>::AllocatedMemory,
+    ),
+    AllocError,
+> {
+    let commands = try_alloc_cell::<u32, _>(alloc, len)?;
+    match try_alloc_cell::<u8, _>(alloc, len) {
+        Ok(literals) => Ok((commands, literals)),
+        Err(AllocError) => {
+            <Alloc as Allocator<u32>>::free_cell(alloc, commands);
+            Err(AllocError)
+        }
+    }
 }
 
 impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
@@ -1964,7 +2112,8 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
     storage_ix: &mut usize,
     storage: &mut [u8],
     cb: &mut Cb,
-) where
+) -> bool
+where
     Cb: FnMut(
         &mut interface::PredictionModeContextMap<InputReferenceMut>,
         &mut [interface::StaticCommand],
@@ -1980,11 +2129,10 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
     }
     let wrapped_last_flush_pos: u32 = WrapPosition(last_flush_pos);
 
-    let literal_context_lut = BROTLI_CONTEXT_LUT(literal_context_mode);
     let mut block_params = params.clone();
     if bytes == 0usize {
         WriteEmptyLastBlocksInternal(params, storage_ix, storage);
-        return;
+        return true;
     }
     if !should_compress(
         data,
@@ -1995,7 +2143,7 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
         num_commands,
     ) {
         dist_cache[..4].clone_from_slice(&saved_dist_cache[..4]);
-        store_uncompressed_meta_block(
+        if store_uncompressed_meta_block(
             alloc,
             is_last,
             data,
@@ -2008,11 +2156,15 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
             storage,
             false,
             cb,
-        );
+        )
+        .is_err()
+        {
+            return false;
+        }
         if actual_is_last != is_last {
             WriteEmptyLastBlocksInternal(params, storage_ix, storage);
         }
-        return;
+        return true;
     }
     let saved_byte_location = (*storage_ix) >> 3;
     let last_bytes: u16 =
@@ -2027,7 +2179,7 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
     }*/
     // why was this removed??
     if params.quality <= 2 {
-        store_meta_block_fast(
+        if try_store_meta_block_fast(
             alloc,
             data,
             wrapped_last_flush_pos as usize,
@@ -2042,9 +2194,13 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
             storage_ix,
             storage,
             cb,
-        );
+        )
+        .is_err()
+        {
+            return false;
+        }
     } else if params.quality < 4 {
-        store_meta_block_trivial(
+        if store_meta_block_trivial(
             alloc,
             data,
             wrapped_last_flush_pos as usize,
@@ -2059,12 +2215,16 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
             storage_ix,
             storage,
             cb,
-        );
+        )
+        .is_err()
+        {
+            return false;
+        }
     } else {
         //let mut literal_context_mode: ContextType = ContextType::CONTEXT_UTF8;
 
         let mut mb = MetaBlockSplit::<Alloc>::new();
-        if params.quality < 10i32 {
+        let build_result = if params.quality < 10i32 {
             let mut num_literal_contexts: usize = 1;
             let mut literal_context_map: &[u32] = &[];
             if params.disable_literal_context_modeling == 0 {
@@ -2079,7 +2239,7 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
                     &mut literal_context_map,
                 );
             }
-            BrotliBuildMetaBlockGreedy(
+            try_build_meta_block_greedy(
                 alloc,
                 data,
                 wrapped_last_flush_pos as usize,
@@ -2087,15 +2247,14 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
                 prev_byte,
                 prev_byte2,
                 literal_context_mode,
-                literal_context_lut,
                 num_literal_contexts,
                 literal_context_map,
                 commands,
                 num_commands,
                 &mut mb,
-            );
+            )
         } else {
-            BrotliBuildMetaBlock(
+            try_build_meta_block(
                 alloc,
                 data,
                 wrapped_last_flush_pos as usize,
@@ -2110,7 +2269,11 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
                 cmd_scratch_space,
                 dst_scratch_space,
                 &mut mb,
-            );
+            )
+        };
+        if build_result.is_err() {
+            mb.destroy(alloc);
+            return false;
         }
         if params.quality >= 4i32 {
             let mut num_effective_dist_codes = block_params.dist.alphabet_size;
@@ -2119,7 +2282,7 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
             }
             BrotliOptimizeHistograms(num_effective_dist_codes as usize, &mut mb);
         }
-        store_meta_block(
+        let store_result = try_store_meta_block(
             alloc,
             data,
             wrapped_last_flush_pos as usize,
@@ -2140,6 +2303,9 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
             cb,
         );
         mb.destroy(alloc);
+        if store_result.is_err() {
+            return false;
+        }
     }
     if bytes + 4 + saved_byte_location < (*storage_ix >> 3) {
         dist_cache[..4].clone_from_slice(&saved_dist_cache[..4]);
@@ -2149,7 +2315,7 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
         storage[saved_byte_location] = last_bytes as u8;
         storage[saved_byte_location + 1] = (last_bytes >> 8) as u8;
         *storage_ix = last_bytes_bits as usize;
-        store_uncompressed_meta_block(
+        if store_uncompressed_meta_block(
             alloc,
             is_last,
             data,
@@ -2162,11 +2328,16 @@ fn WriteMetaBlockInternal<Alloc: BrotliAlloc, Cb>(
             storage,
             true,
             cb,
-        );
+        )
+        .is_err()
+        {
+            return false;
+        }
     }
     if actual_is_last != is_last {
         WriteEmptyLastBlocksInternal(params, storage_ix, storage);
     }
+    true
 }
 
 fn ChooseDistanceParams(params: &mut BrotliEncoderParams) {
@@ -2252,7 +2423,10 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                 bytes as usize,
                 self.input_pos_.wrapping_sub(self.last_flush_pos_) as usize,
             );
-            self.get_brotli_storage((2usize).wrapping_mul(meta_size).wrapping_add(503 + 24));
+            let storage_size = (2usize).wrapping_mul(meta_size).wrapping_add(503 + 24);
+            if !self.ensure_brotli_storage(storage_size) {
+                return false;
+            }
         }
         {
             self.storage_.slice_mut()[0] = self.last_bytes_ as u8;
@@ -2293,7 +2467,7 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             {
                 let data =
                     &mut self.ringbuffer_.data_mo.slice_mut()[self.ringbuffer_.buffer_index..];
-                store_uncompressed_meta_block(
+                if store_uncompressed_meta_block(
                     &mut self.m8,
                     false,
                     data,
@@ -2306,7 +2480,12 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                     self.storage_.slice_mut(),
                     false, /* suppress meta-block logging */
                     callback,
-                );
+                )
+                .is_err()
+                {
+                    self.allocation_failed = true;
+                    return false;
+                }
                 self.last_bytes_ = self.storage_.slice()[(storage_ix >> 3)] as u16
                     | ((self.storage_.slice()[1 + (storage_ix >> 3)] as u16) << 8);
                 self.last_bytes_bits_ = (storage_ix & 7u32 as usize) as u8;
@@ -2336,10 +2515,16 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
         }
         let mut wrapped_last_processed_pos: u32 = WrapPosition(self.last_processed_pos_);
         if self.params.quality == 1i32 && self.command_buf_.slice().is_empty() {
-            let new_buf = allocate::<u32, _>(&mut self.m8, kCompressFragmentTwoPassBlockSize);
-            self.command_buf_ = new_buf;
-            let new_buf8 = allocate::<u8, _>(&mut self.m8, kCompressFragmentTwoPassBlockSize);
-            self.literal_buf_ = new_buf8;
+            match try_allocate_two_pass_buffers(&mut self.m8, kCompressFragmentTwoPassBlockSize) {
+                Ok((commands, literals)) => {
+                    self.command_buf_ = commands;
+                    self.literal_buf_ = literals;
+                }
+                Err(AllocError) => {
+                    self.allocation_failed = true;
+                    return false;
+                }
+            }
         }
 
         if self.params.quality == 0i32 || self.params.quality == 1i32 {
@@ -2355,11 +2540,21 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                 //s.storage_.slice_mut()[0] = (*s).last_bytes_ as u8;
                 //        s.storage_.slice_mut()[1] = ((*s).last_bytes_ >> 8) as u8;
 
-                let table: &mut [i32] =
-                    GetHashTable!(self, self.params.quality, bytes as usize, &mut table_size);
+                let table = match TryGetHashTable!(
+                    self,
+                    self.params.quality,
+                    bytes as usize,
+                    &mut table_size
+                ) {
+                    Ok(table) => table,
+                    Err(AllocError) => {
+                        self.allocation_failed = true;
+                        return false;
+                    }
+                };
 
-                if self.params.quality == 0i32 {
-                    compress_fragment_fast(
+                let compressed = if self.params.quality == 0i32 {
+                    try_compress_fragment_fast(
                         &mut self.m8,
                         &mut data[((wrapped_last_processed_pos & mask) as usize)..],
                         bytes as usize,
@@ -2372,9 +2567,9 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                         &mut self.cmd_code_[..],
                         &mut storage_ix,
                         self.storage_.slice_mut(),
-                    );
+                    )
                 } else {
-                    compress_fragment_two_pass(
+                    try_compress_fragment_two_pass(
                         &mut self.m8,
                         &mut data[((wrapped_last_processed_pos & mask) as usize)..],
                         bytes as usize,
@@ -2385,7 +2580,11 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                         table_size,
                         &mut storage_ix,
                         self.storage_.slice_mut(),
-                    );
+                    )
+                };
+                if compressed.is_err() {
+                    self.allocation_failed = true;
+                    return false;
                 }
                 self.last_bytes_ = self.storage_.slice()[(storage_ix >> 3)] as u16
                     | ((self.storage_.slice()[(storage_ix >> 3) + 1] as u16) << 8);
@@ -2404,8 +2603,13 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                 .wrapping_add(1);
             if newsize > self.cmd_alloc_size_ {
                 newsize = newsize.wrapping_add(bytes.wrapping_div(4).wrapping_add(16) as usize);
-                self.cmd_alloc_size_ = newsize;
-                let mut new_commands = allocate::<Command, _>(&mut self.m8, newsize);
+                let mut new_commands = match try_alloc_cell::<Command, _>(&mut self.m8, newsize) {
+                    Ok(commands) => commands,
+                    Err(AllocError) => {
+                        self.allocation_failed = true;
+                        return false;
+                    }
+                };
                 if !self.commands_.slice().is_empty() {
                     new_commands.slice_mut()[..self.num_commands_]
                         .clone_from_slice(&self.commands_.slice()[..self.num_commands_]);
@@ -2415,9 +2619,10 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                     );
                 }
                 self.commands_ = new_commands;
+                self.cmd_alloc_size_ = newsize;
             }
         }
-        InitOrStitchToPreviousBlock(
+        if !InitOrStitchToPreviousBlock(
             &mut self.m8,
             &mut self.hasher_,
             &mut self.ringbuffer_.data_mo.slice_mut()[self.ringbuffer_.buffer_index..],
@@ -2427,7 +2632,10 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             wrapped_last_processed_pos as usize,
             bytes as usize,
             is_last,
-        );
+        ) {
+            self.allocation_failed = true;
+            return false;
+        }
         let literal_context_mode = ChooseContextMode(
             &self.params,
             self.ringbuffer_.data_mo.slice(),
@@ -2438,7 +2646,7 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
         if self.num_commands_ != 0 && self.last_insert_len_ == 0 {
             self.extend_last_command(&mut bytes, &mut wrapped_last_processed_pos);
         }
-        BrotliCreateBackwardReferences(
+        if try_create_backward_references(
             &mut self.m8,
             dictionary,
             bytes as usize,
@@ -2453,7 +2661,12 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             &mut self.commands_.slice_mut()[self.num_commands_..],
             &mut self.num_commands_,
             &mut self.num_literals_,
-        );
+        )
+        .is_err()
+        {
+            self.allocation_failed = true;
+            return false;
+        }
         {
             let max_length: usize = MaxMetablockSize(&mut self.params);
             let max_literals: usize = max_length.wrapping_div(8);
@@ -2494,7 +2707,7 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             //s.storage_.slice_mut()[0] = (*s).last_bytes_ as u8;
             //s.storage_.slice_mut()[1] = ((*s).last_bytes_ >> 8) as u8;
 
-            WriteMetaBlockInternal(
+            if !WriteMetaBlockInternal(
                 &mut self.m8,
                 &mut self.ringbuffer_.data_mo.slice_mut()[self.ringbuffer_.buffer_index..],
                 mask as usize,
@@ -2517,7 +2730,10 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                 &mut storage_ix,
                 self.storage_.slice_mut(),
                 callback,
-            );
+            ) {
+                self.allocation_failed = true;
+                return false;
+            }
 
             self.last_bytes_ = self.storage_.slice()[(storage_ix >> 3)] as u16
                 | ((self.storage_.slice()[1 + (storage_ix >> 3)] as u16) << 8);
@@ -2730,23 +2946,23 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             return false;
         }
         if self.params.quality == 1i32 {
-            if self.command_buf_.slice().is_empty()
-                && (buf_size == kCompressFragmentTwoPassBlockSize)
-            {
-                self.command_buf_ =
-                    allocate::<u32, _>(&mut self.m8, kCompressFragmentTwoPassBlockSize);
-                self.literal_buf_ =
-                    allocate::<u8, _>(&mut self.m8, kCompressFragmentTwoPassBlockSize);
-            }
             if !self.command_buf_.slice().is_empty() {
                 command_buf = core::mem::take(&mut self.command_buf_);
                 literal_buf = core::mem::take(&mut self.literal_buf_);
             } else {
-                command_buf = allocate::<u32, _>(&mut self.m8, buf_size);
-                literal_buf = allocate::<u8, _>(&mut self.m8, buf_size);
+                match try_allocate_two_pass_buffers(&mut self.m8, buf_size) {
+                    Ok((commands, literals)) => {
+                        command_buf = commands;
+                        literal_buf = literals;
+                    }
+                    Err(AllocError) => {
+                        self.allocation_failed = true;
+                        return false;
+                    }
+                }
             }
         }
-        loop {
+        let success = loop {
             if self.inject_flush_or_push_output(
                 available_out,
                 next_out_array,
@@ -2782,15 +2998,27 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                     storage = &mut next_out_array[*next_out_offset..]; //GetNextOut!(s);
                 } else {
                     inplace = 0i32;
-                    self.get_brotli_storage(max_out_size);
+                    if !self.ensure_brotli_storage(max_out_size) {
+                        break false;
+                    }
                     storage = self.storage_.slice_mut();
                 }
                 storage[0] = self.last_bytes_ as u8;
                 storage[1] = (self.last_bytes_ >> 8) as u8;
-                let table: &mut [i32] =
-                    GetHashTable!(self, self.params.quality, block_size, &mut table_size);
-                if self.params.quality == 0i32 {
-                    compress_fragment_fast(
+                let table = match TryGetHashTable!(
+                    self,
+                    self.params.quality,
+                    block_size,
+                    &mut table_size
+                ) {
+                    Ok(table) => table,
+                    Err(AllocError) => {
+                        self.allocation_failed = true;
+                        break false;
+                    }
+                };
+                let compressed = if self.params.quality == 0i32 {
+                    try_compress_fragment_fast(
                         &mut self.m8,
                         &(next_in_array)[*next_in_offset..],
                         block_size,
@@ -2803,9 +3031,9 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                         &mut self.cmd_code_[..],
                         &mut storage_ix,
                         storage,
-                    );
+                    )
                 } else {
-                    compress_fragment_two_pass(
+                    try_compress_fragment_two_pass(
                         &mut self.m8,
                         &(next_in_array)[*next_in_offset..],
                         block_size,
@@ -2816,7 +3044,11 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                         table_size,
                         &mut storage_ix,
                         storage,
-                    );
+                    )
+                };
+                if compressed.is_err() {
+                    self.allocation_failed = true;
+                    break false;
                 }
                 *next_in_offset += block_size;
                 *available_in = available_in.wrapping_sub(block_size);
@@ -2846,10 +3078,8 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
                     continue;
                 }
             }
-            {
-                break;
-            }
-        }
+            break true;
+        };
         if command_buf.slice().len() == kCompressFragmentTwoPassBlockSize
             && self.command_buf_.slice().is_empty()
         {
@@ -2861,7 +3091,7 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             <Alloc as Allocator<u8>>::free_cell(&mut self.m8, literal_buf);
         }
         self.check_flush_complete();
-        true
+        success
     }
 
     fn remaining_input_block_size(&mut self) -> usize {
@@ -2945,6 +3175,9 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
             if remaining_block_size != 0usize && (*available_in != 0usize) {
                 let copy_input_size: usize = min(remaining_block_size, *available_in);
                 self.copy_input_to_ring_buffer(copy_input_size, &next_in_array[*next_in_offset..]);
+                if self.allocation_failed {
+                    return false;
+                }
                 *next_in_offset += copy_input_size;
                 *available_in = available_in.wrapping_sub(copy_input_size);
                 {
@@ -2997,6 +3230,11 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
         true
     }
 
+    /// Returns whether this encoder stopped because an allocation was too small.
+    pub fn allocation_failed(&self) -> bool {
+        self.allocation_failed
+    }
+
     pub fn is_finished(&self) -> bool {
         self.stream_state_ == BrotliEncoderStreamState::BROTLI_STREAM_FINISHED
             && !self.has_more_output()
@@ -3030,8 +3268,10 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
     }
 }
 
-const BROTLI_ENCODER_VERSION: u32 = 0x0900_1003;
+const BROTLI_ENCODER_VERSION: u32 = 0x0900_1005;
 
+// Older compilers, including the 1.59 MSRV, miss the use in the `const _` check below.
+#[allow(dead_code)]
 const fn parse_version_component(component: &str) -> u32 {
     let bytes = component.as_bytes();
     let mut value = 0;
@@ -3047,6 +3287,7 @@ const fn parse_version_component(component: &str) -> u32 {
     value
 }
 
+#[allow(dead_code)]
 const fn cargo_package_version() -> u32 {
     let major = parse_version_component(env!("CARGO_PKG_VERSION_MAJOR"));
     let minor = parse_version_component(env!("CARGO_PKG_VERSION_MINOR"));
@@ -3104,6 +3345,76 @@ impl<Alloc: BrotliAlloc> BrotliEncoderStateStruct<Alloc> {
 mod test {
     #[cfg(test)]
     use alloc_stdlib::StandardAlloc;
+
+    #[test]
+    fn extend_last_command_respects_custom_dictionary_boundary() {
+        use super::{BrotliEncoderParameter, BrotliEncoderStateStruct, Command};
+        use crate::memory::{SliceWrapper, SliceWrapperMut};
+
+        // (has dictionary, processed position, prior copy length,
+        //  expected copy length, expected unconsumed bytes).
+        // The dictionary, if present, occupies positions 0..8. All copies
+        // have distance 8 and matching bytes available for extension.
+        let cases = [
+            (true, 12u64, 4usize, 8u32, 0u32), // exact fit
+            (true, 14, 6, 8, 2),               // truncate extension at dictionary end
+            (true, 16, 8, 8, 4),               // already at dictionary end
+            (true, 15, 5, 6, 3),               // source starts inside dictionary
+            (true, 16, 6, 6, 4),               // interior source, already at end
+            (true, 24, 8, 12, 0),              // source starts at first output byte
+            (false, 16, 8, 12, 0),             // no dictionary
+        ];
+        for &distance_code in &[
+            0usize,
+            8 + super::BROTLI_NUM_DISTANCE_SHORT_CODES as usize - 1,
+        ] {
+            for &(has_dict, processed, prior_len, expected_len, remaining) in &cases {
+                let mut s = BrotliEncoderStateStruct::new(StandardAlloc::default());
+                assert!(s.set_parameter(BrotliEncoderParameter::BROTLI_PARAM_QUALITY, 5));
+                assert!(s.set_parameter(BrotliEncoderParameter::BROTLI_PARAM_LGWIN, 16));
+                if has_dict {
+                    s.set_custom_dictionary(8, b"abcdefgh");
+                    assert_eq!(s.custom_dictionary_size.map(|n| n.get()), Some(8));
+                }
+                let input = b"abcdefghabcdefghabcdefghabcdefgh";
+                s.copy_input_to_ring_buffer(input.len(), input);
+                s.commands_ = crate::memory::try_alloc_cell::<Command, _>(&mut s.m8, 1).unwrap();
+                s.cmd_alloc_size_ = 1;
+                s.num_commands_ = 1;
+                s.last_processed_pos_ = processed;
+                s.dist_cache_[0] = 8;
+                s.commands_.slice_mut()[0].init(
+                    &s.params.dist,
+                    0,
+                    prior_len,
+                    prior_len,
+                    distance_code,
+                );
+
+                let mut bytes = 4u32;
+                let mut wrapped_pos = processed as u32;
+                s.extend_last_command(&mut bytes, &mut wrapped_pos);
+                let cmd = &s.commands_.slice()[0];
+                assert_eq!(cmd.copy_len(), expected_len);
+                assert_eq!(bytes, remaining);
+                assert_eq!(wrapped_pos, processed as u32 + 4 - remaining);
+                assert_eq!(
+                    cmd.restore_distance_code(&s.params.dist),
+                    distance_code as u32,
+                );
+                let mut expected = Command::default();
+                expected.init(
+                    &s.params.dist,
+                    0,
+                    expected_len as usize,
+                    expected_len as usize,
+                    distance_code,
+                );
+                assert_eq!(cmd.cmd_prefix_, expected.cmd_prefix_);
+                super::BrotliEncoderDestroyInstance(&mut s);
+            }
+        }
+    }
 
     #[test]
     fn test_encoder_compress() {
@@ -3164,5 +3475,35 @@ mod test {
         )
         .unwrap();
         assert_eq!(&roundtrip[..], input);
+    }
+
+    #[test]
+    fn test_one_shot_h10_forest_is_sized_by_input() {
+        use crate::enc::SliceWrapper;
+        let input = b"hello world";
+        let mut s = super::BrotliEncoderStateStruct::new(StandardAlloc::default());
+        s.set_parameter(super::BrotliEncoderParameter::BROTLI_PARAM_QUALITY, 11);
+        s.set_parameter(super::BrotliEncoderParameter::BROTLI_PARAM_LGWIN, 22);
+        let mut output = [0u8; 64];
+        let (mut available_in, mut in_offset) = (input.len(), 0);
+        let (mut available_out, mut out_offset) = (output.len(), 0);
+        let mut total_out = None;
+        assert!(s.compress_stream(
+            super::BrotliEncoderOperation::BROTLI_OPERATION_FINISH,
+            &mut available_in,
+            &input[..],
+            &mut in_offset,
+            &mut available_out,
+            &mut output[..],
+            &mut out_offset,
+            &mut total_out,
+            &mut |_, _, _, _| (),
+        ));
+        match s.hasher_ {
+            super::UnionHasher::H10(ref hasher) => {
+                assert_eq!(hasher.forest.len(), 2 * input.len())
+            }
+            _ => panic!("quality 11 uses H10"),
+        }
     }
 }

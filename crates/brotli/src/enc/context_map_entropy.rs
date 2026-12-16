@@ -1,13 +1,14 @@
 use core;
 
-use super::super::alloc;
-use super::super::alloc::{Allocator, SliceWrapper, SliceWrapperMut};
 use super::input_pair::{InputPair, InputReference, InputReferenceMut};
 pub use super::ir_interpret::{push_base, Context, IRInterpreter};
 use super::util::{floatX, FastLog2u16};
 use super::weights::{Weights, BLEND_FIXED_POINT_PRECISION};
 use super::{find_stride, interface};
-use crate::enc::combined_alloc::alloc_if;
+use crate::memory as alloc;
+use crate::memory::AllocError;
+use crate::memory::{alloc_default, try_alloc_cell};
+use crate::memory::{Allocator, SliceWrapper, SliceWrapperMut};
 
 const DEFAULT_CM_SPEED_INDEX: usize = 8;
 const NUM_SPEEDS_TO_TRY: usize = 16;
@@ -300,6 +301,17 @@ impl<'a, Alloc: alloc::Allocator<u16> + alloc::Allocator<u32> + alloc::Allocator
         prediction_mode: interface::PredictionModeContextMap<InputReferenceMut<'a>>,
         cdf_detection_quality: u8,
     ) -> Self {
+        Self::try_new(m16, input, stride, prediction_mode, cdf_detection_quality)
+            .expect("failed to allocate context map entropy priors")
+    }
+    /// Returns `AllocError`, with nothing left allocated, if the prior tables cannot be allocated.
+    pub fn try_new(
+        m16: &mut Alloc,
+        input: InputPair<'a>,
+        stride: [u8; find_stride::NUM_LEAF_NODES],
+        prediction_mode: interface::PredictionModeContextMap<InputReferenceMut<'a>>,
+        cdf_detection_quality: u8,
+    ) -> Result<Self, AllocError> {
         let cdf_detect = cdf_detection_quality != 0;
         let mut ret = ContextMapEntropy::<Alloc> {
             input,
@@ -307,8 +319,8 @@ impl<'a, Alloc: alloc::Allocator<u16> + alloc::Allocator<u32> + alloc::Allocator
             block_type: 0,
             cur_stride: 1,
             local_byte_offset: 0,
-            cm_priors: alloc_if::<u16, _>(cdf_detect, m16, CONTEXT_MAP_PRIOR_SIZE),
-            stride_priors: alloc_if::<u16, _>(cdf_detect, m16, STRIDE_PRIOR_SIZE),
+            cm_priors: alloc_default::<u16, Alloc>(),
+            stride_priors: alloc_default::<u16, Alloc>(),
             _stride_pyramid_leaves: stride,
             weight: [
                 [Weights::new(); NUM_SPEEDS_TO_TRY],
@@ -317,10 +329,19 @@ impl<'a, Alloc: alloc::Allocator<u16> + alloc::Allocator<u32> + alloc::Allocator
             singleton_costs: [[[0.0; NUM_SPEEDS_TO_TRY]; 2]; 3],
         };
         if cdf_detect {
+            if ret.try_alloc_priors(m16).is_err() {
+                ret.free(m16);
+                return Err(AllocError);
+            }
             init_cdfs(ret.cm_priors.slice_mut());
             init_cdfs(ret.stride_priors.slice_mut());
         }
-        ret
+        Ok(ret)
+    }
+    fn try_alloc_priors(&mut self, m16: &mut Alloc) -> Result<(), AllocError> {
+        self.cm_priors = try_alloc_cell::<u16, _>(m16, CONTEXT_MAP_PRIOR_SIZE)?;
+        self.stride_priors = try_alloc_cell::<u16, _>(m16, STRIDE_PRIOR_SIZE)?;
+        Ok(())
     }
     pub fn take_prediction_mode(
         &mut self,
