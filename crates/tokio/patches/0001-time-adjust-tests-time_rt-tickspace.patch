@@ -22,3 +22,23 @@ index ef5f4f2f7..1f8b41a2b 100644
  async fn test_listener() {
      let dir = tempfile::tempdir().unwrap();
      let sock_path = dir.path().join("connect.sock");
+diff --git a/tests/rt_basic.rs b/tests/rt_basic.rs
+index 8c4f548a6..0c9299e2a 100644
+--- a/tests/rt_basic.rs
++++ b/tests/rt_basic.rs
+@@ -222,6 +222,7 @@ fn wake_in_drop_after_panic() {
+ 
+ #[test]
+ #[cfg(panic = "unwind")]
++#[cfg(feature = "test-util")]
+ fn runtime_usable_after_waker_panics_in_driver() {
+     use std::panic::{catch_unwind, AssertUnwindSafe};
+     use std::sync::Arc;
+@@ -269,6 +270,7 @@ fn runtime_usable_after_waker_panics_in_driver() {
+ 
+ #[test]
+ #[cfg(panic = "unwind")]
++#[cfg(feature = "test-util")]
+ fn runtime_usable_after_park_callbacks_panic() {
+     use std::panic::{catch_unwind, AssertUnwindSafe};
+     use std::sync::Arc;
