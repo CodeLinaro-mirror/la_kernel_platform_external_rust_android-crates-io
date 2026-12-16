@@ -1,5 +1,17 @@
 {
   "run_cargo": false,
   "tests": true,
-  "min_sdk_version": "29"
+  "min_sdk_version": "29",
+  "package": {
+    "ipnet": {
+      "dep_blocklist": [
+        "liballocation_counter",
+        "libjsonschema"
+      ]
+    }
+  },
+  "module_blocklist": [
+    "ipnet_test_tests_heapless",
+    "ipnet_test_tests_schemars"
+  ]
 }
