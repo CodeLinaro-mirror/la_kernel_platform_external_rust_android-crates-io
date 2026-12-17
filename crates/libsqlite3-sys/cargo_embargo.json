@@ -23,8 +23,7 @@
       },
       "package": {
         "libsqlite3-sys": {
-          "add_module_block": "cargo2android_target_noicu.bp.fragment",
-          "force_rlib": true
+          "add_module_block": "cargo2android_target_noicu.bp.fragment"
         }
       }
     }

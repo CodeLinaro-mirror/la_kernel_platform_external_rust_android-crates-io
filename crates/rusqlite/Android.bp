@@ -41,7 +41,7 @@ rust_library {
     min_sdk_version: "29",
 }
 
-rust_library_rlib {
+rust_library {
     name: "librusqlite_noicu",
     host_supported: true,
     crate_name: "rusqlite",
