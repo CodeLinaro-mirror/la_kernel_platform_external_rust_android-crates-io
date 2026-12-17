@@ -12,6 +12,7 @@
       "//external/rust/android-crates-io/crates/pkcs8:__subpackages__",
       "//external/rust/android-crates-io/crates/x509-cert:__subpackages__",
       "//packages/modules/Virtualization:__subpackages__",
+      "//system/desktop/security:__subpackages__",
       "//system/keymint:__subpackages__",
       "//system/security/keystore2/tests:__subpackages__",
       "//system/security/keystore2/test_utils:__subpackages__"
