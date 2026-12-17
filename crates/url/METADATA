@@ -1,17 +1,17 @@
 name: "url"
 description: "URL library for Rust, based on the WHATWG URL Standard"
 third_party {
-  version: "2.5.8"
+  version: "2.5.9"
   license_type: NOTICE
   last_upgrade_date {
     year: 2026
-    month: 1
-    day: 10
+    month: 11
+    day: 30
   }
   homepage: "https://crates.io/crates/url"
   identifier {
     type: "crates.io"
     value: "url"
-    version: "2.5.8"
+    version: "2.5.9"
   }
 }
