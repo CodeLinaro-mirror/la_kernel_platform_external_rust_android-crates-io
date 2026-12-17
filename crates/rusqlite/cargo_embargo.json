@@ -13,11 +13,6 @@
       "module_name_overrides": {
         "librusqlite": "librusqlite_noicu",
         "liblibsqlite3_sys": "liblibsqlite3_sys_noicu"
-      },
-      "package": {
-        "rusqlite": {
-          "force_rlib": true
-        }
       }
     }
   ]
