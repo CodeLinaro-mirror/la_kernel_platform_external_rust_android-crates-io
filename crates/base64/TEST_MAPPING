@@ -7,7 +7,7 @@
       "path": "external/rust/android-crates-io/crates/webpki"
     },
     {
-      "path": "packages/modules/DnsResolver/rust/src/doh/tests/doh_frontend"
+      "path": "packages/modules/Connectivity/dns/rust/src/doh/tests/doh_frontend"
     },
     {
       "path": "packages/services/DroidfoodAttestationFixer"
