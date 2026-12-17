@@ -55,7 +55,7 @@
       "path": "packages/modules/Connectivity/remoteauth/service/jni"
     },
     {
-      "path": "packages/modules/DnsResolver/rust/src/doh/tests/doh_frontend"
+      "path": "packages/modules/Connectivity/dns/rust/src/doh/tests/doh_frontend"
     },
     {
       "path": "external/rust/casimir"
