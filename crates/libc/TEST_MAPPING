@@ -121,7 +121,7 @@
       "path": "external/uwb/src"
     },
     {
-      "path": "packages/modules/DnsResolver"
+      "path": "packages/modules/Connectivity/dns"
     },
     {
       "path": "packages/modules/Virtualization/apkdmverity"

@@ -7,7 +7,7 @@
       "path": "packages/modules/ConfigInfrastructure/aconfigd"
     },
     {
-      "path": "packages/modules/DnsResolver/rust/src/doh/tests/doh_frontend"
+      "path": "packages/modules/Connectivity/dns/rust/src/doh/tests/doh_frontend"
     },
     {
       "path": "packages/modules/Virtualization/android/VmAttestationDemoApp"
