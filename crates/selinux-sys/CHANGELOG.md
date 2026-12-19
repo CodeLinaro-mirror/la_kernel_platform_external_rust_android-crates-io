@@ -2,6 +2,24 @@
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.4] - 2026-11-30
+
+### Changed
+
+- Informed `cargo` that the `LIBRARY_PATH` environment variable affects linking.
+
+## [0.7.3] - 2026-11-30
+
+### Changed
+
+- Fixed cross-compilation from Windows.
+
+## [0.7.2] - 2026-11-26
+
+### Changed
+
+- Better reporting of errors and warnings in `build.rs`.
+
 ## [0.7.1] - 2026-10-01
 
 ### Changed
