@@ -698,7 +698,7 @@ dependencies = [
  "regex-lite",
  "regex-syntax",
  "region 4.0.1",
- "relative-path 2.0.4",
+ "relative-path 2.1.0",
  "remain",
  "reqwest 0.12.28",
  "ring",
@@ -8832,9 +8832,9 @@ checksum = "ba39f3699c378cd8970968dcbff9c43159ea4cfbd88d43c00b22f2ef10a435d2"
 
 [[package]]
 name = "relative-path"
-version = "2.0.4"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "860463dbb4c1d8d2df5b9938771d671ec6f30a8acea945add969ad74987b2ff0"
+checksum = "efd67dfe9799ae99114bb9b722150079d2b907a178d66492f4402df6b84f4d68"
 dependencies = [
  "serde_core",
 ]
