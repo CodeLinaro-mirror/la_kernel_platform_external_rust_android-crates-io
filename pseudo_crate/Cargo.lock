@@ -6142,9 +6142,9 @@ dependencies = [
 
 [[package]]
 name = "libsmpte2094-50"
-version = "0.1.10"
+version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b88dcf61a4b8003642547f224897d4c2373d128dfa36e6635a2d98259b49bdd3"
+checksum = "1b8ec06720342b73820adfc12daaeb797ebc74780e30419e0a2814499a1fcb78"
 
 [[package]]
 name = "libsqlite3-sys"
