@@ -153,12 +153,32 @@ impl GicV2<'_> {
     /// Note that lower numbers correspond to higher priorities; i.e. 0 is the highest priority, and
     /// 255 is the lowest.
     pub fn set_interrupt_priority(&mut self, intid: IntId, priority: u8) {
-        let idx = intid.0 as usize / 4;
-        let priority = (priority as u32) << (8 * (intid.0 % 4));
+        // The registers are byte-accessible, so write only this interrupt's priority.
         field!(self.gicd, ipriorityr)
-            .get(idx)
+            .get(intid.0 as usize)
             .unwrap()
             .write(priority);
+    }
+
+    /// Returns the bit for the current CPU core in the processor target registers.
+    ///
+    /// This is read from the target field of an SGI, which only reports the CPU interface that
+    /// reads it, and can be passed to [`Self::set_targets`].
+    pub fn current_cpu_target(&self) -> u8 {
+        field_shared!(self.gicd, itargetsr).get(0).unwrap().read()
+    }
+
+    /// Sets the CPU cores that the shared peripheral interrupt with the given ID is sent to, as a
+    /// bitmask with a bit for each CPU interface.
+    ///
+    /// An SPI is not sent to any core until it has a target. The targets of SGIs and PPIs are
+    /// fixed, so this has no effect for them.
+    pub fn set_targets(&mut self, intid: IntId, targets: u8) {
+        // The registers are byte-accessible, so write only this interrupt's targets.
+        field!(self.gicd, itargetsr)
+            .get(intid.0 as usize)
+            .unwrap()
+            .write(targets);
     }
 
     /// Configures the trigger type for the interrupt with the given ID.
@@ -263,4 +283,89 @@ pub enum SgiTargetListFilter {
     CPUTargetList,
     ForwardOthersOnly,
     ForwardSelfOnly,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Zeroed memory standing in for registers, `COUNT` 32-bit words of it.
+    #[repr(C, align(8))]
+    struct FakeRegisters<const COUNT: usize> {
+        regs: [u32; COUNT],
+    }
+
+    impl<const COUNT: usize> FakeRegisters<COUNT> {
+        pub fn new() -> Self {
+            Self { regs: [0; COUNT] }
+        }
+    }
+
+    /// A GICv2's distributor and CPU interface, in memory, each as large as its registers' type.
+    struct FakeGicV2 {
+        gicd: FakeRegisters<{ size_of::<Gicd>().div_ceil(4) }>,
+        gicc: FakeRegisters<{ size_of::<Gicc>().div_ceil(4) }>,
+    }
+
+    impl FakeGicV2 {
+        pub fn new() -> Self {
+            Self {
+                gicd: FakeRegisters::new(),
+                gicc: FakeRegisters::new(),
+            }
+        }
+
+        pub fn gicd_write(&mut self, offset: usize, value: u32) {
+            self.gicd.regs[offset / 4] = value;
+        }
+
+        pub fn gicd_read(&self, offset: usize) -> u32 {
+            self.gicd.regs[offset / 4]
+        }
+
+        pub fn gic_for_test(&mut self) -> GicV2<'_> {
+            // SAFETY: Both pointers are to memory as large as the registers and aligned for them,
+            // which nothing else accesses while the returned `GicV2` borrows it.
+            unsafe {
+                GicV2::new(
+                    (&raw mut self.gicd).cast::<Gicd>(),
+                    (&raw mut self.gicc).cast::<Gicc>(),
+                )
+            }
+        }
+    }
+
+    #[test]
+    fn set_interrupt_priority_keeps_neighbours() {
+        let mut regs = FakeGicV2::new();
+        let mut gic = regs.gic_for_test();
+
+        gic.set_interrupt_priority(IntId::spi(0), 0x10);
+        gic.set_interrupt_priority(IntId::spi(1), 0x20);
+        gic.set_interrupt_priority(IntId::spi(2), 0x30);
+        gic.set_interrupt_priority(IntId::spi(3), 0x40);
+        gic.set_interrupt_priority(IntId::spi(1), 0x50);
+
+        // SPIs 0 to 3 are interrupts 32 to 35, whose priorities are in GICD_IPRIORITYR8, at
+        // offset 0x420.
+        assert_eq!(regs.gicd_read(0x420), 0x4030_5010);
+    }
+
+    #[test]
+    fn set_targets_keeps_neighbours() {
+        let mut regs = FakeGicV2::new();
+        // The target fields of SGIs report the CPU interface reading them, here CPU 2.
+        regs.gicd_write(0x800, 0x0404_0404);
+        let mut gic = regs.gic_for_test();
+
+        let current = gic.current_cpu_target();
+        assert_eq!(current, 0x04);
+        gic.set_targets(IntId::spi(0), 0x01);
+        gic.set_targets(IntId::spi(1), current);
+        gic.set_targets(IntId::spi(3), 0x03);
+
+        // SPIs 0 to 3 are interrupts 32 to 35, whose targets are in GICD_ITARGETSR8, at offset
+        // 0x820.
+        assert_eq!(regs.gicd_read(0x820), 0x0300_0401);
+    }
 }
