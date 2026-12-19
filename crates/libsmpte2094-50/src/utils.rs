@@ -15,23 +15,75 @@
  */
 // Basic types, according to SMPTE ST 2094-50.
 // Serialization and deserialization functions are also provided.
-use std::f32::consts::PI;
 use crate::pchip::pchip_slopes;
+use std::f32::consts::PI;
 
 const NUM_MIX_PARAMS: usize = 6;
 const MIX_PARAM_SCALE: f32 = 50000.0;
-const APPLICATION_VERSION: i32 = 0;
-const MINIMUM_APPLICATION_VERSION: i32 = 0;
-const DEFAULT_HDR_REFERENCE_WHITE: f32 = 203.0;
+const CHROMATICITY_SCALE: f32 = 50000.0;
+const HDR_REFERENCE_WHITE_SCALE: f32 = 5.0;
+const MIN_ENCODED_HDR_REFERENCE_WHITE: f32 = 1.0;
+const MAX_ENCODED_HDR_REFERENCE_WHITE: f32 = MAX_HDR_REFERENCE_WHITE * HDR_REFERENCE_WHITE_SCALE;
+const HDR_HEADROOM_SCALE: f32 = 10000.0;
+const MAX_ENCODED_HDR_HEADROOM: i32 = (MAX_HDR_HEADROOM_LOG2 * HDR_HEADROOM_SCALE) as i32;
+const CONTROL_POINT_X_SCALE: f32 = 1000.0;
+const MAX_ENCODED_CONTROL_POINT_X: i32 = (MAX_CONTROL_POINT_X * CONTROL_POINT_X_SCALE) as i32;
+const CONTROL_POINT_Y_SCALE: f32 = 10000.0;
+const MAX_ENCODED_CONTROL_POINT_Y: i32 = (MAX_CONTROL_POINT_Y * CONTROL_POINT_Y_SCALE) as i32;
+const CONTROL_POINT_THETA_SCALE: f32 = 36000.0;
+const MIN_ENCODED_CONTROL_POINT_THETA: i32 = 1;
+const MAX_ENCODED_CONTROL_POINT_THETA: i32 = 35999;
 
-const MAX_CURVE_SIZE: usize = 32;
-const MAX_RULES_SIZE: usize = 4;
+/// Application version defined by SMPTE ST 2094-50, section 6.1.1.
+pub const APPLICATION_VERSION: i32 = 0;
+/// Minimum application version defined by SMPTE ST 2094-50, section 6.1.1.
+pub const MINIMUM_APPLICATION_VERSION: i32 = 0;
 
-const GAIN_APPLICATION_SPACE_CHROMATICITIES: [[f32; 8]; 3] = [
-    [0.64, 0.33, 0.3, 0.6, 0.15, 0.06, 0.3127, 0.329], // Rec. 709 (sRGB)
-    [0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329], // Display P3
-    [0.708, 0.292, 0.17, 0.797, 0.131, 0.046, 0.3127, 0.329], // Rec. 2020
-];
+/// Default mastering display HDR reference white in cd/m^2 (SMPTE ST 2094-50, section 6.1.2).
+pub const DEFAULT_HDR_REFERENCE_WHITE: f32 = 203.0;
+/// Maximum mastering display HDR reference white in cd/m^2 (SMPTE ST 2094-50, section 6.1.2).
+pub const MAX_HDR_REFERENCE_WHITE: f32 = 10000.0;
+
+/// Default baseline HDR headroom in log2 (SMPTE ST 2094-50, section 6.2.2).
+pub const DEFAULT_BASELINE_HDR_HEADROOM_LOG2: f32 = 0.0;
+/// Minimum HDR headroom in log2 (SMPTE ST 2094-50, section 6.2.2).
+pub const MIN_HDR_HEADROOM_LOG2: f32 = 0.0;
+/// Maximum HDR headroom in log2 (SMPTE ST 2094-50, section 6.2.2).
+pub const MAX_HDR_HEADROOM_LOG2: f32 = 6.0;
+
+/// Maximum number of control points in a tone mapping curve (SMPTE ST 2094-50, section 6.5.2).
+pub const MAX_CURVE_SIZE: usize = 32;
+/// Minimum control point x-coordinate (SMPTE ST 2094-50, section 6.5.2).
+pub const MIN_CONTROL_POINT_X: f32 = 0.0;
+/// Maximum control point x-coordinate (SMPTE ST 2094-50, section 6.5.2).
+pub const MAX_CONTROL_POINT_X: f32 = 64.0;
+/// Minimum control point y-coordinate (SMPTE ST 2094-50, section 6.5.2).
+pub const MIN_CONTROL_POINT_Y: f32 = -6.0;
+/// Maximum control point y-coordinate (SMPTE ST 2094-50, section 6.5.2).
+pub const MAX_CONTROL_POINT_Y: f32 = 6.0;
+
+/// Maximum number of alternative tone mapping rules (SMPTE ST 2094-50, section 6.2.2).
+pub const MAX_RULES_SIZE: usize = 4;
+
+/// Weight of each of the R, G and B channels for component mixing type 2 (the max weight is 0.5).
+const MIX_TYPE_2_RGB_WEIGHT: f32 = (0.5 / 3.0) as f32;
+
+/// Gain application space chromaticities `[xr, yr, xg, yg, xb, yb, xw, yw]` for Rec. 709 (sRGB)
+/// (mode 0 in SMPTE ST 2094-50, section 6.2.2).
+pub const CHROMATICITIES_SRGB: [f32; 8] = [0.64, 0.33, 0.3, 0.6, 0.15, 0.06, 0.3127, 0.329];
+/// Gain application space chromaticities `[xr, yr, xg, yg, xb, yb, xw, yw]` for Display P3
+/// (mode 1 in SMPTE ST 2094-50, section 6.2.2).
+pub const CHROMATICITIES_DISPLAY_P3: [f32; 8] =
+    [0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329];
+/// Gain application space chromaticities `[xr, yr, xg, yg, xb, yb, xw, yw]` for Rec. 2020
+/// (mode 2 in SMPTE ST 2094-50, section 6.2.2).
+pub const CHROMATICITIES_REC2020: [f32; 8] =
+    [0.708, 0.292, 0.17, 0.797, 0.131, 0.046, 0.3127, 0.329];
+
+/// Canonical gain application space chromaticities `[xr, yr, xg, yg, xb, yb, xw, yw]` for
+/// Rec. 709 (sRGB), Display P3, and Rec. 2020 (modes 0, 1, and 2 in SMPTE ST 2094-50).
+pub const GAIN_APPLICATION_SPACE_CHROMATICITIES: [[f32; 8]; 3] =
+    [CHROMATICITIES_SRGB, CHROMATICITIES_DISPLAY_P3, CHROMATICITIES_REC2020];
 
 /// Returns the value that would be encoded for a given float value and scale.
 fn encoded_float(value: f32, scale: f32) -> u16 {
@@ -58,10 +110,12 @@ pub struct ControlPoint {
 }
 
 impl ControlPoint {
-    /// Returns true if the point satisfies the validity constraints in SMPTE ST 2094-50, section 6.5.2.
+    /// Returns true if the point satisfies the validity constraints in SMPTE ST 2094-50, section
+    /// 6.5.2.
     pub fn is_valid(&self) -> bool {
         // SMPTE ST 2094-50, section 6.5.2.
-        (0.0..=64.0).contains(&self.x) && (-6.0..=6.0).contains(&self.y)
+        (MIN_CONTROL_POINT_X..=MAX_CONTROL_POINT_X).contains(&self.x)
+            && (MIN_CONTROL_POINT_Y..=MAX_CONTROL_POINT_Y).contains(&self.y)
     }
 }
 
@@ -80,7 +134,8 @@ pub struct ComponentMix {
 }
 
 impl ComponentMix {
-    /// Returns true if the component mix satisfies the validity constraints in SMPTE ST 2094-50, section 6.4.2.
+    /// Returns true if the component mix satisfies the validity constraints in SMPTE ST 2094-50,
+    /// section 6.4.2.
     pub fn is_valid(&self) -> bool {
         // SMPTE ST 2094-50, section 6.4.2.
         let all_in_range = self.rgb.iter().all(|&c| (0.0..=1.0).contains(&c))
@@ -91,7 +146,8 @@ impl ComponentMix {
         all_in_range && sum > 0.0
     }
 
-    // Returns the mix encoding type, in {0..3}.
+    // Returns the mix encoding type, in {0..3}. Types 0 to 2 are only used if the mix is exactly
+    // equal to the parameters they decode to; anything else is written explicitly as type 3.
     fn mix_type(&self) -> i32 {
         if self.rgb == [0.0, 0.0, 0.0]
             && self.max == 1.0
@@ -105,8 +161,7 @@ impl ComponentMix {
             && self.component == 1.0
         {
             1
-        } else if self.rgb[0] == self.rgb[1]
-            && self.rgb[1] == self.rgb[2]
+        } else if self.rgb == [MIX_TYPE_2_RGB_WEIGHT; 3]
             && self.max == 0.5
             && self.min == 0.0
             && self.component == 0.0
@@ -132,29 +187,35 @@ pub struct ToneMappingRule {
 }
 
 impl ToneMappingRule {
-    /// Returns true if the tone mapping rule satisfies the validity constraints in SMPTE ST 2094-50.
+    /// Returns true if the tone mapping rule satisfies the validity constraints in SMPTE ST
+    /// 2094-50.
     pub fn is_valid(&self) -> bool {
         // SMPTE ST 2094-50, section 6.2.2.
-        if !(0.0..=6.0).contains(&self.alternate_hdr_headroom_log2) {
+        if !(MIN_HDR_HEADROOM_LOG2..=MAX_HDR_HEADROOM_LOG2)
+            .contains(&self.alternate_hdr_headroom_log2)
+        {
             return false;
         }
         // SMPTE ST 2094-50, section 6.5.2.
-        if self.curve.is_empty() || self.curve.len() > 32 {
+        if self.curve.is_empty() || self.curve.len() > MAX_CURVE_SIZE {
+            return false;
+        }
+        if !self.curve.iter().all(|p| p.is_valid() && (self.use_pchip_slope || p.m.is_finite())) {
             return false;
         }
         for i in 0..self.curve.len() - 1 {
             if self.curve[i].x > self.curve[i + 1].x {
                 return false;
             }
-            let encoded_x = encoded_float(self.curve[i].x, 1000.0);
-            let encoded_x_next = encoded_float(self.curve[i + 1].x, 1000.0);
-            let encoded_y = encoded_float(self.curve[i].y, 10000.0);
-            let encoded_y_next = encoded_float(self.curve[i + 1].y, 10000.0);
+            let encoded_x = encoded_float(self.curve[i].x, CONTROL_POINT_X_SCALE);
+            let encoded_x_next = encoded_float(self.curve[i + 1].x, CONTROL_POINT_X_SCALE);
+            let encoded_y = (self.curve[i].y * CONTROL_POINT_Y_SCALE).round() as i32;
+            let encoded_y_next = (self.curve[i + 1].y * CONTROL_POINT_Y_SCALE).round() as i32;
             if encoded_x == encoded_x_next && encoded_y != encoded_y_next {
                 return false;
             }
         }
-        self.curve.iter().all(|p| p.is_valid()) && self.mix.is_valid()
+        self.mix.is_valid()
     }
 
     /// Returns a reference to the control points defining the curve.
@@ -184,7 +245,8 @@ pub struct DynamicMetadata {
     pub rules: Vec<ToneMappingRule>,
 }
 
-/// Result of a SMPTE ST 2094-50 serialization for C++ wrapping, containing the serialized bytes or an error message.
+/// Result of a SMPTE ST 2094-50 serialization for C++ wrapping, containing the serialized bytes or
+/// an error message.
 pub struct ToSt209450Result {
     /// True if the serialization was successful, false otherwise.
     pub success: bool,
@@ -218,9 +280,8 @@ pub fn is_valid_ffi(metadata: &DynamicMetadata) -> bool {
     metadata.is_valid()
 }
 
-
-
-/// Result of a SMPTE ST 2094-50 deserialization for C++ wrapping, containing the parsed metadata or an error message.
+/// Result of a SMPTE ST 2094-50 deserialization for C++ wrapping, containing the parsed metadata or
+/// an error message.
 #[repr(C)]
 pub struct FromSt209450Result {
     /// True if deserialization was successful, false otherwise.
@@ -252,7 +313,8 @@ pub fn from_st209450_ffi(data: &[u8]) -> FromSt209450Result {
     }
 }
 
-/// A generic result structure for C++ wrapping representing success or failure with an error message.
+/// A generic result structure for C++ wrapping representing success or failure with an error
+/// message.
 pub struct SimpleResult {
     /// True if the operation was successful, false otherwise.
     pub success: bool,
@@ -286,33 +348,41 @@ pub fn dynamic_metadata_populate_pchip_slopes_ffi(metadata: &mut DynamicMetadata
 }
 
 impl DynamicMetadata {
-    /// Returns true if the metadata satisfies all mandatory parameter constraints in SMPTE ST 2094-50,
-    /// including constraints required for serialization.
+    /// Returns true if the metadata satisfies all mandatory parameter constraints in SMPTE ST
+    /// 2094-50, including constraints required for serialization.
     pub fn is_valid(&self) -> bool {
         // SMPTE ST 2094-50, section 6.1.2.
-        if self.hdr_reference_white <= 0.0 || self.hdr_reference_white > 10000.0 {
+        if !(self.hdr_reference_white > 0.0 && self.hdr_reference_white <= MAX_HDR_REFERENCE_WHITE)
+        {
             return false;
         }
-        let encoded_hdr_reference_white = encoded_float(self.hdr_reference_white, 5.0);
+        let encoded_hdr_reference_white =
+            encoded_float(self.hdr_reference_white, HDR_REFERENCE_WHITE_SCALE);
         if encoded_hdr_reference_white == 0 {
             return false;
         }
+        if !self.has_adaptive_tone_map_flag {
+            return true;
+        }
         // SMPTE ST 2094-50, section 6.2.2.
-        if !(0.0..=6.0).contains(&self.baseline_hdr_headroom_log2) {
+        if !(MIN_HDR_HEADROOM_LOG2..=MAX_HDR_HEADROOM_LOG2)
+            .contains(&self.baseline_hdr_headroom_log2)
+        {
             return false;
         }
-        let encoded_baseline = encoded_float(self.baseline_hdr_headroom_log2, 10000.0);
-        if self.rules.len() > 4 {
+        let encoded_baseline = encoded_float(self.baseline_hdr_headroom_log2, HDR_HEADROOM_SCALE);
+        if self.rules.len() > MAX_RULES_SIZE {
             return false;
         }
         for i in 0..self.rules.len() {
-            let encoded_alt = encoded_float(self.rules[i].alternate_hdr_headroom_log2, 10000.0);
+            let encoded_alt =
+                encoded_float(self.rules[i].alternate_hdr_headroom_log2, HDR_HEADROOM_SCALE);
             if encoded_alt == encoded_baseline {
                 return false;
             }
             if i > 0 {
                 let alt_prev = self.rules[i - 1].alternate_hdr_headroom_log2;
-                let encoded_alt_prev = encoded_float(alt_prev, 10000.0);
+                let encoded_alt_prev = encoded_float(alt_prev, HDR_HEADROOM_SCALE);
                 if encoded_alt_prev >= encoded_alt {
                     return false;
                 }
@@ -324,7 +394,9 @@ impl DynamicMetadata {
 
         // SMPTE ST 2094-50, section 6.2.2.
         // Check triangle area and interior point.
-        let c = self.gain_application_space_chromaticities.map(|c| encode_decode_float(c, 50000.0));
+        let c = self
+            .gain_application_space_chromaticities
+            .map(|c| encode_decode_float(c, CHROMATICITY_SCALE));
         let (xr, yr) = (c[0], c[1]);
         let (xg, yg) = (c[2], c[3]);
         let (xb, yb) = (c[4], c[5]);
@@ -341,7 +413,7 @@ impl DynamicMetadata {
         let l3 = 1.0 - l1 - l2;
         // Check that the white point is inside or very close to the boundary of
         // the RGB triangle.
-        if l1 <= 0.0 || l2 <= 0.0 || l3 <= 0.0 {
+        if !(l1 > 0.0 && l2 > 0.0 && l3 > 0.0) {
             return false;
         }
 
@@ -387,11 +459,12 @@ impl DynamicMetadata {
         self.rules.push(rule);
     }
 
-    /// Implements section C.3.8 of SMPTE ST 2094-50, populating rules using Reference White Tone Mapping (RWTM).
+    /// Implements section C.3.8 of SMPTE ST 2094-50, populating rules using Reference White Tone
+    /// Mapping (RWTM).
     fn populate_using_rwtm(&mut self) {
         self.has_adaptive_tone_map_flag = true;
         self.use_reference_white_tone_mapping_flag = true;
-        self.gain_application_space_chromaticities = GAIN_APPLICATION_SPACE_CHROMATICITIES[2];
+        self.gain_application_space_chromaticities = CHROMATICITIES_REC2020;
 
         if self.baseline_hdr_headroom_log2 == 0.0 {
             self.rules.clear();
@@ -402,7 +475,8 @@ impl DynamicMetadata {
         self.rules.resize(2, ToneMappingRule::default());
         self.rules[0].alternate_hdr_headroom_log2 = 0.0;
         self.rules[1].alternate_hdr_headroom_log2 = (8.0f32 / 3.0f32).log2()
-            * (self.baseline_hdr_headroom_log2 / (1000.0f32 / 203.0f32).log2()).min(1.0);
+            * (self.baseline_hdr_headroom_log2 / (1000.0f32 / DEFAULT_HDR_REFERENCE_WHITE).log2())
+                .min(1.0);
 
         for (a, rule) in self.rules.iter_mut().enumerate() {
             // Use maxRGB for applying the curve.
@@ -416,7 +490,9 @@ impl DynamicMetadata {
                 1.0
             } else {
                 1.0 - 0.5
-                    * (self.baseline_hdr_headroom_log2 / (1000.0f32 / 203.0f32).log2()).min(1.0)
+                    * (self.baseline_hdr_headroom_log2
+                        / (1000.0f32 / DEFAULT_HDR_REFERENCE_WHITE).log2())
+                    .min(1.0)
             };
 
             // Compute the Bezier control points using Formula (C.3).
@@ -503,13 +579,21 @@ impl DynamicMetadata {
         writer.write(0, 6); // reserved
 
         if self.hdr_reference_white != DEFAULT_HDR_REFERENCE_WHITE {
-            if !(0.0..=10000.0).contains(&self.hdr_reference_white) {
+            if !(self.hdr_reference_white > 0.0
+                && self.hdr_reference_white <= MAX_HDR_REFERENCE_WHITE)
+            {
                 return Err(format!(
-                    "hdr_reference_white: {} is out of range (0, 10000]",
+                    "hdr_reference_white: {} is out of range (0, {}]",
+                    self.hdr_reference_white, MAX_HDR_REFERENCE_WHITE
+                ));
+            }
+            if encoded_float(self.hdr_reference_white, HDR_REFERENCE_WHITE_SCALE) == 0 {
+                return Err(format!(
+                    "hdr_reference_white: {} rounds to 0 when encoded",
                     self.hdr_reference_white
                 ));
             }
-            writer.write_float(self.hdr_reference_white * 5.0);
+            writer.write_float(self.hdr_reference_white * HDR_REFERENCE_WHITE_SCALE);
         }
 
         if !self.has_adaptive_tone_map_flag {
@@ -519,13 +603,16 @@ impl DynamicMetadata {
         // smpte_st_2094_50_adaptive_tone_map()
 
         // baseline_hdr_headroom
-        if !(0.0..=6.0).contains(&self.baseline_hdr_headroom_log2) {
+        if !(MIN_HDR_HEADROOM_LOG2..=MAX_HDR_HEADROOM_LOG2)
+            .contains(&self.baseline_hdr_headroom_log2)
+        {
             return Err(format!(
-                "baseline_hdr_headroom_log2: {} is out of range [0, 6]",
-                self.baseline_hdr_headroom_log2
+                "baseline_hdr_headroom_log2: {} is out of range [{}, {}]",
+                self.baseline_hdr_headroom_log2, MIN_HDR_HEADROOM_LOG2, MAX_HDR_HEADROOM_LOG2
             ));
         }
-        writer.write_float(self.baseline_hdr_headroom_log2 * 10000.0);
+        let encoded_baseline = encoded_float(self.baseline_hdr_headroom_log2, HDR_HEADROOM_SCALE);
+        writer.write_float(self.baseline_hdr_headroom_log2 * HDR_HEADROOM_SCALE);
         // use_reference_white_tone_mapping_flag
         writer.write_bit(self.use_reference_white_tone_mapping_flag);
         if self.use_reference_white_tone_mapping_flag {
@@ -536,8 +623,9 @@ impl DynamicMetadata {
         // num_alternate_images
         if self.rules.len() > MAX_RULES_SIZE {
             return Err(format!(
-                "num_alternate_images: {} is out of range [0, 4]",
-                self.rules.len()
+                "num_alternate_images: {} is out of range [0, {}]",
+                self.rules.len(),
+                MAX_RULES_SIZE
             ));
         }
         writer.write(self.rules.len() as u16, 3);
@@ -571,38 +659,68 @@ impl DynamicMetadata {
                         r
                     ));
                 }
-                writer.write_float(r * MIX_PARAM_SCALE);
+                writer.write_float(r * CHROMATICITY_SCALE);
             }
         }
 
+        let mut prev_encoded_alt: Option<u16> = None;
         for (a, rule) in self.rules.iter().enumerate() {
             // alternate_hdr_headrooms[a]
-            if rule.alternate_hdr_headroom_log2 < 0.0 || rule.alternate_hdr_headroom_log2 > 6.0 {
+            if !(MIN_HDR_HEADROOM_LOG2..=MAX_HDR_HEADROOM_LOG2)
+                .contains(&rule.alternate_hdr_headroom_log2)
+            {
                 return Err(format!(
-                    "alternate_hdr_headroom_log2: {} is out of range [0, 6] for alternate image {}",
-                    rule.alternate_hdr_headroom_log2, a
+                    "alternate_hdr_headroom_log2: {} is out of range [{}, {}] for alternate image {}",
+                    rule.alternate_hdr_headroom_log2,
+                    MIN_HDR_HEADROOM_LOG2,
+                    MAX_HDR_HEADROOM_LOG2,
+                    a
                 ));
             }
-            writer.write_float(rule.alternate_hdr_headroom_log2 * 10000.0);
+            let encoded_alt = encoded_float(rule.alternate_hdr_headroom_log2, HDR_HEADROOM_SCALE);
+            if encoded_alt == encoded_baseline {
+                return Err(format!(
+                    "alternate_hdr_headroom_log2: {} equals baseline_hdr_headroom_log2: {} for alternate image {}",
+                    rule.alternate_hdr_headroom_log2, self.baseline_hdr_headroom_log2, a
+                ));
+            }
+            if let Some(prev) = prev_encoded_alt {
+                if encoded_alt <= prev {
+                    return Err(format!(
+                        "alternate_hdr_headroom_log2: {} is not strictly greater than previous alternate_hdr_headroom_log2: {} for alternate image {}",
+                        rule.alternate_hdr_headroom_log2,
+                        self.rules[a - 1].alternate_hdr_headroom_log2,
+                        a
+                    ));
+                }
+            }
+            prev_encoded_alt = Some(encoded_alt);
+            writer.write_float(rule.alternate_hdr_headroom_log2 * HDR_HEADROOM_SCALE);
 
             // smpte_st_2094_50_component_mixing(a)
             if a == 0 || !has_common_mix_params_flag {
                 let mix = &rule.mix;
+                let mix_params =
+                    [mix.rgb[0], mix.rgb[1], mix.rgb[2], mix.max, mix.min, mix.component];
+                let mut max_c = 0.0f32;
+                for &c in &mix_params {
+                    if !(0.0..=1.0).contains(&c) {
+                        return Err(format!("mix component {} is out of range [0, 1]", c));
+                    }
+                    max_c = max_c.max(c);
+                }
+                if max_c == 0.0 {
+                    return Err(format!(
+                        "mix components must have a positive sum for alternate image {}",
+                        a
+                    ));
+                }
+
                 let component_mixing_type = mix.mix_type();
                 writer.write(component_mixing_type as u16, 2);
                 if component_mixing_type != 3 {
                     writer.write(0, 6);
                 } else {
-                    let mix_params =
-                        [mix.rgb[0], mix.rgb[1], mix.rgb[2], mix.max, mix.min, mix.component];
-                    let mut max_c = 0.0f32;
-                    for &c in &mix_params {
-                        if !(0.0..=1.0).contains(&c) {
-                            return Err(format!("mix component {} is out of range [0, 1]", c));
-                        }
-                        max_c = max_c.max(c);
-                    }
-
                     // normalize and write has_component_mixing_coefficient_flag.
                     for &c in &mix_params {
                         writer.write_bit(c != 0.0);
@@ -628,9 +746,23 @@ impl DynamicMetadata {
                 writer.write((rule.curve.len() - 1) as u16, 5);
                 writer.write_bit(rule.use_pchip_slope);
                 writer.write(0, 2);
-                for point in rule.curve.iter() {
+                for (c, point) in rule.curve.iter().enumerate() {
+                    if !(MIN_CONTROL_POINT_X..=MAX_CONTROL_POINT_X).contains(&point.x) {
+                        return Err(format!(
+                            "gain_curve_control_points_x: {} is out of range [{}, {}] for alternate image {}",
+                            point.x, MIN_CONTROL_POINT_X, MAX_CONTROL_POINT_X, a
+                        ));
+                    }
+                    if c > 0 && point.x < rule.curve[c - 1].x {
+                        return Err(format!(
+                            "gain_curve_control_points_x: {} is less than previous x: {} for alternate image {}",
+                            point.x,
+                            rule.curve[c - 1].x,
+                            a
+                        ));
+                    }
                     // gain_curve_control_points_x[a][c]
-                    writer.write_float(point.x * 1000.0);
+                    writer.write_float(point.x * CONTROL_POINT_X_SCALE);
                 }
             }
 
@@ -641,7 +773,14 @@ impl DynamicMetadata {
                     -1.0
                 };
 
+            let mut prev_encoded_x_y: Option<(u16, u16)> = None;
             for point in rule.curve.iter() {
+                if !(MIN_CONTROL_POINT_Y..=MAX_CONTROL_POINT_Y).contains(&point.y) {
+                    return Err(format!(
+                        "gain_curve_control_points_y: {} is out of range [{}, {}] for alternate image {}",
+                        point.y, MIN_CONTROL_POINT_Y, MAX_CONTROL_POINT_Y, a
+                    ));
+                }
                 let y_sign = if point.y >= 0.0 { 1.0 } else { -1.0 };
                 if y_sign != expected_y_sign && point.y.abs() > 1e-6 {
                     return Err(format!(
@@ -649,14 +788,32 @@ impl DynamicMetadata {
                         expected_y_sign, rule.alternate_hdr_headroom_log2, self.baseline_hdr_headroom_log2, a, point.x, point.y
                     ));
                 }
+                let encoded_x = encoded_float(point.x, CONTROL_POINT_X_SCALE);
+                let encoded_y = encoded_float(point.y, CONTROL_POINT_Y_SCALE);
+                if let Some((prev_x, prev_y)) = prev_encoded_x_y {
+                    if encoded_x == prev_x && encoded_y != prev_y {
+                        return Err(format!(
+                            "gain_curve_control_points_y differs for equal encoded x ({}) in alternate image {}",
+                            point.x, a
+                        ));
+                    }
+                }
+                prev_encoded_x_y = Some((encoded_x, encoded_y));
                 // gain_curve_control_points_y[a][c]
-                writer.write_float(point.y * y_sign * 10000.0);
+                writer.write_float(point.y * y_sign * CONTROL_POINT_Y_SCALE);
             }
 
             if !rule.use_pchip_slope {
                 for point in rule.curve.iter() {
+                    if !point.m.is_finite() {
+                        return Err(format!(
+                            "gain_curve_control_points_m: {} is not finite for alternate image {}",
+                            point.m, a
+                        ));
+                    }
                     // gain_curve_control_points_theta[a][c]
-                    writer.write_float((point.m.atan() + PI / 2.0) * 36000.0 / PI);
+                    writer
+                        .write_float((point.m.atan() + PI / 2.0) * CONTROL_POINT_THETA_SCALE / PI);
                 }
             }
         }
@@ -672,7 +829,7 @@ impl DynamicMetadata {
         reader.skip(3)?; // application_version
         let minimum_application_version = reader.read_literal(3)?;
         reader.skip(2)?; // reserved
-        if minimum_application_version > 0 {
+        if minimum_application_version > MINIMUM_APPLICATION_VERSION {
             return Err("Unsupported minimum_application_version".to_string());
         }
 
@@ -682,18 +839,21 @@ impl DynamicMetadata {
 
         if has_custom_hdr_ref_white_flag {
             let hdr_ref_white_scaled = reader.read_literal(16)?;
-            metadata.hdr_reference_white = (hdr_ref_white_scaled as f32).clamp(1.0, 50000.0) / 5.0;
+            metadata.hdr_reference_white = (hdr_ref_white_scaled as f32)
+                .clamp(MIN_ENCODED_HDR_REFERENCE_WHITE, MAX_ENCODED_HDR_REFERENCE_WHITE)
+                / HDR_REFERENCE_WHITE_SCALE;
         } else {
-            metadata.hdr_reference_white = 203.0;
+            metadata.hdr_reference_white = DEFAULT_HDR_REFERENCE_WHITE;
         }
 
         if !metadata.has_adaptive_tone_map_flag {
             return Ok(metadata);
         }
 
-        let baseline_hdr_headroom_log2_scaled = reader.read_literal(16)?;
+        let baseline_hdr_headroom_log2_scaled =
+            reader.read_literal(16)?.min(MAX_ENCODED_HDR_HEADROOM);
         metadata.baseline_hdr_headroom_log2 =
-            (baseline_hdr_headroom_log2_scaled as f32).min(60000.0) / 10000.0;
+            baseline_hdr_headroom_log2_scaled as f32 / HDR_HEADROOM_SCALE;
         metadata.use_reference_white_tone_mapping_flag = reader.read_bit()?;
         if metadata.use_reference_white_tone_mapping_flag {
             reader.skip(7)?;
@@ -712,7 +872,7 @@ impl DynamicMetadata {
             for r in 0..8 {
                 let scaled = reader.read_literal(16)?;
                 metadata.gain_application_space_chromaticities[r] =
-                    (scaled as f32).min(50000.0) / 50000.0;
+                    (scaled as f32).min(CHROMATICITY_SCALE) / CHROMATICITY_SCALE;
             }
         } else {
             metadata.gain_application_space_chromaticities =
@@ -722,12 +882,29 @@ impl DynamicMetadata {
         let mut mix_params_0 = [0.0; NUM_MIX_PARAMS];
         let mut num_pts_m1_0 = 0;
         let mut use_pchip_slope_0 = false;
-        let mut curve_x_0 = Vec::<f32>::new();
+        let mut curve_x_0_scaled = Vec::<i32>::new();
 
+        let mut prev_alt_scaled: Option<i32> = None;
         for a in 0..num_alternate_images {
-            let alternate_hdr_headroom_log2_scaled = reader.read_literal(16)?;
+            let alternate_hdr_headroom_log2_scaled =
+                reader.read_literal(16)?.min(MAX_ENCODED_HDR_HEADROOM);
+            if alternate_hdr_headroom_log2_scaled == baseline_hdr_headroom_log2_scaled {
+                return Err(format!(
+                    "alternate_hdr_headroom_log2 equals baseline_hdr_headroom_log2 ({}) for alternate image {}",
+                    metadata.baseline_hdr_headroom_log2, a
+                ));
+            }
+            if let Some(prev) = prev_alt_scaled {
+                if alternate_hdr_headroom_log2_scaled <= prev {
+                    return Err(format!(
+                        "alternate_hdr_headroom_log2 is not strictly increasing for alternate image {}",
+                        a
+                    ));
+                }
+            }
+            prev_alt_scaled = Some(alternate_hdr_headroom_log2_scaled);
             metadata.rules[a].alternate_hdr_headroom_log2 =
-                (alternate_hdr_headroom_log2_scaled as f32).min(60000.0) / 10000.0;
+                alternate_hdr_headroom_log2_scaled as f32 / HDR_HEADROOM_SCALE;
 
             let mix_params;
             if a == 0 || !has_common_mix_params_flag {
@@ -740,7 +917,7 @@ impl DynamicMetadata {
                     0 => [0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
                     1 => [0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
                     2 => {
-                        let kw = (0.5 / 3.0) as f32;
+                        let kw = MIX_TYPE_2_RGB_WEIGHT;
                         [kw, kw, kw, 0.5, 0.0, 0.0]
                     }
                     _ => {
@@ -780,28 +957,36 @@ impl DynamicMetadata {
             };
 
             let num_pts_m1;
+            let mut curve_x_scaled = Vec::<i32>::new();
             if a == 0 || !has_common_curve_params_flag {
                 num_pts_m1 = reader.read_literal(5)? as usize;
                 metadata.rules[a].use_pchip_slope = reader.read_bit()?;
                 reader.skip(2)?;
                 metadata.rules[a].curve.resize(num_pts_m1 + 1, ControlPoint::default());
-                for pt in metadata.rules[a].curve.iter_mut() {
-                    let x_scaled = reader.read_literal(16)?;
-                    pt.x = (x_scaled as f32).min(64000.0) / 1000.0;
+                curve_x_scaled.reserve(num_pts_m1 + 1);
+                for (i, pt) in metadata.rules[a].curve.iter_mut().enumerate() {
+                    let x_scaled = reader.read_literal(16)?.min(MAX_ENCODED_CONTROL_POINT_X);
+                    if i > 0 && x_scaled < curve_x_scaled[i - 1] {
+                        return Err(format!(
+                            "gain_curve_control_points_x is not non-decreasing for alternate image {}",
+                            a
+                        ));
+                    }
+                    curve_x_scaled.push(x_scaled);
+                    pt.x = x_scaled as f32 / CONTROL_POINT_X_SCALE;
                 }
                 if a == 0 {
                     num_pts_m1_0 = num_pts_m1;
                     use_pchip_slope_0 = metadata.rules[a].use_pchip_slope;
-                    for point in metadata.rules[a].curve.iter() {
-                        curve_x_0.push(point.x);
-                    }
+                    curve_x_0_scaled = curve_x_scaled.clone();
                 }
             } else {
                 num_pts_m1 = num_pts_m1_0;
                 metadata.rules[a].use_pchip_slope = use_pchip_slope_0;
                 metadata.rules[a].curve.resize(num_pts_m1 + 1, ControlPoint::default());
-                for (i, x) in curve_x_0.iter().enumerate() {
-                    metadata.rules[a].curve[i].x = *x;
+                curve_x_scaled = curve_x_0_scaled.clone();
+                for (i, &x_scaled) in curve_x_scaled.iter().enumerate() {
+                    metadata.rules[a].curve[i].x = x_scaled as f32 / CONTROL_POINT_X_SCALE;
                 }
             }
 
@@ -812,15 +997,30 @@ impl DynamicMetadata {
             } else {
                 -1.0
             };
+            let mut prev_y_scaled: Option<i32> = None;
             for i in 0..=num_pts_m1 {
-                let y_scaled = reader.read_literal(16)?;
-                metadata.rules[a].curve[i].y = (y_scaled as f32).min(60000.0) / 10000.0 * sign;
+                let y_scaled = reader.read_literal(16)?.min(MAX_ENCODED_CONTROL_POINT_Y);
+                if let Some(prev_y) = prev_y_scaled {
+                    if curve_x_scaled[i] == curve_x_scaled[i - 1] && y_scaled != prev_y {
+                        return Err(format!(
+                            "gain_curve_control_points_y differs for equal x in alternate image {}",
+                            a
+                        ));
+                    }
+                }
+                prev_y_scaled = Some(y_scaled);
+                metadata.rules[a].curve[i].y = y_scaled as f32 / CONTROL_POINT_Y_SCALE * sign;
             }
             if !metadata.rules[a].use_pchip_slope {
                 for i in 0..=num_pts_m1 {
                     let theta_scaled = reader.read_literal(16)?;
-                    metadata.rules[a].curve[i].m =
-                        ((theta_scaled.clamp(1, 35999) as f32) * PI / 36000.0 - PI / 2.0).tan();
+                    metadata.rules[a].curve[i].m = ((theta_scaled
+                        .clamp(MIN_ENCODED_CONTROL_POINT_THETA, MAX_ENCODED_CONTROL_POINT_THETA)
+                        as f32)
+                        * PI
+                        / CONTROL_POINT_THETA_SCALE
+                        - PI / 2.0)
+                        .tan();
                 }
             }
         }
@@ -936,89 +1136,120 @@ impl<'a> BitReader<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use googletest::prelude::*;
+
+    pub(crate) fn make_metadata(baseline: f32, rules: Vec<ToneMappingRule>) -> DynamicMetadata {
+        DynamicMetadata {
+            has_adaptive_tone_map_flag: true,
+            hdr_reference_white: DEFAULT_HDR_REFERENCE_WHITE,
+            baseline_hdr_headroom_log2: baseline,
+            gain_application_space_chromaticities: CHROMATICITIES_REC2020,
+            rules,
+            ..Default::default()
+        }
+    }
+
+    fn make_rule(alt_headroom: f32, pts: &[(f32, f32)]) -> ToneMappingRule {
+        ToneMappingRule {
+            alternate_hdr_headroom_log2: alt_headroom,
+            mix: ComponentMix { max: 1.0, ..Default::default() },
+            curve: pts.iter().map(|&(x, y)| ControlPoint { x, y, m: 0.0 }).collect(),
+            use_pchip_slope: true,
+        }
+    }
+
+    fn encode_raw_stream(
+        baseline_scaled: u16,
+        has_common_curve: bool,
+        rules: &[(u16, &[u16], &[u16])],
+    ) -> Vec<u8> {
+        let mut writer = BitWriter::new();
+        writer.write(0, 8); // application_version, minimum_application_version, reserved
+        writer.write_bit(false); // has_custom_hdr_reference_white_flag
+        writer.write_bit(true); // has_adaptive_tone_map_flag
+        writer.write(0, 6); // reserved
+        writer.write(baseline_scaled, 16);
+        writer.write_bit(false); // use_reference_white_tone_mapping_flag
+        writer.write(rules.len() as u16, 3);
+        writer.write(2, 2); // Rec. 2020 chromaticities
+        writer.write_bit(false); // has_common_mix_params_flag
+        writer.write_bit(has_common_curve);
+        for (a, &(alt_scaled, xs, ys)) in rules.iter().enumerate() {
+            writer.write(alt_scaled, 16);
+            writer.write(0, 2); // component_mixing_type = 0 (maxRGB)
+            writer.write(0, 6);
+            if a == 0 || !has_common_curve {
+                writer.write((xs.len() - 1) as u16, 5);
+                writer.write_bit(true); // use_pchip_slope
+                writer.write(0, 2);
+                for &x in xs {
+                    writer.write(x, 16);
+                }
+            }
+            for &y in ys {
+                writer.write(y, 16);
+            }
+        }
+        writer.get_data()
+    }
 
     #[gtest]
     fn test_valid_metadata() {
         let metadata = DynamicMetadata {
             hdr_reference_white: 1000.0,
-            baseline_hdr_headroom_log2: 2.0,
             gain_application_space_chromaticities: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.3, 0.3],
-            ..Default::default()
+            ..make_metadata(2.0, vec![])
         };
         expect_true!(metadata.is_valid());
     }
 
     #[gtest]
     fn test_invalid_reference_white() {
-        let mut metadata = DynamicMetadata {
-            hdr_reference_white: 0.0,
-            baseline_hdr_headroom_log2: 2.0,
-            gain_application_space_chromaticities: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.3, 0.3],
-            ..Default::default()
-        };
-        expect_false!(metadata.is_valid());
-
-        metadata.hdr_reference_white = 10001.0;
-        expect_false!(metadata.is_valid());
+        let mut metadata =
+            DynamicMetadata { has_adaptive_tone_map_flag: false, ..make_metadata(2.0, vec![]) };
+        for invalid in [
+            0.0,
+            0.05,
+            -1.0,
+            MAX_HDR_REFERENCE_WHITE + 1.0,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ] {
+            metadata.hdr_reference_white = invalid;
+            expect_false!(metadata.is_valid());
+            expect_true!(metadata.to_st2094_50().is_err());
+        }
     }
 
     #[gtest]
     fn test_white_point_outside() {
         let metadata = DynamicMetadata {
-            hdr_reference_white: 1000.0,
-            baseline_hdr_headroom_log2: 2.0,
             gain_application_space_chromaticities: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.6, 0.6],
-            ..Default::default()
+            ..make_metadata(2.0, vec![])
         };
         expect_false!(metadata.is_valid());
     }
 
     #[gtest]
     fn test_tone_mapping_rule_invalid_curve_x_order() {
-        let rule = ToneMappingRule {
-            alternate_hdr_headroom_log2: 1.0,
-            curve: vec![
-                ControlPoint { x: 2.0, y: 1.0, m: 0.0 },
-                ControlPoint { x: 1.0, y: 2.0, m: 0.0 }, // x decreases
-            ],
-            ..Default::default()
-        };
-        expect_false!(rule.is_valid());
+        // x decreases
+        expect_false!(make_rule(1.0, &[(2.0, 1.0), (1.0, 2.0)]).is_valid());
     }
 
     #[gtest]
     fn test_tone_mapping_rule_invalid_curve_same_x_different_y() {
-        let rule = ToneMappingRule {
-            alternate_hdr_headroom_log2: 1.0,
-            curve: vec![
-                ControlPoint { x: 1.0, y: 1.0, m: 0.0 },
-                ControlPoint { x: 1.0, y: 2.0, m: 0.0 }, // Same x, different y
-            ],
-            ..Default::default()
-        };
-        expect_false!(rule.is_valid());
+        // Same x, different y
+        expect_false!(make_rule(1.0, &[(1.0, 1.0), (1.0, 2.0)]).is_valid());
+        // Same x, opposite-sign y with equal magnitude.
+        expect_false!(make_rule(1.0, &[(1.0, -1.0), (1.0, 1.0)]).is_valid());
     }
 
     #[gtest]
     fn test_gain_curve_sign_should_constraint() {
-        let mut metadata = DynamicMetadata {
-            hdr_reference_white: 1000.0,
-            baseline_hdr_headroom_log2: 2.0,
-            gain_application_space_chromaticities: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.3, 0.3],
-            ..Default::default()
-        };
-
-        let rule = ToneMappingRule {
-            alternate_hdr_headroom_log2: 3.0,
-            mix: ComponentMix { max: 1.0, ..Default::default() },
-            curve: vec![ControlPoint { x: 1.0, y: -0.1, m: 0.0 }],
-            ..Default::default()
-        };
-        metadata.rules.push(rule);
-
+        let metadata = make_metadata(2.0, vec![make_rule(3.0, &[(1.0, -0.1)])]);
         expect_false!(metadata.is_valid());
     }
 
@@ -1027,15 +1258,304 @@ mod tests {
         // baseline = 2.0 -> encoded = 20000
         // alt = 2.000001 -> encoded = 20000
         // They should be considered equal and thus invalid.
-        let mut metadata = DynamicMetadata {
-            hdr_reference_white: 1000.0,
-            baseline_hdr_headroom_log2: 2.0,
-            gain_application_space_chromaticities: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.3, 0.3],
+        let metadata = make_metadata(2.0, vec![make_rule(2.000001, &[(1.0, 0.0)])]);
+        expect_false!(metadata.is_valid());
+        expect_true!(metadata.to_st2094_50().is_err());
+    }
+
+    #[gtest]
+    fn test_gain_application_space_chromaticities_presets() {
+        for (expected_mode, &chrom) in GAIN_APPLICATION_SPACE_CHROMATICITIES.iter().enumerate() {
+            let metadata = DynamicMetadata {
+                gain_application_space_chromaticities: chrom,
+                ..make_metadata(2.0, vec![])
+            };
+            expect_true!(metadata.is_valid());
+            expect_eq!(metadata.gain_application_space_chromaticities_mode(), expected_mode as i32);
+        }
+    }
+
+    #[gtest]
+    fn test_tone_mapping_rule_non_finite_slopes() {
+        for bad_slope in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut rule = ToneMappingRule {
+                use_pchip_slope: false,
+                ..make_rule(3.0, &[(0.0, 0.0), (1.0, 0.5)])
+            };
+            rule.curve[1].m = bad_slope;
+            expect_false!(rule.is_valid());
+
+            let mut metadata = make_metadata(2.0, vec![rule.clone()]);
+            expect_false!(metadata.is_valid());
+            expect_true!(metadata.to_st2094_50().is_err());
+
+            // When use_pchip_slope is true, slopes are recomputed via PCHIP and ignored.
+            rule.use_pchip_slope = true;
+            expect_true!(rule.is_valid());
+            metadata.rules[0].use_pchip_slope = true;
+            expect_true!(metadata.is_valid());
+            expect_true!(metadata.to_st2094_50().is_ok());
+        }
+    }
+
+    #[gtest]
+    fn test_to_st2094_50_rejects_non_finite_fields() {
+        let valid_metadata = || {
+            let mut rule = ToneMappingRule {
+                use_pchip_slope: false,
+                ..make_rule(3.0, &[(0.0, 0.0), (1.0, 0.5)])
+            };
+            rule.curve[0].m = 0.5;
+            rule.curve[1].m = 0.5;
+            make_metadata(2.0, vec![rule])
+        };
+
+        for non_finite in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut m = valid_metadata();
+            m.baseline_hdr_headroom_log2 = non_finite;
+            expect_false!(m.is_valid());
+            expect_true!(m.to_st2094_50().is_err());
+
+            let mut m = valid_metadata();
+            m.rules[0].alternate_hdr_headroom_log2 = non_finite;
+            expect_false!(m.is_valid());
+            expect_true!(m.to_st2094_50().is_err());
+
+            let mut m = valid_metadata();
+            m.rules[0].mix = ComponentMix { rgb: [non_finite; 3], max: 0.5, ..Default::default() };
+            expect_false!(m.is_valid());
+            expect_true!(m.to_st2094_50().is_err());
+
+            let mut m = valid_metadata();
+            m.rules[0].curve[1].x = non_finite;
+            expect_false!(m.is_valid());
+            expect_true!(m.to_st2094_50().is_err());
+
+            let mut m = valid_metadata();
+            m.rules[0].curve[1].y = non_finite;
+            expect_false!(m.is_valid());
+            expect_true!(m.to_st2094_50().is_err());
+        }
+    }
+
+    /// Returns the mix of the first rule after serializing and deserializing a single-rule metadata
+    /// using `mix`.
+    fn mix_round_trip(mix: ComponentMix) -> ComponentMix {
+        let metadata = make_metadata(
+            DEFAULT_BASELINE_HDR_HEADROOM_LOG2,
+            vec![ToneMappingRule { mix, ..make_rule(1.0, &[(1.0, 0.5)]) }],
+        );
+        let data = metadata.to_st2094_50().unwrap();
+        DynamicMetadata::from_st2094_50(&data).unwrap().rules[0].mix
+    }
+
+    #[gtest]
+    fn test_mix_type() {
+        let max_rgb = ComponentMix { max: 1.0, ..Default::default() };
+        expect_eq!(max_rgb.mix_type(), 0);
+        let component = ComponentMix { component: 1.0, ..Default::default() };
+        expect_eq!(component.mix_type(), 1);
+        let type_2 =
+            ComponentMix { rgb: [MIX_TYPE_2_RGB_WEIGHT; 3], max: 0.5, ..Default::default() };
+        expect_eq!(type_2.mix_type(), 2);
+        // Equal R, G and B weights with max = 0.5 are not type 2 unless the weights are 1/6.
+        let max_rgb_scaled = ComponentMix { max: 0.5, ..Default::default() };
+        expect_eq!(max_rgb_scaled.mix_type(), 3);
+        let equal_rgb = ComponentMix { rgb: [0.25; 3], max: 0.5, ..Default::default() };
+        expect_eq!(equal_rgb.mix_type(), 3);
+    }
+
+    #[gtest]
+    fn test_mix_round_trip_preserves_type_2() {
+        let mix = ComponentMix { rgb: [MIX_TYPE_2_RGB_WEIGHT; 3], max: 0.5, ..Default::default() };
+        expect_eq!(mix_round_trip(mix), mix);
+    }
+
+    #[gtest]
+    fn test_mix_round_trip_scaled_max_rgb() {
+        // Mixes are normalized by their sum, so this is equivalent to max(R, G, B) alone.
+        let mix = ComponentMix { max: 0.5, ..Default::default() };
+        expect_eq!(mix_round_trip(mix), ComponentMix { max: 1.0, ..Default::default() });
+    }
+
+    #[gtest]
+    fn test_mix_round_trip_equal_rgb_weights() {
+        let mix = ComponentMix { rgb: [0.25; 3], max: 0.5, ..Default::default() };
+        let decoded = mix_round_trip(mix);
+        // Normalized by the sum of 1.25.
+        for c in decoded.rgb {
+            expect_float_eq!(c, 0.2);
+        }
+        expect_float_eq!(decoded.max, 0.4);
+        expect_eq!(decoded.min, 0.0);
+        expect_eq!(decoded.component, 0.0);
+    }
+
+    #[gtest]
+    fn test_no_adaptive_tone_map_is_valid_and_round_trips() {
+        for hdr_reference_white in [DEFAULT_HDR_REFERENCE_WHITE, 500.0] {
+            let metadata = DynamicMetadata {
+                hdr_reference_white,
+                has_adaptive_tone_map_flag: false,
+                ..Default::default()
+            };
+            expect_true!(metadata.is_valid());
+            let data = metadata.to_st2094_50().unwrap();
+            let decoded = DynamicMetadata::from_st2094_50(&data).unwrap();
+            expect_true!(decoded.is_valid());
+            expect_false!(decoded.has_adaptive_tone_map_flag);
+            expect_eq!(decoded.hdr_reference_white, hdr_reference_white);
+        }
+
+        // Unused adaptive tone mapping fields are ignored when has_adaptive_tone_map_flag is false.
+        let metadata_with_unused_fields = DynamicMetadata {
+            hdr_reference_white: DEFAULT_HDR_REFERENCE_WHITE,
+            has_adaptive_tone_map_flag: false,
+            baseline_hdr_headroom_log2: -1.0,
+            gain_application_space_chromaticities: [0.0; 8],
             ..Default::default()
         };
-        metadata
-            .rules
-            .push(ToneMappingRule { alternate_hdr_headroom_log2: 2.000001, ..Default::default() });
+        expect_true!(metadata_with_unused_fields.is_valid());
+        let data = metadata_with_unused_fields.to_st2094_50().unwrap();
+        let decoded = DynamicMetadata::from_st2094_50(&data).unwrap();
+        expect_true!(decoded.is_valid());
+    }
+
+    #[gtest]
+    fn test_to_st2094_50_rejects_unordered_and_baseline_headrooms() {
+        let invalid_cases = [
+            // Decreasing alternate headrooms (1.5 then 0.0).
+            make_metadata(
+                3.0,
+                vec![make_rule(1.5, &[(1.0, -0.5)]), make_rule(0.0, &[(1.0, -1.0)])],
+            ),
+            // Equal alternate headrooms (exact and via encoding precision rounding).
+            make_metadata(
+                3.0,
+                vec![make_rule(1.0, &[(1.0, -0.5)]), make_rule(1.0, &[(1.0, -0.5)])],
+            ),
+            make_metadata(
+                3.0,
+                vec![make_rule(1.0, &[(1.0, -0.5)]), make_rule(1.00001, &[(1.0, -0.5)])],
+            ),
+            // Alternate headroom equal to baseline.
+            make_metadata(2.0, vec![make_rule(2.0, &[(1.0, 0.0)])]),
+        ];
+        for metadata in &invalid_cases {
+            expect_false!(metadata.is_valid());
+            expect_true!(metadata.to_st2094_50().is_err());
+        }
+
+        // Valid strictly increasing alternate headrooms serialize and round-trip cleanly.
+        let increasing = make_metadata(
+            3.0,
+            vec![make_rule(0.0, &[(1.0, -1.0)]), make_rule(1.5, &[(1.0, -0.5)])],
+        );
+        expect_true!(increasing.is_valid());
+        let data = increasing.to_st2094_50().unwrap();
+        let decoded = DynamicMetadata::from_st2094_50(&data).unwrap();
+        expect_true!(decoded.is_valid());
+    }
+
+    #[gtest]
+    fn test_from_st2094_50_rejects_unordered_and_baseline_headrooms() {
+        let make_stream = |baseline_scaled: u16, alts: &[u16]| {
+            let rules: Vec<_> =
+                alts.iter().map(|&alt| (alt, &[1000u16][..], &[5000u16][..])).collect();
+            encode_raw_stream(baseline_scaled, false, &rules)
+        };
+
+        for (baseline, alts) in [
+            // Decreasing alternate headrooms (1.5 then 0.0).
+            (30000, &[15000, 0][..]),
+            // Duplicate alternate headrooms (1.5 then 1.5).
+            (30000, &[15000, 15000][..]),
+            // Alternate headroom equal to baseline (2.0).
+            (20000, &[20000][..]),
+            // Out-of-range values that clamp to the same 6.0 ceiling.
+            (65000, &[60000][..]),
+            (20000, &[61000, 62000][..]),
+        ] {
+            expect_true!(DynamicMetadata::from_st2094_50(&make_stream(baseline, alts)).is_err());
+        }
+
+        // Strictly increasing alternate headrooms succeed and are valid.
+        let valid = DynamicMetadata::from_st2094_50(&make_stream(30000, &[0, 15000])).unwrap();
+        expect_true!(valid.is_valid());
+    }
+
+    #[gtest]
+    fn test_to_st2094_50_rejects_zero_mix() {
+        let metadata = make_metadata(
+            DEFAULT_BASELINE_HDR_HEADROOM_LOG2,
+            vec![ToneMappingRule { mix: ComponentMix::default(), ..make_rule(1.0, &[(1.0, 0.5)]) }],
+        );
         expect_false!(metadata.is_valid());
+        expect_true!(metadata.to_st2094_50().is_err());
+    }
+
+    #[gtest]
+    fn test_to_st2094_50_rejects_invalid_curve_points() {
+        let invalid_cases = [
+            // Decreasing x.
+            make_metadata(3.0, vec![make_rule(1.0, &[(2.0, -0.5), (1.0, -0.5)])]),
+            // Slightly decreasing x that rounds to the same encoded value.
+            make_metadata(3.0, vec![make_rule(1.0, &[(1.0001, -0.5), (1.0, -0.5)])]),
+            // Equal x with different y.
+            make_metadata(3.0, vec![make_rule(1.0, &[(1.0, -0.5), (1.0, -0.6)])]),
+            // Distinct float x that round to the same encoded x, with different y.
+            make_metadata(3.0, vec![make_rule(1.0, &[(1.0, -0.5), (1.0001, -0.6)])]),
+            // Shared x across rules (has_common_curve_params_flag = true) where rule 1 violates
+            // equal-x => equal-y even though rule 0 is valid.
+            make_metadata(
+                3.0,
+                vec![
+                    make_rule(0.0, &[(1.0, -0.5), (1.0, -0.5)]),
+                    make_rule(1.5, &[(1.0, -0.5), (1.0, -0.6)]),
+                ],
+            ),
+        ];
+        for metadata in &invalid_cases {
+            expect_false!(metadata.is_valid());
+            expect_true!(metadata.to_st2094_50().is_err());
+        }
+
+        // Duplicate encoded x with equal encoded y is valid and round-trips cleanly.
+        let same_x_same_y =
+            make_metadata(3.0, vec![make_rule(1.0, &[(1.0, -0.5), (1.0001, -0.50001)])]);
+        expect_true!(same_x_same_y.is_valid());
+        let data = same_x_same_y.to_st2094_50().unwrap();
+        let decoded = DynamicMetadata::from_st2094_50(&data).unwrap();
+        expect_true!(decoded.is_valid());
+    }
+
+    #[gtest]
+    fn test_from_st2094_50_rejects_invalid_curve_points() {
+        let invalid_streams = [
+            // Decreasing x.
+            encode_raw_stream(30000, false, &[(10000, &[2000, 1000], &[5000, 5000])]),
+            // Equal x with different y.
+            encode_raw_stream(30000, false, &[(10000, &[1000, 1000], &[5000, 6000])]),
+            // Out-of-range x values that clamp to 64000, with different y.
+            encode_raw_stream(30000, false, &[(10000, &[64500, 65000], &[5000, 6000])]),
+            // Shared curve x (has_common_curve_params_flag = true) where rule 1 has differing y.
+            encode_raw_stream(
+                30000,
+                true,
+                &[(0, &[1000, 1000], &[5000, 5000]), (15000, &[1000, 1000], &[5000, 6000])],
+            ),
+        ];
+        for stream in &invalid_streams {
+            expect_true!(DynamicMetadata::from_st2094_50(stream).is_err());
+        }
+
+        // Equal x with equal clamped y (both 61000 and 62000 clamp to 60000) succeeds and is valid.
+        let valid = DynamicMetadata::from_st2094_50(&encode_raw_stream(
+            30000,
+            false,
+            &[(10000, &[1000, 1000], &[61000, 62000])],
+        ))
+        .unwrap();
+        expect_true!(valid.is_valid());
     }
 }

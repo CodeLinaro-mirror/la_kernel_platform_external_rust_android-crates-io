@@ -12,7 +12,7 @@
 [package]
 edition = "2021"
 name = "libsmpte2094-50"
-version = "0.1.10"
+version = "0.1.11"
 build = false
 autolib = false
 autobins = false
@@ -20,7 +20,6 @@ autoexamples = false
 autotests = false
 autobenches = false
 description = "SMPTE 2094-50 serialization/deserialization and utils"
-homepage = "https://github.com/webmproject/libsmpte2094-50"
 readme = "README.md"
 license = "Apache-2.0"
 repository = "https://github.com/webmproject/libsmpte2094-50"
@@ -43,7 +42,3 @@ optional = true
 
 [dev-dependencies.googletest]
 version = "0.14.3"
-
-[build-dependencies.cxx-build]
-version = "1.0"
-optional = true
