@@ -2,8 +2,9 @@
 
 use crate::cast::As;
 use crate::types::Color;
-use std::cmp::max;
+use core::cmp::max;
 
+pub mod eps;
 pub mod image;
 pub mod pic;
 pub mod string;
@@ -33,7 +34,10 @@ pub trait Pixel: Copy + Sized {
 
 /// Rendering canvas of a QR code image.
 pub trait Canvas: Sized {
+    /// Type of an image pixel.
     type Pixel: Sized;
+
+    /// Type of the finalized image.
     type Image: Sized;
 
     /// Constructs a new canvas of the given dimensions.
@@ -42,6 +46,8 @@ pub trait Canvas: Sized {
     /// Draws a single dark pixel at the (x, y) coordinate.
     fn draw_dark_pixel(&mut self, x: u32, y: u32);
 
+    /// Draws a dark rectangle with dimensions `width`×`height` at the (`left`,
+    /// `top`) coordinate.
     fn draw_dark_rect(&mut self, left: u32, top: u32, width: u32, height: u32) {
         for y in top..(top + height) {
             for x in left..(left + width) {
@@ -77,8 +83,8 @@ impl<'a, P: Pixel> Renderer<'a, P> {
     /// # Panics
     ///
     /// Panics if the length of `content` is not exactly `modules_count * modules_count`.
-    pub fn new(content: &'a [Color], modules_count: usize, quiet_zone: u32) -> Renderer<'a, P> {
-        assert!(modules_count * modules_count == content.len());
+    pub fn new(content: &'a [Color], modules_count: usize, quiet_zone: u32) -> Self {
+        assert_eq!(modules_count * modules_count, content.len());
         Renderer {
             content,
             modules_count: modules_count.as_u32(),
@@ -120,6 +126,14 @@ impl<'a, P: Pixel> Renderer<'a, P> {
         self
     }
 
+    /// Sets the minimum total image width (and thus height) in pixels,
+    /// including the quiet zone if applicable. The renderer will try to find
+    /// the dimension as small as possible, such that each module in the QR code
+    /// has uniform size (no distortion).
+    ///
+    /// For instance, a version 1 QR code has 19 modules across including the
+    /// quiet zone. If we request an image of width ≥200px, we get that each
+    /// module's size should be 11px, so the actual image size will be 209px.
     #[deprecated(since = "0.4.0", note = "use `.min_dimensions(width, width)` instead")]
     pub fn min_width(&mut self, width: u32) -> &mut Self {
         self.min_dimensions(width, width)
@@ -136,8 +150,8 @@ impl<'a, P: Pixel> Renderer<'a, P> {
     pub fn min_dimensions(&mut self, width: u32, height: u32) -> &mut Self {
         let quiet_zone = if self.has_quiet_zone { 2 } else { 0 } * self.quiet_zone;
         let width_in_modules = self.modules_count + quiet_zone;
-        let unit_width = (width + width_in_modules - 1) / width_in_modules;
-        let unit_height = (height + width_in_modules - 1) / width_in_modules;
+        let unit_width = width.div_ceil(width_in_modules);
+        let unit_height = height.div_ceil(width_in_modules);
         self.module_dimensions(unit_width, unit_height)
     }
 
