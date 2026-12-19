@@ -1,11 +1,12 @@
-//! QRCode encoder
+//! QR Code encoder
 //!
 //! This crate provides a QR code and Micro QR code encoder for binary data.
 //!
-#![cfg_attr(feature = "image", doc = "```rust")]
-#![cfg_attr(not(feature = "image"), doc = "```ignore")]
-//! use qrcode::QrCode;
+//! ```
+//! # #[cfg(feature = "image")]
+//! # {
 //! use image::Luma;
+//! use qrcode::QrCode;
 //!
 //! // Encode some data into bits.
 //! let code = QrCode::new(b"01234567").unwrap();
@@ -19,14 +20,15 @@
 //! # }
 //!
 //! // You can also render it into a string.
-//! let string = code.render()
-//!     .light_color(' ')
-//!     .dark_color('#')
-//!     .build();
-//! println!("{}", string);
+//! let string = code.render().light_color(' ').dark_color('#').build();
+//! println!("{string}");
+//! # }
 //! ```
 
+#![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(feature = "bench", feature(test))] // Unstable libraries
+#![cfg_attr(docsrs, feature(doc_auto_cfg))]
+#![warn(missing_docs)]
 #![warn(clippy::pedantic)]
 #![allow(
     clippy::must_use_candidate, // This is just annoying.
@@ -34,7 +36,11 @@
 #![cfg_attr(feature = "bench", doc = include_str!("../README.md"))]
 // ^ make sure we can test our README.md.
 
-use std::ops::Index;
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::ops::Index;
 
 pub mod bits;
 pub mod canvas;
@@ -64,9 +70,11 @@ impl QrCode {
     /// This method uses the "medium" error correction level and automatically
     /// chooses the smallest QR code.
     ///
-    ///     use qrcode::QrCode;
+    /// ```
+    /// use qrcode::QrCode;
     ///
-    ///     let code = QrCode::new(b"Some data").unwrap();
+    /// let code = QrCode::new(b"Some data").unwrap();
+    /// ```
     ///
     /// # Errors
     ///
@@ -81,9 +89,11 @@ impl QrCode {
     ///
     /// This method automatically chooses the smallest QR code.
     ///
-    ///     use qrcode::{QrCode, EcLevel};
+    /// ```
+    /// use qrcode::{EcLevel, QrCode};
     ///
-    ///     let code = QrCode::with_error_correction_level(b"Some data", EcLevel::H).unwrap();
+    /// let code = QrCode::with_error_correction_level(b"Some data", EcLevel::H).unwrap();
+    /// ```
     ///
     /// # Errors
     ///
@@ -97,15 +107,19 @@ impl QrCode {
     /// Constructs a new QR code for the given version and error correction
     /// level.
     ///
-    ///     use qrcode::{QrCode, Version, EcLevel};
+    /// ```
+    /// use qrcode::{EcLevel, QrCode, Version};
     ///
-    ///     let code = QrCode::with_version(b"Some data", Version::Normal(5), EcLevel::M).unwrap();
+    /// let code = QrCode::with_version(b"Some data", Version::Normal(5), EcLevel::M).unwrap();
+    /// ```
     ///
     /// This method can also be used to generate Micro QR code.
     ///
-    ///     use qrcode::{QrCode, Version, EcLevel};
+    /// ```
+    /// use qrcode::{EcLevel, QrCode, Version};
     ///
-    ///     let micro_code = QrCode::with_version(b"123", Version::Micro(1), EcLevel::L).unwrap();
+    /// let micro_code = QrCode::with_version(b"123", Version::Micro(1), EcLevel::L).unwrap();
+    /// ```
     ///
     /// # Errors
     ///
@@ -130,16 +144,18 @@ impl QrCode {
     ///
     /// See the `Bits` structure for detail.
     ///
-    ///     #![allow(unused_must_use)]
+    /// ```
+    /// #![allow(unused_must_use)]
     ///
-    ///     use qrcode::{QrCode, Version, EcLevel};
-    ///     use qrcode::bits::Bits;
+    /// use qrcode::bits::Bits;
+    /// use qrcode::{EcLevel, QrCode, Version};
     ///
-    ///     let mut bits = Bits::new(Version::Normal(1));
-    ///     bits.push_eci_designator(9);
-    ///     bits.push_byte_data(b"\xca\xfe\xe4\xe9\xea\xe1\xf2 QR");
-    ///     bits.push_terminator(EcLevel::L);
-    ///     let qrcode = QrCode::with_bits(bits, EcLevel::L);
+    /// let mut bits = Bits::new(Version::Normal(1));
+    /// bits.push_eci_designator(9);
+    /// bits.push_byte_data(b"\xca\xfe\xe4\xe9\xea\xe1\xf2 QR");
+    /// bits.push_terminator(EcLevel::L);
+    /// let qrcode = QrCode::with_bits(bits, EcLevel::L);
+    /// ```
     ///
     /// # Errors
     ///
@@ -158,19 +174,19 @@ impl QrCode {
     }
 
     /// Gets the version of this QR code.
-    pub fn version(&self) -> Version {
+    pub const fn version(&self) -> Version {
         self.version
     }
 
     /// Gets the error correction level of this QR code.
-    pub fn error_correction_level(&self) -> EcLevel {
+    pub const fn error_correction_level(&self) -> EcLevel {
         self.ec_level
     }
 
     /// Gets the number of modules per side, i.e. the width of this QR code.
     ///
     /// The width here does not contain the quiet zone paddings.
-    pub fn width(&self) -> usize {
+    pub const fn width(&self) -> usize {
         self.width
     }
 
@@ -230,23 +246,26 @@ impl QrCode {
     ///
     /// # Examples
     ///
-    #[cfg_attr(feature = "image", doc = " ```rust")]
-    #[cfg_attr(not(feature = "image"), doc = " ```ignore")]
+    /// ```
+    /// # #[cfg(feature = "image")]
+    /// # {
     /// # use qrcode::QrCode;
     /// # use image::Rgb;
     ///
-    /// let image = QrCode::new(b"hello").unwrap()
-    ///                     .render()
-    ///                     .dark_color(Rgb([0, 0, 128]))
-    ///                     .light_color(Rgb([224, 224, 224])) // adjust colors
-    ///                     .quiet_zone(false)          // disable quiet zone (white border)
-    ///                     .min_dimensions(300, 300)   // sets minimum image size
-    ///                     .build();
+    /// let image = QrCode::new(b"hello")
+    ///     .unwrap()
+    ///     .render()
+    ///     .dark_color(Rgb([0, 0, 128]))
+    ///     .light_color(Rgb([224, 224, 224])) // adjust colors
+    ///     .quiet_zone(false) // disable quiet zone (white border)
+    ///     .min_dimensions(300, 300) // sets minimum image size
+    ///     .build();
+    /// # }
     /// ```
     ///
     /// Note: the `image` crate itself also provides method to rotate the image,
     /// or overlay a logo on top of the QR code.
-    pub fn render<P: Pixel>(&self) -> Renderer<P> {
+    pub fn render<P: Pixel>(&self) -> Renderer<'_, P> {
         let quiet_zone = if self.version.is_micro() { 2 } else { 4 };
         Renderer::new(&self.content, self.width, quiet_zone)
     }
@@ -322,7 +341,7 @@ mod tests {
 #[cfg(all(test, feature = "image"))]
 mod image_tests {
     use crate::{EcLevel, QrCode, Version};
-    use image::{load_from_memory, Luma, Rgb};
+    use image::{Luma, Rgb, load_from_memory};
 
     #[test]
     fn test_annex_i_qr_as_image() {
@@ -393,6 +412,33 @@ mod pic_tests {
         let code = QrCode::with_version(b"01234567", Version::Micro(2), EcLevel::L).unwrap();
         let image = code.render::<PicColor>().min_dimensions(1, 1).build();
         let expected = include_str!("test_annex_i_micro_qr_as_pic.pic");
+        assert_eq!(&image, expected);
+    }
+}
+
+#[cfg(all(test, feature = "eps"))]
+mod eps_tests {
+    use crate::render::eps::Color as EpsColor;
+    use crate::{EcLevel, QrCode, Version};
+
+    #[test]
+    fn test_annex_i_qr_as_eps() {
+        let code = QrCode::new(b"01234567").unwrap();
+        let image = code.render::<EpsColor>().build();
+        let expected = include_str!("test_annex_i_qr_as_eps.eps");
+        assert_eq!(&image, expected);
+    }
+
+    #[test]
+    fn test_annex_i_micro_qr_as_eps() {
+        let code = QrCode::with_version(b"01234567", Version::Micro(2), EcLevel::L).unwrap();
+        let image = code
+            .render()
+            .min_dimensions(200, 200)
+            .dark_color(EpsColor([0.5, 0.0, 0.0]))
+            .light_color(EpsColor([1.0, 1.0, 0.5]))
+            .build();
+        let expected = include_str!("test_annex_i_micro_qr_as_eps.eps");
         assert_eq!(&image, expected);
     }
 }
