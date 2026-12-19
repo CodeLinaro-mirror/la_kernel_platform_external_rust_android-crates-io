@@ -17,9 +17,9 @@ rust_library_host {
     name: "libqrcode",
     crate_name: "qrcode",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.14.1",
+    cargo_pkg_version: "0.15.0",
     crate_root: "src/lib.rs",
-    edition: "2021",
+    edition: "2024",
     target: {
         windows: {
             enabled: true,

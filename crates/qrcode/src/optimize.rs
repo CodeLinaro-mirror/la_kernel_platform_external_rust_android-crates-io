@@ -1,6 +1,6 @@
 //! Find the optimal data mode sequence to encode a piece of data.
 use crate::types::{Mode, Version};
-use std::slice::Iter;
+use core::slice::Iter;
 
 #[cfg(feature = "bench")]
 extern crate test;
@@ -49,7 +49,6 @@ impl Segment {
 /// ```
 ///
 /// But the type is too hard to write, thus the new type.
-///
 struct EcsIter<I> {
     base: I,
     index: usize,
@@ -86,19 +85,25 @@ pub struct Parser<'a> {
     pending_single_byte: bool,
 }
 
-impl<'a> Parser<'a> {
+impl Parser<'_> {
     /// Creates a new iterator which parse the data into segments that only
     /// contains their exclusive subsets. No optimization is done at this point.
     ///
-    ///     use qrcode::optimize::{Parser, Segment};
-    ///     use qrcode::types::Mode::{Alphanumeric, Numeric, Byte};
+    /// ```
+    /// use qrcode::optimize::{Parser, Segment};
+    /// use qrcode::types::Mode::{Alphanumeric, Byte, Numeric};
     ///
-    ///     let parse_res = Parser::new(b"ABC123abcd").collect::<Vec<Segment>>();
-    ///     assert_eq!(parse_res, vec![Segment { mode: Alphanumeric, begin: 0, end: 3 },
-    ///                                Segment { mode: Numeric, begin: 3, end: 6 },
-    ///                                Segment { mode: Byte, begin: 6, end: 10 }]);
-    ///
-    pub fn new(data: &[u8]) -> Parser {
+    /// let parse_res = Parser::new(b"ABC123abcd").collect::<Vec<Segment>>();
+    /// assert_eq!(
+    ///     parse_res,
+    ///     &[
+    ///         Segment { mode: Alphanumeric, begin: 0, end: 3 },
+    ///         Segment { mode: Numeric, begin: 3, end: 6 },
+    ///         Segment { mode: Byte, begin: 6, end: 10 }
+    ///     ]
+    /// );
+    /// ```
+    pub fn new(data: &[u8]) -> Parser<'_> {
         Parser {
             ecs_iter: EcsIter { base: data.iter(), index: 0, ended: false },
             state: State::Init,
@@ -108,7 +113,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-impl<'a> Iterator for Parser<'a> {
+impl Iterator for Parser<'_> {
     type Item = Segment;
 
     fn next(&mut self) -> Option<Segment> {
@@ -119,10 +124,7 @@ impl<'a> Iterator for Parser<'a> {
         }
 
         loop {
-            let (i, ecs) = match self.ecs_iter.next() {
-                None => return None,
-                Some(a) => a,
-            };
+            let (i, ecs) = self.ecs_iter.next()?;
             let (next_state, action) = STATE_TRANSITION[self.state as usize + ecs as usize];
             self.state = next_state;
 
@@ -155,6 +157,7 @@ impl<'a> Iterator for Parser<'a> {
 mod parse_tests {
     use crate::optimize::{Parser, Segment};
     use crate::types::Mode;
+    use alloc::vec::Vec;
 
     fn parse(data: &[u8]) -> Vec<Segment> {
         Parser::new(data).collect()
@@ -165,7 +168,7 @@ mod parse_tests {
         let segs = parse(b"01049123451234591597033130128%10ABC123");
         assert_eq!(
             segs,
-            vec![
+            &[
                 Segment { mode: Mode::Numeric, begin: 0, end: 29 },
                 Segment { mode: Mode::Alphanumeric, begin: 29, end: 30 },
                 Segment { mode: Mode::Numeric, begin: 30, end: 32 },
@@ -180,7 +183,7 @@ mod parse_tests {
         let segs = parse(b"\x82\xa0\x81\x41\x41\xb1\x81\xf0"); // "あ、AｱÅ"
         assert_eq!(
             segs,
-            vec![
+            &[
                 Segment { mode: Mode::Kanji, begin: 0, end: 4 },
                 Segment { mode: Mode::Alphanumeric, begin: 4, end: 5 },
                 Segment { mode: Mode::Byte, begin: 5, end: 6 },
@@ -195,7 +198,7 @@ mod parse_tests {
         let segs = parse(b"\xe3\x81\x82\xe3\x80\x81A\xef\xbd\xb1\xe2\x84\xab");
         assert_eq!(
             segs,
-            vec![
+            &[
                 Segment { mode: Mode::Kanji, begin: 0, end: 4 },
                 Segment { mode: Mode::Byte, begin: 4, end: 5 },
                 Segment { mode: Mode::Kanji, begin: 5, end: 7 },
@@ -211,7 +214,7 @@ mod parse_tests {
         let segs = parse(b"\x81\x30");
         assert_eq!(
             segs,
-            vec![Segment { mode: Mode::Byte, begin: 0, end: 1 }, Segment { mode: Mode::Numeric, begin: 1, end: 2 },]
+            &[Segment { mode: Mode::Byte, begin: 0, end: 1 }, Segment { mode: Mode::Numeric, begin: 1, end: 2 },]
         );
     }
 
@@ -222,7 +225,7 @@ mod parse_tests {
         let segs = parse(b"\xeb\xc0");
         assert_eq!(
             segs,
-            vec![Segment { mode: Mode::Byte, begin: 0, end: 1 }, Segment { mode: Mode::Byte, begin: 1, end: 2 },]
+            &[Segment { mode: Mode::Byte, begin: 0, end: 1 }, Segment { mode: Mode::Byte, begin: 1, end: 2 },]
         );
     }
 
@@ -231,7 +234,7 @@ mod parse_tests {
         let segs = parse(b"\x81\x7f");
         assert_eq!(
             segs,
-            vec![Segment { mode: Mode::Byte, begin: 0, end: 1 }, Segment { mode: Mode::Byte, begin: 1, end: 2 },]
+            &[Segment { mode: Mode::Byte, begin: 0, end: 1 }, Segment { mode: Mode::Byte, begin: 1, end: 2 },]
         );
     }
 
@@ -240,7 +243,7 @@ mod parse_tests {
         let segs = parse(b"\x81\x40\x81");
         assert_eq!(
             segs,
-            vec![Segment { mode: Mode::Kanji, begin: 0, end: 2 }, Segment { mode: Mode::Byte, begin: 2, end: 3 },]
+            &[Segment { mode: Mode::Kanji, begin: 0, end: 2 }, Segment { mode: Mode::Byte, begin: 2, end: 3 },]
         );
     }
 }
@@ -249,6 +252,7 @@ mod parse_tests {
 //------------------------------------------------------------------------------
 //{{{ Optimizer
 
+/// QR code data optimizer.
 pub struct Optimizer<I> {
     parser: I,
     last_segment: Segment,
@@ -263,7 +267,6 @@ impl<I: Iterator<Item = Segment>> Optimizer<I> {
     /// Currently this method uses a greedy algorithm by combining segments from
     /// left to right until the new segment is longer than before. This method
     /// does *not* use Annex J from the ISO standard.
-    ///
     pub fn new(mut segments: I, version: Version) -> Self {
         match segments.next() {
             None => Self {
@@ -284,8 +287,9 @@ impl<I: Iterator<Item = Segment>> Optimizer<I> {
     }
 }
 
-impl<'a> Parser<'a> {
-    pub fn optimize(self, version: Version) -> Optimizer<Parser<'a>> {
+impl Parser<'_> {
+    /// Creates a new `Optimizer` based on this parser.
+    pub fn optimize(self, version: Version) -> Optimizer<Self> {
         Optimizer::new(self, version)
     }
 }
@@ -336,37 +340,33 @@ pub fn total_encoded_len(segments: &[Segment], version: Version) -> usize {
 
 #[cfg(test)]
 mod optimize_tests {
-    use crate::optimize::{total_encoded_len, Optimizer, Segment};
+    use crate::optimize::{Optimizer, Segment, total_encoded_len};
     use crate::types::{Mode, Version};
+    use alloc::vec::Vec;
 
-    fn test_optimization_result(given: Vec<Segment>, expected: Vec<Segment>, version: Version) {
-        let prev_len = total_encoded_len(&*given, version);
-        let opt_segs = Optimizer::new(given.iter().map(|seg| *seg), version).collect::<Vec<_>>();
-        let new_len = total_encoded_len(&*opt_segs, version);
+    fn test_optimization_result(given: &[Segment], expected: &[Segment], version: Version) {
+        let prev_len = total_encoded_len(given, version);
+        let opt_segs = Optimizer::new(given.iter().copied(), version).collect::<Vec<_>>();
+        let new_len = total_encoded_len(&opt_segs, version);
         if given != opt_segs {
-            assert!(prev_len > new_len, "{} > {}", prev_len, new_len);
+            assert!(prev_len > new_len, "{prev_len} > {new_len}");
         }
         assert!(
             opt_segs == expected,
-            "Optimization gave something better: {} < {} ({:?})",
-            new_len,
-            total_encoded_len(&*expected, version),
-            opt_segs
+            "Optimization gave something better: {new_len} < {} ({opt_segs:?})",
+            total_encoded_len(expected, version)
         );
     }
 
     #[test]
     fn test_example_1() {
         test_optimization_result(
-            vec![
+            &[
                 Segment { mode: Mode::Alphanumeric, begin: 0, end: 3 },
                 Segment { mode: Mode::Numeric, begin: 3, end: 6 },
                 Segment { mode: Mode::Byte, begin: 6, end: 10 },
             ],
-            vec![
-                Segment { mode: Mode::Alphanumeric, begin: 0, end: 6 },
-                Segment { mode: Mode::Byte, begin: 6, end: 10 },
-            ],
+            &[Segment { mode: Mode::Alphanumeric, begin: 0, end: 6 }, Segment { mode: Mode::Byte, begin: 6, end: 10 }],
             Version::Normal(1),
         );
     }
@@ -374,14 +374,14 @@ mod optimize_tests {
     #[test]
     fn test_example_2() {
         test_optimization_result(
-            vec![
+            &[
                 Segment { mode: Mode::Numeric, begin: 0, end: 29 },
                 Segment { mode: Mode::Alphanumeric, begin: 29, end: 30 },
                 Segment { mode: Mode::Numeric, begin: 30, end: 32 },
                 Segment { mode: Mode::Alphanumeric, begin: 32, end: 35 },
                 Segment { mode: Mode::Numeric, begin: 35, end: 38 },
             ],
-            vec![
+            &[
                 Segment { mode: Mode::Numeric, begin: 0, end: 29 },
                 Segment { mode: Mode::Alphanumeric, begin: 29, end: 38 },
             ],
@@ -392,13 +392,13 @@ mod optimize_tests {
     #[test]
     fn test_example_3() {
         test_optimization_result(
-            vec![
+            &[
                 Segment { mode: Mode::Kanji, begin: 0, end: 4 },
                 Segment { mode: Mode::Alphanumeric, begin: 4, end: 5 },
                 Segment { mode: Mode::Byte, begin: 5, end: 6 },
                 Segment { mode: Mode::Kanji, begin: 6, end: 8 },
             ],
-            vec![Segment { mode: Mode::Byte, begin: 0, end: 8 }],
+            &[Segment { mode: Mode::Byte, begin: 0, end: 8 }],
             Version::Normal(1),
         );
     }
@@ -406,8 +406,8 @@ mod optimize_tests {
     #[test]
     fn test_example_4() {
         test_optimization_result(
-            vec![Segment { mode: Mode::Kanji, begin: 0, end: 10 }, Segment { mode: Mode::Byte, begin: 10, end: 11 }],
-            vec![Segment { mode: Mode::Kanji, begin: 0, end: 10 }, Segment { mode: Mode::Byte, begin: 10, end: 11 }],
+            &[Segment { mode: Mode::Kanji, begin: 0, end: 10 }, Segment { mode: Mode::Byte, begin: 10, end: 11 }],
+            &[Segment { mode: Mode::Kanji, begin: 0, end: 10 }, Segment { mode: Mode::Byte, begin: 10, end: 11 }],
             Version::Normal(1),
         );
     }
@@ -415,11 +415,11 @@ mod optimize_tests {
     #[test]
     fn test_annex_j_guideline_1a() {
         test_optimization_result(
-            vec![
+            &[
                 Segment { mode: Mode::Numeric, begin: 0, end: 3 },
                 Segment { mode: Mode::Alphanumeric, begin: 3, end: 4 },
             ],
-            vec![
+            &[
                 Segment { mode: Mode::Numeric, begin: 0, end: 3 },
                 Segment { mode: Mode::Alphanumeric, begin: 3, end: 4 },
             ],
@@ -430,11 +430,11 @@ mod optimize_tests {
     #[test]
     fn test_annex_j_guideline_1b() {
         test_optimization_result(
-            vec![
+            &[
                 Segment { mode: Mode::Numeric, begin: 0, end: 2 },
                 Segment { mode: Mode::Alphanumeric, begin: 2, end: 4 },
             ],
-            vec![Segment { mode: Mode::Alphanumeric, begin: 0, end: 4 }],
+            &[Segment { mode: Mode::Alphanumeric, begin: 0, end: 4 }],
             Version::Micro(2),
         );
     }
@@ -442,11 +442,11 @@ mod optimize_tests {
     #[test]
     fn test_annex_j_guideline_1c() {
         test_optimization_result(
-            vec![
+            &[
                 Segment { mode: Mode::Numeric, begin: 0, end: 3 },
                 Segment { mode: Mode::Alphanumeric, begin: 3, end: 4 },
             ],
-            vec![Segment { mode: Mode::Alphanumeric, begin: 0, end: 4 }],
+            &[Segment { mode: Mode::Alphanumeric, begin: 0, end: 4 }],
             Version::Micro(3),
         );
     }
@@ -529,17 +529,17 @@ enum ExclCharSet {
 
 impl ExclCharSet {
     /// Determines which character set a byte is in.
-    fn from_u8(c: u8) -> Self {
+    const fn from_u8(c: u8) -> Self {
         match c {
-            0x20 | 0x24 | 0x25 | 0x2a | 0x2b | 0x2d..=0x2f | 0x3a => ExclCharSet::Symbol,
-            0x30..=0x39 => ExclCharSet::Numeric,
-            0x41..=0x5a => ExclCharSet::Alpha,
-            0x81..=0x9f => ExclCharSet::KanjiHi1,
-            0xe0..=0xea => ExclCharSet::KanjiHi2,
-            0xeb => ExclCharSet::KanjiHi3,
-            0x40 | 0x5b..=0x7e | 0x80 | 0xa0..=0xbf => ExclCharSet::KanjiLo1,
-            0xc0..=0xdf | 0xec..=0xfc => ExclCharSet::KanjiLo2,
-            _ => ExclCharSet::Byte,
+            0x20 | 0x24 | 0x25 | 0x2a | 0x2b | 0x2d..=0x2f | 0x3a => Self::Symbol,
+            0x30..=0x39 => Self::Numeric,
+            0x41..=0x5a => Self::Alpha,
+            0x81..=0x9f => Self::KanjiHi1,
+            0xe0..=0xea => Self::KanjiHi2,
+            0xeb => Self::KanjiHi3,
+            0x40 | 0x5b..=0x7e | 0x80 | 0xa0..=0xbf => Self::KanjiLo1,
+            0xc0..=0xdf | 0xec..=0xfc => Self::KanjiLo2,
+            _ => Self::Byte,
         }
     }
 }

@@ -4,9 +4,19 @@ use crate::cast::As;
 use crate::render::{Canvas as RenderCanvas, Pixel};
 use crate::types::Color;
 
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+/// Abstraction of an image element.
 pub trait Element: Copy {
+    /// Obtains the default element color when a module is dark or light.
     fn default_color(color: Color) -> Self;
+
+    /// Returns the number of bytes in `self`.
     fn strlen(self) -> usize;
+
+    /// Appends `self` to the end of the given `string`.
     fn append_to_string(self, string: &mut String);
 }
 
@@ -24,7 +34,7 @@ impl Element for char {
     }
 }
 
-impl<'a> Element for &'a str {
+impl Element for &str {
     fn default_color(color: Color) -> Self {
         color.select("\u{2588}", " ")
     }
