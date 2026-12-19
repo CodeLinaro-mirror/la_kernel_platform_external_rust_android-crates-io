@@ -2033,9 +2033,9 @@ dependencies = [
 
 [[package]]
 name = "bzip2-cli"
-version = "0.2.6"
+version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7405791ed14ed167a0077420b929b502b6904940c88b5ad95e9e117d4e159500"
+checksum = "f63d459b48276966c6a6248aea31de9bcd7be99efcdc1f8cb7662dc16a428d34"
 dependencies = [
  "libbz2-rs-sys",
  "libc 0.2.189",
@@ -6053,9 +6053,9 @@ dependencies = [
 
 [[package]]
 name = "libbz2-rs-sys"
-version = "0.2.6"
+version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32f454fd6831a29c0e827ed075bca2a15be201bd57f4168f0fd1041124eab17e"
+checksum = "a5314d1d545fce0307c770d791adf20d997e0b63b64e1ffeed8a920e290eabe4"
 dependencies = [
  "libc 0.2.189",
 ]
