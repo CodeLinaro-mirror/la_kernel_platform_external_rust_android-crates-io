@@ -1,6 +1,8 @@
+// Supported platforms: Linux/Android in userland, but not the Linux kernel.
+// Until we have a method to detect the Linux kernel at build time, this is the best we can do here.
 #![cfg(any(target_os = "linux", target_os = "android"))]
 #![doc = include_str!("../README.md")]
-#![doc(html_root_url = "https://docs.rs/selinux-sys/0.7.0")]
+#![doc(html_root_url = "https://docs.rs/selinux-sys/0.7.4")]
 
 #[cfg(test)]
 mod tests;

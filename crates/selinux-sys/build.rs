@@ -3,36 +3,34 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::{env, io, process, str};
 
+use anyhow::{Context, Result, anyhow};
 use walkdir::WalkDir;
 
-fn main() {
-    let target =
-        env::var("TARGET").expect("selinux-sys: Environment variable 'TARGET' was not defined");
+fn main() -> Result<()> {
+    unsafe { env::set_var("LANG", "C") }; // Avoid locale-related issues here and in child processes.
+
+    let target = env::var("TARGET").context("Environment variable 'TARGET' was not defined")?;
 
     let target_is_linux = target.contains("-linux-") || target.ends_with("-linux");
     if !target_is_linux || target.ends_with("-kernel") {
-        return; // Nothing to build for this architecture.
+        return Ok(()); // Nothing to build for this architecture.
     }
 
     let out_dir = env::var_os("OUT_DIR")
         .map(PathBuf::from)
-        .expect("selinux-sys: Environment variable 'OUT_DIR' was not defined");
+        .context("Environment variable 'OUT_DIR' was not defined")?;
 
-    println!("cargo:root={}", path_to_str(&out_dir));
+    println!("cargo:root={}", path_to_str(&out_dir)?);
 
     let sysroot = target_env_var_os("SYSROOT", &target).map(PathBuf::from);
 
     let explicit_static = get_static_linking(&target);
-    let compiler_search_paths = get_compiler_search_paths(&target, sysroot.as_deref());
+    let compiler_search_paths = get_compiler_search_paths(&target, sysroot.as_deref())?;
 
-    let include_path = find_and_output_include_dir(&compiler_search_paths.include_paths);
-    find_and_output_lib_dir(&compiler_search_paths.link_paths, &target, explicit_static);
+    let include_path = find_and_output_include_dir(&compiler_search_paths.include_paths)?;
+    find_and_output_lib_dir(&compiler_search_paths.link_paths, &target, explicit_static)?;
 
-    generate_bindings(&target, sysroot.as_deref(), &out_dir, &include_path);
-}
-
-fn path_to_str(path: &Path) -> &str {
-    path.to_str().expect("selinux-sys: Path is not valid UTF-8")
+    generate_bindings(&target, sysroot.as_deref(), &out_dir, &include_path)
 }
 
 #[cfg(feature = "static")]
@@ -47,7 +45,7 @@ fn get_static_linking(target: &str) -> Option<bool> {
     target_env_var_os("SELINUX_STATIC", target).map(|v| v == "1" || v == "true")
 }
 
-fn get_compiler_search_paths(target: &str, sysroot: Option<&Path>) -> CompilerSearchPaths {
+fn get_compiler_search_paths(target: &str, sysroot: Option<&Path>) -> Result<CompilerSearchPaths> {
     let explicit_path = target_env_var_os("SELINUX_PATH", target).map(PathBuf::from);
 
     let mut include_dir = target_env_var_os("SELINUX_INCLUDE_DIR", target).map(PathBuf::from);
@@ -70,6 +68,35 @@ fn get_compiler_search_paths(target: &str, sysroot: Option<&Path>) -> CompilerSe
     CompilerSearchPaths::new(sysroot, include_dir, link_dir)
 }
 
+fn path_to_str(path: &Path) -> Result<&str> {
+    path.to_str()
+        .with_context(|| format!("Path is not valid UTF-8: {}", path.display()))
+}
+
+#[cfg(unix)]
+#[allow(clippy::unnecessary_wraps)]
+fn os_str_from_bytes(bytes: &[u8]) -> Result<Cow<'_, OsStr>> {
+    use std::os::unix::ffi::OsStrExt;
+
+    Ok(Cow::Borrowed(OsStr::from_bytes(bytes)))
+}
+
+#[cfg(windows)]
+fn os_str_from_bytes(bytes: &[u8]) -> Result<Cow<'_, OsStr>> {
+    // On Windows, we assume UTF-8 encoding.
+    str::from_utf8(bytes)
+        .map(OsStr::new)
+        .map(Cow::Borrowed)
+        .map_err(|_| anyhow!("Failed to parse path"))
+}
+
+fn canonicalize_path(path: impl AsRef<Path>) -> Result<PathBuf> {
+    let path = path.as_ref();
+
+    dunce::canonicalize(path)
+        .with_context(|| format!("Failed to canonicalize path: {}", path.display()))
+}
+
 #[derive(Debug)]
 struct CompilerSearchPaths {
     include_paths: Vec<PathBuf>,
@@ -81,29 +108,27 @@ impl CompilerSearchPaths {
         sysroot: Option<&Path>,
         include_dir: Option<PathBuf>,
         link_dir: Option<PathBuf>,
-    ) -> Self {
-        unsafe { env::set_var("LANG", "C") };
-
+    ) -> Result<Self> {
         let include_paths = Self::get_compiler_include_paths(sysroot, include_dir)
-            .expect("selinux-sys: Failed to discover default compiler search paths");
+            .context("Failed to discover default compiler search paths")?;
 
         let link_paths = Self::get_compiler_link_paths(sysroot, link_dir)
-            .expect("selinux-sys: Failed to discover default linker search paths");
+            .context("Failed to discover default linker search paths")?;
 
-        CompilerSearchPaths {
+        Ok(CompilerSearchPaths {
             include_paths,
             link_paths,
-        }
+        })
     }
 
     fn get_compiler_include_paths(
         sysroot: Option<&Path>,
         include_dir: Option<PathBuf>,
-    ) -> io::Result<Vec<PathBuf>> {
+    ) -> Result<Vec<PathBuf>> {
         let mut compiler_builder = cc::Build::new();
 
         if let Some(sysroot) = sysroot.map(Path::as_os_str).map(OsStr::to_str) {
-            let sysroot = sysroot.expect("SYSROOT is not encoded in UTF-8");
+            let sysroot = sysroot.context("SYSROOT is not encoded in UTF-8")?;
             compiler_builder.flag(format!("--sysroot={sysroot}"));
         }
 
@@ -111,26 +136,26 @@ impl CompilerSearchPaths {
             compiler_builder.include(include_dir);
         }
 
-        let child = compiler_builder
+        let mut cmd = compiler_builder
             .flag("-E")
             .flag("-v")
             .flag("-x")
             .flag("c")
             .get_compiler()
-            .to_command()
+            .to_command();
+
+        let output = cmd
             .arg("-") // stdin
             .stdin(process::Stdio::null())
             .stdout(process::Stdio::null())
             .stderr(process::Stdio::piped())
-            .env("LANG", "C")
-            .spawn()?;
-
-        let output = child.wait_with_output()?;
+            .spawn()
+            .with_context(|| format!("Failed to run C compiler: {cmd:?}"))?
+            .wait_with_output()
+            .with_context(|| format!("C compiler failed: {cmd:?}"))?;
 
         if !output.status.success() {
-            return Err(io::Error::other(
-                "Compiler failed to print search directories",
-            ));
+            return Err(anyhow!("C compiler failed: {cmd:?}"));
         }
 
         let mut paths = Vec::with_capacity(8);
@@ -139,16 +164,19 @@ impl CompilerSearchPaths {
             paths.push(include_dir);
         }
 
-        paths.extend(
-            output
-                .stderr
-                .split(|&b| b == b'\n')
-                .skip_while(|&line| line != b"#include <...> search starts here:")
-                .take_while(|&line| line != b"End of search list.")
-                .filter_map(|bytes| str::from_utf8(bytes).ok())
-                .map(str::trim)
-                .filter_map(|s| dunce::canonicalize(s).ok()),
-        );
+        output
+            .stderr
+            .split(|&b| b == b'\n' || b == b'\r')
+            .skip_while(|&line| line != b"#include <...> search starts here:")
+            .skip(1)
+            .take_while(|&line| line != b"End of search list.")
+            .map(<[u8]>::trim_ascii_start)
+            .map(|line| os_str_from_bytes(line).and_then(canonicalize_path))
+            .try_for_each(|path| -> Result<()> {
+                let path = path?;
+                paths.push(path);
+                Ok(())
+            })?;
 
         paths.dedup();
         Ok(paths)
@@ -157,46 +185,35 @@ impl CompilerSearchPaths {
     fn get_compiler_link_paths(
         sysroot: Option<&Path>,
         link_dir: Option<PathBuf>,
-    ) -> io::Result<Vec<PathBuf>> {
+    ) -> Result<Vec<PathBuf>> {
         let mut compiler_builder = cc::Build::new();
 
         if let Some(sysroot) = sysroot.map(Path::as_os_str).map(OsStr::to_str) {
-            let sysroot = sysroot.expect("SYSROOT is not encoded in UTF-8");
+            let sysroot = sysroot.context("SYSROOT is not encoded in UTF-8")?;
             compiler_builder.flag(format!("--sysroot={sysroot}"));
         }
 
         if let Some(link_dir) = link_dir.as_deref() {
-            compiler_builder.flag("-L").flag(path_to_str(link_dir));
+            compiler_builder.flag("-L").flag(link_dir);
         }
 
-        let child = compiler_builder
+        let mut cmd = compiler_builder
             .flag("-v")
             .flag("-print-search-dirs")
             .get_compiler()
-            .to_command()
+            .to_command();
+
+        let output = cmd
             .stdout(process::Stdio::piped())
             .stderr(process::Stdio::null())
-            .env("LANG", "C")
-            .spawn()?;
-
-        let output = child.wait_with_output()?;
+            .spawn()
+            .with_context(|| format!("Failed to run C compiler: {cmd:?}"))?
+            .wait_with_output()
+            .with_context(|| format!("C compiler failed: {cmd:?}"))?;
 
         if !output.status.success() {
-            return Err(io::Error::other(
-                "Compiler failed to print search directories",
-            ));
+            return Err(anyhow!("C compiler failed: {cmd:?}"));
         }
-
-        let line = output
-            .stdout
-            .split(|&b| b == b'\n')
-            .find_map(|line| line.strip_prefix(b"libraries:"))
-            .and_then(|bytes| str::from_utf8(bytes).ok())
-            .map(str::trim)
-            .map(|line| line.trim_start_matches('='))
-            .ok_or_else(|| {
-                io::Error::other("Compiler search directories format is unrecognized")
-            })?;
 
         let mut paths = Vec::with_capacity(8);
 
@@ -204,11 +221,33 @@ impl CompilerSearchPaths {
             paths.push(link_dir);
         }
 
+        let mut append_path = |path: PathBuf| {
+            // Ignore non-existent paths.
+            if let Ok(path) = canonicalize_path(&path) {
+                paths.push(path);
+                //} else {
+                //    println!("cargo:warning=C compiler link path does not exist: {}", path.display());
+            }
+        };
+
         if let Some(lib_paths) = env::var_os("LIBRARY_PATH") {
-            paths.extend(env::split_paths(&lib_paths).filter_map(|s| dunce::canonicalize(s).ok()));
+            println!("cargo:rerun-if-env-changed=LIBRARY_PATH");
+
+            env::split_paths(&lib_paths).for_each(&mut append_path);
         }
 
-        paths.extend(env::split_paths(line).filter_map(|s| dunce::canonicalize(s).ok()));
+        let path_list = output
+            .stdout
+            .split(|&b| b == b'\n' || b == b'\r')
+            .find_map(|line| line.strip_prefix(b"libraries:"))
+            .map(|line| {
+                let line = line.trim_ascii_start();
+                line.strip_prefix(b"=").unwrap_or(line)
+            })
+            .ok_or_else(|| anyhow!("Compiler search directories format is unrecognized"))
+            .and_then(os_str_from_bytes)?;
+
+        env::split_paths(&path_list).for_each(&mut append_path);
 
         paths.dedup();
         Ok(paths)
@@ -235,44 +274,46 @@ fn rerun_if_env_changed(name: &str, target: &str) {
     println!("cargo:rerun-if-env-changed={name}");
 }
 
-fn rerun_if_dir_changed(dir: &Path) {
+fn rerun_if_dir_changed(dir: &Path) -> Result<()> {
     for file in WalkDir::new(dir).follow_links(false).same_file_system(true) {
-        if let Ok(file) = file {
-            println!("cargo:rerun-if-changed={}", file.path().display());
-        } else {
-            panic!(
-                "selinux-sys: Failed to list directory contents: {}",
-                dir.display()
-            );
-        }
+        let file =
+            file.with_context(|| format!("Failed to list directory contents: {}", dir.display()))?;
+
+        println!("cargo:rerun-if-changed={}", file.path().display());
     }
+    Ok(())
 }
 
-fn find_and_output_include_dir(include_paths: &[PathBuf]) -> PathBuf {
+fn find_and_output_include_dir(include_paths: &[PathBuf]) -> Result<PathBuf> {
     let include_path = find_file_in_dirs("selinux/selinux.h", include_paths)
-        .expect("selinux-sys: Failed to find 'selinux/selinux.h'. Please make sure the C header files of libselinux are installed and accessible");
+        .context("Failed to find 'selinux/selinux.h'. Please make sure the C header files of libselinux are installed and accessible")?;
 
-    rerun_if_dir_changed(&include_path.join("selinux"));
+    rerun_if_dir_changed(&include_path.join("selinux"))?;
 
-    println!("cargo:include={}", path_to_str(&include_path));
+    println!("cargo:include={}", path_to_str(&include_path)?);
 
-    include_path
+    Ok(include_path)
 }
 
-fn output_lib_dir(dir: &Path, file: &Path, static_lib: bool) {
+fn output_lib_dir(dir: &Path, file: &Path, static_lib: bool) -> Result<()> {
     println!("cargo:rerun-if-changed={}", file.display());
 
-    println!("cargo:lib={}", path_to_str(dir));
+    println!("cargo:lib={}", path_to_str(dir)?);
 
-    println!("cargo:rustc-link-search=native={}", path_to_str(dir));
+    println!("cargo:rustc-link-search=native={}", path_to_str(dir)?);
 
     println!(
         "cargo:rustc-link-lib={}=selinux",
         if static_lib { "static" } else { "dylib" }
     );
+    Ok(())
 }
 
-fn find_and_output_lib_dir(link_paths: &[PathBuf], target: &str, explicit_static: Option<bool>) {
+fn find_and_output_lib_dir(
+    link_paths: &[PathBuf],
+    target: &str,
+    explicit_static: Option<bool>,
+) -> Result<()> {
     let lib_configs = match explicit_static {
         Some(false) => vec![false],
 
@@ -291,8 +332,7 @@ fn find_and_output_lib_dir(link_paths: &[PathBuf], target: &str, explicit_static
         let file_name = format!("libselinux{}", if static_lib { ".a" } else { ".so" });
 
         if let Ok(lib_path) = find_file_in_dirs(&file_name, link_paths) {
-            output_lib_dir(&lib_path, &lib_path.join(&file_name), static_lib);
-            return;
+            return output_lib_dir(&lib_path, &lib_path.join(&file_name), static_lib);
         }
 
         if let Some(link_path) = link_paths.first() {
@@ -303,12 +343,14 @@ fn find_and_output_lib_dir(link_paths: &[PathBuf], target: &str, explicit_static
                 if let Ok(md) = lib_path.metadata()
                     && md.is_file()
                 {
-                    output_lib_dir(lib_dir, &lib_path, static_lib);
-                    return;
+                    return output_lib_dir(lib_dir, &lib_path, static_lib);
                 }
             }
         }
     }
+
+    println!("cargo:warning=Failed to find static or shared library directory");
+    Ok(())
 }
 
 // See: https://github.com/rust-lang/rust-bindgen/issues/2136
@@ -328,7 +370,12 @@ fn translate_rustc_target_to_clang(rustc_target: &str) -> Cow<'_, str> {
     }
 }
 
-fn generate_bindings(target: &str, sysroot: Option<&Path>, out_dir: &Path, include_path: &Path) {
+fn generate_bindings(
+    target: &str,
+    sysroot: Option<&Path>,
+    out_dir: &Path,
+    include_path: &Path,
+) -> Result<()> {
     let clang_target = translate_rustc_target_to_clang(target);
 
     let mut builder = bindgen::Builder::default()
@@ -341,12 +388,12 @@ fn generate_bindings(target: &str, sysroot: Option<&Path>, out_dir: &Path, inclu
         .derive_eq(true)
         .derive_ord(true)
         .impl_debug(true)
-        .no_partialeq("^avc_([_a-zA-Z0-9]+)_callback$")
+        .no_partialeq("^avc_([_a-zA-Z0-9]+)_callback$") // Do not compare function pointers.
         .clang_arg(format!("--target={clang_target}"))
-        .clang_args(&["-I", path_to_str(include_path)]);
+        .clang_args(&["-I", path_to_str(include_path)?]);
 
     if let Some(sysroot) = sysroot.map(Path::as_os_str).map(OsStr::to_str) {
-        let sysroot = sysroot.expect("SYSROOT is not encoded in UTF-8");
+        let sysroot = sysroot.context("SYSROOT is not encoded in UTF-8")?;
         builder = builder.clang_arg(format!("--sysroot={sysroot}"));
     }
 
@@ -403,16 +450,16 @@ fn generate_bindings(target: &str, sysroot: Option<&Path>, out_dir: &Path, inclu
         }
     }
 
-    let bindings = builder.generate().expect(
-        "selinux-sys: Failed to generate Rust bindings for 'selinux/selinux.h' and other headers",
-    );
+    let bindings = builder
+        .generate()
+        .context("Failed to generate Rust bindings for 'selinux/selinux.h' and other headers")?;
 
     bindings
         .write_to_file(out_dir.join("selinux-sys.rs"))
-        .expect("selinux-sys: Failed to write 'selinux-sys.rs'");
+        .context("Failed to write 'selinux-sys.rs'")
 }
 
-fn find_file_in_dirs(path_suffix: &str, dirs: &[PathBuf]) -> io::Result<PathBuf> {
+fn find_file_in_dirs(path_suffix: &str, dirs: &[PathBuf]) -> Result<PathBuf> {
     for dir in dirs {
         if let Ok(md) = dir.join(path_suffix).metadata()
             && md.file_type().is_file()
@@ -421,5 +468,5 @@ fn find_file_in_dirs(path_suffix: &str, dirs: &[PathBuf]) -> io::Result<PathBuf>
         }
     }
 
-    Err(io::ErrorKind::NotFound.into())
+    Err(io::Error::from(io::ErrorKind::NotFound)).with_context(|| format!("File: {path_suffix}"))
 }
