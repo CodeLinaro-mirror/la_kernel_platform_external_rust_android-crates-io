@@ -1,17 +1,17 @@
 name: "bzip2-cli"
 description: "a drop-in compatible rust bzip2 implementation"
 third_party {
-  version: "0.2.6"
+  version: "0.2.7"
   license_type: NOTICE
   last_upgrade_date {
     year: 2026
-    month: 10
+    month: 11
     day: 30
   }
   homepage: "https://crates.io/crates/bzip2-cli"
   identifier {
     type: "crates.io"
     value: "bzip2-cli"
-    version: "0.2.6"
+    version: "0.2.7"
   }
 }
