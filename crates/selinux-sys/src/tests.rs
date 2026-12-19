@@ -1,3 +1,5 @@
+//! For meaningful testing, all tests must run on a Linux system with SELinux enabled and enforcing.
+
 use std::os::raw::c_char;
 
 #[test]
@@ -11,7 +13,10 @@ fn getcon() {
     let mut context: *mut c_char = core::ptr::null_mut();
     let r = unsafe { super::getcon(&raw mut context) };
     assert_ne!(r, -1);
-    assert!(!context.is_null());
+
+    if unsafe { super::is_selinux_enabled() } == 1 {
+        assert!(!context.is_null());
+    }
 
     unsafe { super::freecon(context) }
 }
