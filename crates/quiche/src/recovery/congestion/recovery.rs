@@ -708,7 +708,11 @@ impl RecoveryOps for LegacyRecovery {
 
         self.bytes_in_flight.saturating_subtract(acked_bytes, now);
 
-        self.pto_count = 0;
+        // Reset pto_count only if the client is aware that the server has
+        // validated the client's address.
+        if handshake_status.peer_verified_address {
+            self.pto_count = 0;
+        }
 
         self.set_loss_detection_timer(handshake_status, now);
 
@@ -820,6 +824,10 @@ impl RecoveryOps for LegacyRecovery {
         epoch.loss_time = None;
         epoch.loss_probes = 0;
         epoch.in_flight_count = 0;
+
+        // Discarding a packet number space is forward progress, so the PTO
+        // backoff starts over (RFC 9002, Appendix A.11).
+        self.pto_count = 0;
 
         self.set_loss_detection_timer(handshake_status, now);
     }
