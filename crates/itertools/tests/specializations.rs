@@ -192,6 +192,10 @@ quickcheck! {
         test_specializations(&v.iter().dedup_by(PartialOrd::ge))
     }
 
+    fn dedup_by_key(v: Vec<u8>) -> () {
+        test_specializations(&v.iter().dedup_by_key(|x| *x / 4))
+    }
+
     fn dedup_with_count(v: Vec<u8>) -> () {
         test_specializations(&v.iter().dedup_with_count())
     }
@@ -228,6 +232,7 @@ quickcheck! {
         test_specializations(&v.iter().copied().take_while_inclusive(|&x| x < 100));
     }
 
+    #[allow(deprecated)]
     fn while_some(v: Vec<u8>) -> () {
         test_specializations(&v.iter().map(|&x| if x < 100 { Some(2 * x) } else { None }).while_some());
     }
@@ -614,4 +619,47 @@ impl<T> DoubleEndedIterator for SmallIter2<T> {
             }
         }
     }
+}
+
+/// An iterator that can only be consumed through `rfold`.
+struct RfoldOnly(std::ops::Range<u8>);
+
+impl Iterator for RfoldOnly {
+    type Item = Result<u8, ()>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        unreachable!("`next` must not be called")
+    }
+}
+
+impl DoubleEndedIterator for RfoldOnly {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        unreachable!("`next_back` must not be called")
+    }
+
+    fn rfold<B, F>(self, init: B, mut f: F) -> B
+    where
+        F: FnMut(B, Self::Item) -> B,
+    {
+        self.0.rfold(init, |acc, x| f(acc, Ok(x)))
+    }
+}
+
+#[test]
+fn rfold_is_forwarded_to_the_inner_iterator() {
+    let v = RfoldOnly(0..4)
+        .map_ok(|x| x + 1)
+        .rfold(vec![], |mut acc, x| {
+            acc.push(x);
+            acc
+        });
+    assert_eq!(v, [Ok(4), Ok(3), Ok(2), Ok(1)]);
+
+    let v = RfoldOnly(0..4)
+        .update(|x| *x = x.map(|x| x + 1))
+        .rfold(vec![], |mut acc, x| {
+            acc.push(x);
+            acc
+        });
+    assert_eq!(v, [Ok(4), Ok(3), Ok(2), Ok(1)]);
 }
