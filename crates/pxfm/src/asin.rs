@@ -32,7 +32,7 @@ use crate::double_double::DoubleDouble;
 use crate::dyadic_float::{DyadicFloat128, DyadicSign};
 use crate::rounding::CpuRound;
 
-static ASIN_COEFFS: [[u64; 12]; 9] = [
+static ASIN_COEFFS: crate::common::Al16<[[u64; 12]; 9]> = crate::common::Al16([
     [
         0x3ff0000000000000,
         0x0000000000000000,
@@ -159,7 +159,7 @@ static ASIN_COEFFS: [[u64; 12]; 9] = [
         0x3fba4f439abb4869,
         0x3fbd9181c0fda658,
     ],
-];
+]);
 
 #[inline]
 pub(crate) fn asin_eval(u: DoubleDouble, err: f64) -> (DoubleDouble, f64) {
@@ -172,7 +172,7 @@ pub(crate) fn asin_eval(u: DoubleDouble, err: f64) -> (DoubleDouble, f64) {
     let y2 = y.hi * y.hi;
     // Add double-double errors in addition to the relative errors from y2.
     let err = f_fmla(err, y2, f64::from_bits(0x3990000000000000));
-    let coeffs = ASIN_COEFFS[idx as usize];
+    let coeffs = ASIN_COEFFS.0[idx as usize];
     let c0 = DoubleDouble::quick_mult(
         y,
         DoubleDouble::new(f64::from_bits(coeffs[3]), f64::from_bits(coeffs[2])),
@@ -393,7 +393,7 @@ pub fn f_asin(x: f64) -> f64 {
         let r_lo = r_lo * x_sign;
         let r_hi = r.hi * x_sign;
         r_upper = r_hi + (r_lo + err);
-        r_lower = r.hi + (r_lo - err);
+        r_lower = r_hi + (r_lo - err);
     }
 
     if r_upper == r_lower {

@@ -28,17 +28,26 @@
  */
 use crate::common::f_fmla;
 use crate::polyeval::f_polyeval5;
-use crate::tangent::evalf::tanf_eval;
+use crate::tangent::evalf::{is_f32_rounding_unsafe, odd_exception, tanf_eval};
 
 #[inline(always)]
 fn tanf_gen_impl(x: f32) -> f32 {
     let x_abs = x.to_bits() & 0x7fff_ffffu32;
     let xd = x as f64;
+    static OPQ_K: crate::common::Opq<[f64; 4]> = crate::common::Opq([
+        f64::from_bits(0x3fd555555553d022),
+        f64::from_bits(0x3fc111111ce442c1),
+        f64::from_bits(0x3faba180a6bbdecd),
+        f64::from_bits(0x3f969c0a88a0b71f),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     // |x| < pi/32
     if x_abs <= 0x3dc9_0fdbu32 {
         // |x| < 0.000244141
         if x_abs < 0x3980_0000u32 {
+            crate::common::cold_path();
             if x_abs == 0 {
                 return x;
             }
@@ -84,16 +93,12 @@ fn tanf_gen_impl(x: f32) -> f32 {
         let p = f_polyeval5(
             xsqr,
             f64::from_bits(0x3ff0000000000000),
-            f64::from_bits(0x3fd555555553d022),
-            f64::from_bits(0x3fc111111ce442c1),
-            f64::from_bits(0x3faba180a6bbdecd),
-            f64::from_bits(0x3f969c0a88a0b71f),
+            opq_k[0],
+            opq_k[1],
+            opq_k[2],
+            opq_k[3],
         );
         return (xd * p) as f32;
-    }
-
-    if x_abs >= 0x7f80_0000u32 {
-        return x + f32::NAN;
     }
 
     // For |x| >= pi/32, we use the definition of tan(x) function:
@@ -101,26 +106,96 @@ fn tanf_gen_impl(x: f32) -> f32 {
     // tanf_eval returns:
     // - rs.tan_y = tan(pi/32 * y)          -> tangent of the remainder
     // - rs.tan_k = tan(pi/32 * k)          -> tan of the main angle multiple
-    let rs = tanf_eval(xd, x_abs);
+    let Some(rs) = tanf_eval(xd, x_abs) else {
+        crate::common::cold_path();
+        return x + f32::NAN;
+    };
 
     // Then computing tan through identities
     // num = tan(k*pi/32) + tan(y*pi/32)
     let num = rs.tan_y + rs.tan_k;
     // den = 1 - tan(k*pi/32) * tan(y*pi/32)
     let den = f_fmla(rs.tan_y, -rs.tan_k, 1.);
-    (num / den) as f32
+    let r = num / den;
+    if is_f32_rounding_unsafe(r) {
+        if let Some(v) = odd_exception(x, &TANF_EXCEPTIONS) {
+            return v;
+        }
+    }
+    r as f32
 }
+
+// The tangent is evaluated in plain double precision and rounded to f32. For a
+// few arguments the result lands on the wrong side of the middle of two f32
+// values: these are listed here as (|x|, result for |x|), found by comparing
+// every input against MPFR. Which arguments fail depends on whether the
+// evaluation uses fused multiply-add, hence two lists.
+// Only results that [is_f32_rounding_unsafe] flags are looked up.
+#[allow(unused)]
+static TANF_EXCEPTIONS_FMA: [(u32, u32); 9] = [
+    (0x3e19205e, 0x3e1a4733),
+    (0x536b7a05, 0xbcfde1da),
+    (0x54b1e095, 0xc1d73a73),
+    (0x56807d7f, 0x4273cdb3),
+    (0x5d5873ae, 0x3ea6bfed),
+    (0x5ffd33a4, 0x3fd06c8c),
+    (0x61f0c8e2, 0xbcc32ad4),
+    (0x61fe289f, 0xbcb3073d),
+    (0x673657c5, 0xbd33ef08),
+];
+
+#[allow(unused)]
+static TANF_EXCEPTIONS_NO_FMA: [(u32, u32); 12] = [
+    (0x3e19205e, 0x3e1a4733),
+    (0x408174dd, 0x3fa29b31),
+    (0x536b7a05, 0xbcfde1da),
+    (0x54b1e095, 0xc1d73a73),
+    (0x56807d7f, 0x4273cdb3),
+    (0x5d5873ae, 0x3ea6bfed),
+    (0x5ffd33a4, 0x3fd06c8c),
+    (0x61f0c8e2, 0xbcc32ad4),
+    (0x61fe289f, 0xbcb3073d),
+    (0x673657c5, 0xbd33ef08),
+    (0x690c97ba, 0x3d305c98),
+    (0x694ec991, 0x400347bf),
+];
+
+#[cfg(any(
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "fma"
+    ),
+    target_arch = "aarch64"
+))]
+use TANF_EXCEPTIONS_FMA as TANF_EXCEPTIONS;
+#[cfg(not(any(
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "fma"
+    ),
+    target_arch = "aarch64"
+)))]
+use TANF_EXCEPTIONS_NO_FMA as TANF_EXCEPTIONS;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx", enable = "fma")]
 unsafe fn tanf_fma_impl(x: f32) -> f32 {
     let x_abs = x.to_bits() & 0x7fff_ffffu32;
     let xd = x as f64;
+    static OPQ_K: crate::common::Opq<[f64; 4]> = crate::common::Opq([
+        f64::from_bits(0x3fd555555553d022),
+        f64::from_bits(0x3fc111111ce442c1),
+        f64::from_bits(0x3faba180a6bbdecd),
+        f64::from_bits(0x3f969c0a88a0b71f),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     // |x| < pi/32
     if x_abs <= 0x3dc9_0fdbu32 {
         // |x| < 0.000244141
         if x_abs < 0x3980_0000u32 {
+            crate::common::cold_path();
             if x_abs == 0 {
                 return x;
             }
@@ -147,16 +222,12 @@ unsafe fn tanf_fma_impl(x: f32) -> f32 {
         let p = d_polyeval5(
             xsqr,
             f64::from_bits(0x3ff0000000000000),
-            f64::from_bits(0x3fd555555553d022),
-            f64::from_bits(0x3fc111111ce442c1),
-            f64::from_bits(0x3faba180a6bbdecd),
-            f64::from_bits(0x3f969c0a88a0b71f),
+            opq_k[0],
+            opq_k[1],
+            opq_k[2],
+            opq_k[3],
         );
         return (xd * p) as f32;
-    }
-
-    if x_abs >= 0x7f80_0000u32 {
-        return x + f32::NAN;
     }
 
     // For |x| >= pi/32, we use the definition of tan(x) function:
@@ -165,14 +236,23 @@ unsafe fn tanf_fma_impl(x: f32) -> f32 {
     // - rs.tan_y = tan(pi/32 * y)          -> tangent of the remainder
     // - rs.tan_k = tan(pi/32 * k)          -> tan of the main angle multiple
     use crate::tangent::evalf::tanf_eval_fma;
-    let rs = tanf_eval_fma(xd, x_abs);
+    let Some(rs) = tanf_eval_fma(xd, x_abs) else {
+        crate::common::cold_path();
+        return x + f32::NAN;
+    };
 
     // Then computing tan through identities
     // num = tan(k*pi/32) + tan(y*pi/32)
     let num = rs.tan_y + rs.tan_k;
     // den = 1 - tan(k*pi/32) * tan(y*pi/32)
     let den = f64::mul_add(rs.tan_y, -rs.tan_k, 1.);
-    (num / den) as f32
+    let r = num / den;
+    if is_f32_rounding_unsafe(r) {
+        if let Some(v) = odd_exception(x, &TANF_EXCEPTIONS_FMA) {
+            return v;
+        }
+    }
+    r as f32
 }
 
 /// Computes tan
@@ -212,5 +292,23 @@ mod tests {
         assert_eq!(f_tanf(-1.0), -1.5574077);
         assert_eq!(f_tanf(10.0), 0.64836085);
         assert_eq!(f_tanf(-10.0), -0.64836085);
+        // hard to round arguments
+        for (x, r) in [
+            (0x408174ddu32, 0x3fa29b31u32),
+            (0x690c97ba, 0x3d305c98),
+            (0x694ec991, 0x400347bf),
+            (0x3e19205e, 0x3e1a4733),
+            (0x536b7a05, 0xbcfde1da),
+            (0x54b1e095, 0xc1d73a73),
+            (0x673657c5, 0xbd33ef08),
+            (0x56807d7f, 0x4273cdb3),
+            (0x5d5873ae, 0x3ea6bfed),
+            (0x5ffd33a4, 0x3fd06c8c),
+            (0x61f0c8e2, 0xbcc32ad4),
+            (0x61fe289f, 0xbcb3073d),
+        ] {
+            assert_eq!(f_tanf(f32::from_bits(x)).to_bits(), r);
+            assert_eq!(f_tanf(-f32::from_bits(x)).to_bits(), r ^ 0x8000_0000);
+        }
     }
 }

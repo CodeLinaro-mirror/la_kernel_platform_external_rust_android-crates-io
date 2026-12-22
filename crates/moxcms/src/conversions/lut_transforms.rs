@@ -37,8 +37,9 @@ use crate::conversions::transform_lut3_to_4::make_transform_3x4;
 use crate::err::try_vec;
 use crate::mlaf::mlaf;
 use crate::{
-    CmsError, ColorProfile, DataColorSpace, InPlaceStage, Layout, LutWarehouse, Matrix3f,
-    RenderingIntent, Stage, TransformExecutor, TransformOptions,
+    CmsError, ColorProfile, DataColorSpace, InPlaceStage, InterpolationMethod, Layout,
+    LutWarehouse, Matrix3f, ProfileClass, RenderingIntent, Stage, TransformExecutor,
+    TransformOptions,
 };
 use num_traits::AsPrimitive;
 use std::sync::Arc;
@@ -171,6 +172,18 @@ pub(crate) trait Lut4x3Factory {
         u32: AsPrimitive<T>,
         (): LutBarycentricReduction<T, u8>,
         (): LutBarycentricReduction<T, u16>;
+}
+
+/// Options for a table indexed by the PCS, which is interpolated linearly when that is Lab or XYZ.
+fn pcs_table_options(options: TransformOptions, pcs: DataColorSpace) -> TransformOptions {
+    if pcs == DataColorSpace::Lab || pcs == DataColorSpace::Xyz {
+        TransformOptions {
+            interpolation_method: InterpolationMethod::Linear,
+            ..options
+        }
+    } else {
+        options
+    }
 }
 
 fn pcs_lab_v4_to_v2(profile: &ColorProfile, intent: RenderingIntent, lut: &mut [f32]) {
@@ -461,7 +474,7 @@ where
     if device_to_pcs.num_input_channels != 4 {
         return Err(CmsError::UnsupportedProfileConnection);
     }
-    let lut_stage = stage_lut_4x3(device_to_pcs, options, source.pcs)?;
+    let lut_stage = stage_lut_4x3(device_to_pcs, options)?;
     let last = match dest.pcs {
         DataColorSpace::Xyz if dest.is_matrix_shaper() => PcsToDevice::Rgb(
             inverse_lut_rgb_xyz_stage::<T, BIT_DEPTH, GAMMA_LUT>(dest, options)?,
@@ -474,7 +487,12 @@ where
                 if lut.num_input_channels != 3 || lut.num_output_channels != 3 {
                     return Err(CmsError::UnsupportedProfileConnection);
                 }
-                PcsToDevice::Lut(stage_lut_3x3(lut, options, dest.pcs)?)
+                PcsToDevice::Lut(stage_lut_3x3(
+                    lut,
+                    pcs_table_options(options, dest.pcs),
+                    dest.pcs,
+                    true,
+                )?)
             }
             LutWarehouse::Multidimensional(_) => return Ok(None),
         },
@@ -605,17 +623,16 @@ where
 
         #[cfg(feature = "any_to_any")]
         if is_katana_required_for_source || is_katana_required_for_destination {
-            let initial_stage: Box<dyn KatanaInitialStage<f32, T> + Send + Sync> =
-                match source.get_device_to_pcs(options.rendering_intent).ok_or(
-                    CmsError::UnsupportedLutRenderingIntent(source.rendering_intent),
-                )? {
-                    LutWarehouse::Lut(lut) => {
-                        katana_input_stage_lut_4x3::<T>(lut, options, source.pcs, BIT_DEPTH)?
-                    }
-                    LutWarehouse::Multidimensional(mab) => {
-                        multi_dimensional_4x3_to_pcs::<T>(mab, options, source.pcs, BIT_DEPTH)?
-                    }
-                };
+            let initial_stage: Box<dyn KatanaInitialStage<f32, T> + Send + Sync> = match source
+                .get_device_to_pcs(options.rendering_intent)
+                .ok_or(CmsError::UnsupportedLutRenderingIntent(
+                    source.rendering_intent,
+                ))? {
+                LutWarehouse::Lut(lut) => katana_input_stage_lut_4x3::<T>(lut, options, BIT_DEPTH)?,
+                LutWarehouse::Multidimensional(mab) => {
+                    multi_dimensional_4x3_to_pcs::<T>(mab, options, BIT_DEPTH)?
+                }
+            };
 
             let mut stages = Vec::new();
 
@@ -633,12 +650,12 @@ where
                     .get_pcs_to_device(options.rendering_intent)
                     .ok_or(CmsError::UnsupportedProfileConnection)?;
                 match pcs_to_device {
-                    LutWarehouse::Lut(lut) => {
-                        katana_output_stage_lut_3x3::<T>(lut, options, dest.pcs, BIT_DEPTH)?
-                    }
-                    LutWarehouse::Multidimensional(mab) => {
-                        multi_dimensional_3x3_to_device::<T>(mab, options, dest.pcs, BIT_DEPTH)?
-                    }
+                    LutWarehouse::Lut(lut) => katana_output_stage_lut_3x3::<T>(
+                        dst_layout, lut, options, dest.pcs, BIT_DEPTH,
+                    )?,
+                    LutWarehouse::Multidimensional(mab) => multi_dimensional_3x3_to_device::<T>(
+                        dst_layout, mab, options, dest.pcs, BIT_DEPTH,
+                    )?,
                 }
             } else if dest.is_matrix_shaper() {
                 let state = katana_prepare_inverse_lut_rgb_xyz::<T, BIT_DEPTH, GAMMA_LUT>(
@@ -674,10 +691,10 @@ where
                 let mut lut = match source.get_device_to_pcs(options.rendering_intent).ok_or(
                     CmsError::UnsupportedLutRenderingIntent(source.rendering_intent),
                 )? {
-                    LutWarehouse::Lut(lut) => create_lut4::<GRID_SIZE>(lut, options, source.pcs)?,
+                    LutWarehouse::Lut(lut) => create_lut4::<GRID_SIZE>(lut, options)?,
                     LutWarehouse::Multidimensional(m_curves) => {
                         let mut samples = create_lut4_norm_samples::<GRID_SIZE>();
-                        prepare_mab_4x3(m_curves, &mut samples, options, source.pcs)?
+                        prepare_mab_4x3(m_curves, &mut samples, options)?
                     }
                 };
 
@@ -703,7 +720,13 @@ where
                         .ok_or(CmsError::UnsupportedProfileConnection)?;
                     match pcs_to_device {
                         LutWarehouse::Lut(lut_data_type) => {
-                            lut = create_lut3x3(lut_data_type, &lut, options, dest.pcs)?
+                            lut = create_lut3x3(
+                                lut_data_type,
+                                &lut,
+                                pcs_table_options(options, dest.pcs),
+                                dest.pcs,
+                                true,
+                            )?
                         }
                         LutWarehouse::Multidimensional(mab) => {
                             prepare_mba_3x3(mab, &mut lut, options, dest.pcs)?
@@ -770,11 +793,15 @@ where
 
             match device_to_pcs {
                 LutWarehouse::Lut(lut_data_type) => {
-                    lut = create_lut3x3(lut_data_type, &lut, options, source.pcs)?;
+                    lut = create_lut3x3(
+                        lut_data_type,
+                        &lut,
+                        options,
+                        source.color_space,
+                        source.profile_class == ProfileClass::Abstract,
+                    )?;
                 }
-                LutWarehouse::Multidimensional(mab) => {
-                    prepare_mab_3x3(mab, &mut lut, options, source.pcs)?
-                }
+                LutWarehouse::Multidimensional(mab) => prepare_mab_3x3(mab, &mut lut, options)?,
             }
         } else if source.is_matrix_shaper() {
             lut = create_rgb_lin_lut::<T, BIT_DEPTH, LINEAR_CAP, GRID_SIZE>(source, options)?;
@@ -802,7 +829,13 @@ where
             .get_pcs_to_device(options.rendering_intent)
             .ok_or(CmsError::UnsupportedProfileConnection)?
         {
-            LutWarehouse::Lut(lut_type) => create_lut3x4(lut_type, &lut, options, dest.pcs)?,
+            LutWarehouse::Lut(lut_type) => create_lut3x4(
+                lut_type,
+                &lut,
+                pcs_table_options(options, dest.pcs),
+                dest.pcs,
+                true,
+            )?,
             LutWarehouse::Multidimensional(m_curves) => {
                 prepare_mba_3x4(m_curves, &mut lut, options, dest.pcs)?
             }
@@ -839,7 +872,7 @@ where
 
         #[cfg(feature = "any_to_any")]
         let is_katana_required_for_destination =
-            if source.is_matrix_shaper() || dest.pcs == DataColorSpace::Xyz {
+            if dest.is_matrix_shaper() || dest.pcs == DataColorSpace::Xyz {
                 false
             } else if dest.pcs == DataColorSpace::Lab {
                 dest.get_pcs_to_device(options.rendering_intent)
@@ -866,12 +899,17 @@ where
                     match source.get_device_to_pcs(options.rendering_intent).ok_or(
                         CmsError::UnsupportedLutRenderingIntent(source.rendering_intent),
                     )? {
-                        LutWarehouse::Lut(lut) => {
-                            katana_input_stage_lut_3x3::<T>(lut, options, source.pcs, BIT_DEPTH)?
-                        }
-                        LutWarehouse::Multidimensional(mab) => {
-                            multi_dimensional_3x3_to_pcs::<T>(mab, options, source.pcs, BIT_DEPTH)?
-                        }
+                        LutWarehouse::Lut(lut) => katana_input_stage_lut_3x3::<T>(
+                            src_layout,
+                            lut,
+                            options,
+                            source.color_space,
+                            source.profile_class == ProfileClass::Abstract,
+                            BIT_DEPTH,
+                        )?,
+                        LutWarehouse::Multidimensional(mab) => multi_dimensional_3x3_to_pcs::<T>(
+                            src_layout, mab, options, source.pcs, BIT_DEPTH,
+                        )?,
                     }
                 };
 
@@ -889,12 +927,12 @@ where
                     .get_pcs_to_device(options.rendering_intent)
                     .ok_or(CmsError::UnsupportedProfileConnection)?;
                 match pcs_to_device {
-                    LutWarehouse::Lut(lut) => {
-                        katana_output_stage_lut_3x3::<T>(lut, options, dest.pcs, BIT_DEPTH)?
-                    }
-                    LutWarehouse::Multidimensional(mab) => {
-                        multi_dimensional_3x3_to_device::<T>(mab, options, dest.pcs, BIT_DEPTH)?
-                    }
+                    LutWarehouse::Lut(lut) => katana_output_stage_lut_3x3::<T>(
+                        dst_layout, lut, options, dest.pcs, BIT_DEPTH,
+                    )?,
+                    LutWarehouse::Multidimensional(mab) => multi_dimensional_3x3_to_device::<T>(
+                        dst_layout, mab, options, dest.pcs, BIT_DEPTH,
+                    )?,
                 }
             } else if dest.is_matrix_shaper() {
                 let state = katana_prepare_inverse_lut_rgb_xyz::<T, BIT_DEPTH, GAMMA_LUT>(
@@ -932,11 +970,15 @@ where
 
             match device_to_pcs {
                 LutWarehouse::Lut(lut_data_type) => {
-                    lut = create_lut3x3(lut_data_type, &lut, options, source.pcs)?;
+                    lut = create_lut3x3(
+                        lut_data_type,
+                        &lut,
+                        options,
+                        source.color_space,
+                        source.profile_class == ProfileClass::Abstract,
+                    )?;
                 }
-                LutWarehouse::Multidimensional(mab) => {
-                    prepare_mab_3x3(mab, &mut lut, options, source.pcs)?
-                }
+                LutWarehouse::Multidimensional(mab) => prepare_mab_3x3(mab, &mut lut, options)?,
             }
         } else if source.is_matrix_shaper() {
             lut = create_rgb_lin_lut::<T, BIT_DEPTH, LINEAR_CAP, GRID_SIZE>(source, options)?;
@@ -966,7 +1008,13 @@ where
                 .ok_or(CmsError::UnsupportedProfileConnection)?;
             match pcs_to_device {
                 LutWarehouse::Lut(lut_data_type) => {
-                    lut = create_lut3x3(lut_data_type, &lut, options, dest.pcs)?;
+                    lut = create_lut3x3(
+                        lut_data_type,
+                        &lut,
+                        pcs_table_options(options, dest.pcs),
+                        dest.pcs,
+                        true,
+                    )?;
                 }
                 LutWarehouse::Multidimensional(mab) => {
                     prepare_mba_3x3(mab, &mut lut, options, dest.pcs)?

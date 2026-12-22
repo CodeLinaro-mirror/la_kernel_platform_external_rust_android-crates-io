@@ -26,7 +26,7 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::common::{dyad_fmla, f_fmla, min_normal_f64};
+use crate::common::{f_fmla, min_normal_f64};
 use crate::double_double::DoubleDouble;
 use crate::dyadic_float::{DyadicFloat128, DyadicSign};
 use crate::rounding::CpuRound;
@@ -34,6 +34,7 @@ use crate::sin_helper::sincos_eval_dd;
 use crate::sin_table::SIN_K_PI_OVER_128;
 use crate::sincos_dyadic::SIN_K_PI_OVER_128_F128;
 use crate::sincos_reduce::LargeArgumentReduction;
+use crate::sincospi::{GenSinCosPiBackend, SinCosPiBackend};
 
 // For 2^-7 < |x| < 2^16, return k and u such that:
 //   k = round(x * 128/pi)
@@ -43,28 +44,65 @@ use crate::sincos_reduce::LargeArgumentReduction;
 //                                      <= 2^-111.
 #[inline]
 pub(crate) fn range_reduction_small(x: f64) -> (DoubleDouble, u64) {
-    const MPI_OVER_128: [u64; 3] = [0xbf9921fb54400000, 0xbd70b4611a600000, 0xbb43198a2e037073];
-    const ONE_TWENTY_EIGHT_OVER_PI_D: f64 = f64::from_bits(0x40445f306dc9c883);
-    let prod_hi = x * ONE_TWENTY_EIGHT_OVER_PI_D;
+    static OPQ_K: crate::common::Opq<[f64; 4]> = crate::common::Opq([
+        f64::from_bits(0x40445f306dc9c883),
+        f64::from_bits(0xbf9921fb54400000),
+        f64::from_bits(0xbd70b4611a600000),
+        f64::from_bits(0xbb43198a2e037073),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
+
+    let prod_hi = x * opq_k[0];
     let kd = prod_hi.cpu_round();
 
     // Let y = x - k * (pi/128)
     // Then |y| < pi / 256
     // With extra rounding errors, we can bound |y| < 1.6 * 2^-7.
-    let y_hi = f_fmla(kd, f64::from_bits(MPI_OVER_128[0]), x); // Exact
+    let y_hi = f_fmla(kd, opq_k[1], x); // Exact
     // |u.hi| < 1.6*2^-7
-    let u_hi = f_fmla(kd, f64::from_bits(MPI_OVER_128[1]), y_hi);
+    let u_hi = f_fmla(kd, opq_k[2], y_hi);
 
     let u0 = y_hi - u_hi; // Exact
     // |u.lo| <= max(ulp(u.hi), |kd * MPI_OVER_128[2]|)
-    let u1 = f_fmla(kd, f64::from_bits(MPI_OVER_128[1]), u0); // Exact
-    let u_lo = f_fmla(kd, f64::from_bits(MPI_OVER_128[2]), u1);
+    let u1 = f_fmla(kd, opq_k[2], u0); // Exact
+    let u_lo = f_fmla(kd, opq_k[3], u1);
     // Error bound:
     // |x - k * pi/128| - (u.hi + u.lo) <= ulp(u.lo)
     //                                  <= ulp(max(ulp(u.hi), kd*MPI_OVER_128[2]))
     //                                  <= 2^(-7 - 104) = 2^-111.
     (DoubleDouble::new(u_lo, u_hi), unsafe {
         kd.to_int_unchecked::<i64>() as u64 // indeterminate values is always filtered out before this call, as well only lowest bits are used
+    })
+}
+
+/// [range_reduction_small] with the backend's fma: k = round(x * 128/pi),
+/// rounded the same way as in [crate::sincos_dyadic::range_reduction_small_f128], and
+/// y = x - k * pi/128 as a double-double, |y| < 1.6 * 2^-7.
+#[inline(always)]
+pub(crate) fn range_reduction_small_b<B: SinCosPiBackend>(
+    x: f64,
+    backend: &B,
+) -> (DoubleDouble, u64) {
+    static OPQ_K: crate::common::Opq<[f64; 4]> = crate::common::Opq([
+        f64::from_bits(0x40445f306dc9c883),
+        f64::from_bits(0xbf9921fb54400000),
+        f64::from_bits(0xbd70b4611a600000),
+        f64::from_bits(0xbb43198a2e037073),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
+
+    let prod_hi = x * opq_k[0];
+    let kd = prod_hi.cpu_round();
+    // kd * MPI_OVER_128[0] is exact (kd < 2^22, 31-bit constant)
+    let y_hi = backend.fma(kd, opq_k[1], x);
+    let u_hi = backend.fma(kd, opq_k[2], y_hi);
+    let u0 = y_hi - u_hi;
+    let u1 = backend.fma(kd, opq_k[2], u0);
+    let u_lo = backend.fma(kd, opq_k[3], u1);
+    (DoubleDouble::new(u_lo, u_hi), unsafe {
+        kd.to_int_unchecked::<i64>() as u64 // |x| < 2^16: kd fits
     })
 }
 
@@ -88,8 +126,8 @@ pub(crate) struct SinCos {
     pub(crate) err: f64,
 }
 
-#[inline]
-pub(crate) fn sincos_eval(u: DoubleDouble) -> SinCos {
+#[inline(always)]
+pub(crate) fn sincos_eval_b<B: SinCosPiBackend>(u: DoubleDouble, backend: &B) -> SinCos {
     // Evaluate sin(y) = sin(x - k * (pi/128))
     // We use the degree-7 Taylor approximation:
     //   sin(y) ~ y - y^3/3! + y^5/5! - y^7/7!
@@ -100,25 +138,28 @@ pub(crate) fn sincos_eval(u: DoubleDouble) -> SinCos {
     //   y - y^3/3! + y^5/5! - y^7/7! = ...
     // ~ u_hi + u_hi^3 * (-1/6 + u_hi^2 * (1/120 - u_hi^2 * 1/5040)) +
     //        + u_lo (1 + u_hi^2 * (-1/2 + u_hi^2 / 24))
-    let u_hi_sq = u.hi * u.hi; // Error < ulp(u_hi^2) < 2^(-6 - 52) = 2^-58.
-    // p1 ~ 1/120 + u_hi^2 / 5040.
-    let p1 = f_fmla(
-        u_hi_sq,
+    let u_hi_sq = u.hi * u.hi;
+    static OPQ_K: crate::common::Opq<[f64; 7]> = crate::common::Opq([
         f64::from_bits(0xbf2a01a01a01a01a),
         f64::from_bits(0x3f81111111111111),
-    );
-    // q1 ~ -1/2 + u_hi^2 / 24.
-    let q1 = f_fmla(
-        u_hi_sq,
         f64::from_bits(0x3fa5555555555555),
-        f64::from_bits(0xbfe0000000000000),
-    );
+        f64::from_bits(0xbfc5555555555555),
+        f64::from_bits(0x3efa01a01a01a01a),
+        f64::from_bits(0xbf56c16c16c16c17),
+        f64::from_bits(0x3fc5555555555555),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K); // Error < ulp(u_hi^2) < 2^(-6 - 52) = 2^-58.
+    // p1 ~ 1/120 + u_hi^2 / 5040.
+    let p1 = backend.fma(u_hi_sq, opq_k[0], opq_k[1]);
+    // q1 ~ -1/2 + u_hi^2 / 24.
+    let q1 = backend.fma(u_hi_sq, opq_k[2], f64::from_bits(0xbfe0000000000000));
     let u_hi_3 = u_hi_sq * u.hi;
     // p2 ~ -1/6 + u_hi^2 (1/120 - u_hi^2 * 1/5040)
-    let p2 = f_fmla(u_hi_sq, p1, f64::from_bits(0xbfc5555555555555));
+    let p2 = backend.fma(u_hi_sq, p1, opq_k[3]);
     // q2 ~ 1 + u_hi^2 (-1/2 + u_hi^2 / 24)
-    let q2 = f_fmla(u_hi_sq, q1, 1.0);
-    let sin_lo = f_fmla(u_hi_3, p2, u.lo * q2);
+    let q2 = backend.fma(u_hi_sq, q1, 1.0);
+    let sin_lo = backend.fma(u_hi_3, p2, u.lo * q2);
     // Overall, |sin(y) - (u_hi + sin_lo)| < 2*ulp(u_hi^3) < 2^-69.
 
     // Evaluate cos(y) = cos(x - k * (pi/128))
@@ -136,57 +177,33 @@ pub(crate) fn sincos_eval(u: DoubleDouble) -> SinCos {
     // with error <= 2^-105.
     let u_hi_neg_half = (-0.5) * u.hi;
 
-    let (mut v_lo, v_hi);
-
-    #[cfg(any(
-        all(
-            any(target_arch = "x86", target_arch = "x86_64"),
-            target_feature = "fma"
-        ),
-        target_arch = "aarch64"
-    ))]
-    {
-        v_hi = f_fmla(u.hi, u_hi_neg_half, 1.0);
-        v_lo = 1.0 - v_hi; // Exact
-        v_lo = f_fmla(u.hi, u_hi_neg_half, v_lo);
-    }
-
-    #[cfg(not(any(
-        all(
-            any(target_arch = "x86", target_arch = "x86_64"),
-            target_feature = "fma"
-        ),
-        target_arch = "aarch64"
-    )))]
-    {
-        let u_hi_sq_neg_half = DoubleDouble::from_exact_mult(u.hi, u_hi_neg_half);
+    let (v_lo, v_hi) = if B::HAS_FMA {
+        let v_hi = backend.fma(u.hi, u_hi_neg_half, 1.0);
+        let v_lo = 1.0 - v_hi; // Exact
+        (backend.fma(u.hi, u_hi_neg_half, v_lo), v_hi)
+    } else {
+        let u_hi_sq_neg_half = backend.exact_mult(u.hi, u_hi_neg_half);
         let v = DoubleDouble::from_exact_add(1.0, u_hi_sq_neg_half.hi);
-        v_lo = v.lo;
-        v_lo += u_hi_sq_neg_half.lo;
-        v_hi = v.hi;
-    }
+        (v.lo + u_hi_sq_neg_half.lo, v.hi)
+    };
 
     // r1 ~ -1/720 + u_hi^2 / 40320
-    let r1 = f_fmla(
-        u_hi_sq,
-        f64::from_bits(0x3efa01a01a01a01a),
-        f64::from_bits(0xbf56c16c16c16c17),
-    );
+    let r1 = backend.fma(u_hi_sq, opq_k[4], opq_k[5]);
     // s1 ~ -1 + u_hi^2 / 6
-    let s1 = f_fmla(u_hi_sq, f64::from_bits(0x3fc5555555555555), -1.0);
+    let s1 = backend.fma(u_hi_sq, opq_k[6], -1.0);
     let u_hi_4 = u_hi_sq * u_hi_sq;
     let u_hi_u_lo = u.hi * u.lo;
     // r2 ~ 1/24 + u_hi^2 (-1/720 + u_hi^2 / 40320)
-    let r2 = f_fmla(u_hi_sq, r1, f64::from_bits(0x3fa5555555555555));
+    let r2 = backend.fma(u_hi_sq, r1, opq_k[2]);
     // s2 ~ v_lo + u_hi * u_lo * (-1 + u_hi^2 / 6)
-    let s2 = f_fmla(u_hi_u_lo, s1, v_lo);
-    let cos_lo = f_fmla(u_hi_4, r2, s2);
+    let s2 = backend.fma(u_hi_u_lo, s1, v_lo);
+    let cos_lo = backend.fma(u_hi_4, r2, s2);
     // Overall, |cos(y) - (v_hi + cos_lo)| < 2*ulp(u_hi^4) < 2^-75.
 
     let sin_u = DoubleDouble::from_exact_add(u.hi, sin_lo);
     let cos_u = DoubleDouble::from_exact_add(v_hi, cos_lo);
 
-    let err = f_fmla(
+    let err = backend.fma(
         u_hi_3,
         f64::from_bits(0x3cc0000000000000),
         f64::from_bits(0x3960000000000000),
@@ -197,6 +214,11 @@ pub(crate) fn sincos_eval(u: DoubleDouble) -> SinCos {
         v_cos: cos_u,
         err,
     }
+}
+
+#[inline]
+pub(crate) fn sincos_eval(u: DoubleDouble) -> SinCos {
+    sincos_eval_b(u, &GenSinCosPiBackend {})
 }
 
 #[cold]
@@ -231,24 +253,13 @@ pub(crate) fn sin_accurate_near_zero(x: f64) -> f64 {
         (0x3a6333ef7a00ce40, 0x3de6120ca00ce3a2),
     ];
     let x2 = DoubleDouble::from_exact_mult(x, x);
-    let mut p = DoubleDouble::quick_mul_add(
-        x2,
-        DoubleDouble::from_bit_pair(C[6]),
-        DoubleDouble::from_bit_pair(C[5]),
-    );
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(C[4]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(C[3]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(C[2]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(C[1]));
-    p = DoubleDouble::quick_mul_add_f64(x2, p, f64::from_bits(0x3ff0000000000000));
+    let [mut p] = DoubleDouble::horner_pairs_quick(x2, [&C]);
     p = DoubleDouble::quick_mult_f64(p, x);
     p.to_f64()
 }
 
-/// Sine for double precision
-///
-/// ULP 0.5
-pub fn f_sin(x: f64) -> f64 {
+#[inline(always)]
+fn sin_gen_impl<B: SinCosPiBackend>(x: f64, backend: B) -> f64 {
     let x_e = (x.to_bits() >> 52) & 0x7ff;
     const E_BIAS: u64 = (1u64 << (11 - 1u64)) - 1u64;
 
@@ -256,9 +267,17 @@ pub fn f_sin(x: f64) -> f64 {
     let k;
 
     let mut argument_reduction = LargeArgumentReduction::default();
+    static OPQ_K: crate::common::Opq<[f64; 4]> = crate::common::Opq([
+        f64::from_bits(0x3f8111111110e45a),
+        f64::from_bits(0xbfc5555555555555),
+        f64::from_bits(0x3ec71819b9bf01ef),
+        f64::from_bits(0xbf2a019ffd7fdaaf),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     if x_e < E_BIAS + 16 {
-        // |x| < 2^32 (with FMA) or |x| < 2^23 (w/o FMA)
+        // |x| < 2^16
         let ax = x.to_bits() & 0x7fff_ffff_ffff_ffff;
         if ax <= 0x3fa921fbd34a9550 {
             // |x| <= 0.0490874
@@ -270,7 +289,7 @@ pub fn f_sin(x: f64) -> f64 {
                 }
 
                 // For |x| < 2^-26, |sin(x) - x| < ulp(x)/2.
-                return dyad_fmla(x, f64::from_bits(0xbc90000000000000), x);
+                return backend.dyad_fma(x, f64::from_bits(0xbc90000000000000), x);
             }
 
             // Polynomial for sin(x)/x
@@ -281,22 +300,18 @@ pub fn f_sin(x: f64) -> f64 {
 
             let x2 = x * x;
             let x4 = x2 * x2;
-            const C: [u64; 4] = [
-                0xbfc5555555555555,
-                0x3f8111111110e45a,
-                0xbf2a019ffd7fdaaf,
-                0x3ec71819b9bf01ef,
-            ];
-            let p01 = f_fmla(x2, f64::from_bits(C[1]), f64::from_bits(C[0]));
-            let p23 = f_fmla(x2, f64::from_bits(C[3]), f64::from_bits(C[2]));
-            let w0 = f_fmla(x4, p23, p01);
+            let p01 = backend.fma(x2, opq_k[0], opq_k[1]);
+            let p23 = backend.fma(x2, opq_k[2], opq_k[3]);
+            let w0 = backend.fma(x4, p23, p01);
             let w1 = x2 * w0 * x;
             let r = DoubleDouble::from_exact_add(x, w1);
-            let err = f_fmla(
-                x2,
-                f64::from_bits(0x3cb0000000000000), // 2^-52
-                f64::from_bits(0x3be0000000000000), // 2^-65
-            );
+            // The polynomial approximation error is < |x|^3 2^-56.58 (Sollya), the
+            // rounding errors of w1 < |x|^3 2^-53.41 (|w0| > 0.16663 has a relative
+            // error < 2^-52.42, plus three roundings in x2 * w0 * x). Since
+            // |w1| > 0.16663 |x|^3, |w1| 2^-49 > |x|^3 2^-51.58 bounds both.
+            // The error is relative to x^3: an absolute bound would send nearly
+            // every |x| < 2^-12 to the slow path.
+            let err = w1.abs() * f64::from_bits(0x3ce0000000000000); // 2^-49
             let ub = r.hi + (r.lo + err);
             let lb = r.hi + (r.lo - err);
             if ub == lb {
@@ -306,7 +321,7 @@ pub fn f_sin(x: f64) -> f64 {
         }
 
         // Small range reduction.
-        (y, k) = range_reduction_small(x);
+        (y, k) = range_reduction_small_b(x, &backend);
     } else {
         // Inf or NaN
         if x_e > 2 * E_BIAS {
@@ -318,17 +333,17 @@ pub fn f_sin(x: f64) -> f64 {
         (k, y) = argument_reduction.reduce(x);
     }
 
-    let r_sincos = sincos_eval(y);
+    let r_sincos = sincos_eval_b(y, &backend);
 
     // cos(k * pi/128) = sin(k * pi/128 + pi/2) = sin((k + 64) * pi/128).
-    let sk = SIN_K_PI_OVER_128[(k & 255) as usize];
-    let ck = SIN_K_PI_OVER_128[((k.wrapping_add(64)) & 255) as usize];
+    let sk = SIN_K_PI_OVER_128.0[(k & 255) as usize];
+    let ck = SIN_K_PI_OVER_128.0[((k.wrapping_add(64)) & 255) as usize];
 
     let sin_k = DoubleDouble::from_bit_pair(sk);
     let cos_k = DoubleDouble::from_bit_pair(ck);
 
-    let sin_k_cos_y = DoubleDouble::quick_mult(r_sincos.v_cos, sin_k);
-    let cos_k_sin_y = DoubleDouble::quick_mult(r_sincos.v_sin, cos_k);
+    let sin_k_cos_y = backend.quick_mult(r_sincos.v_cos, sin_k);
+    let cos_k_sin_y = backend.quick_mult(r_sincos.v_sin, cos_k);
 
     // sin_k_cos_y is always >> cos_k_sin_y
     let mut rr = DoubleDouble::from_exact_add(sin_k_cos_y.hi, cos_k_sin_y.hi);
@@ -346,6 +361,41 @@ pub fn f_sin(x: f64) -> f64 {
     }
 
     sin_accurate(y, sin_k, cos_k)
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx", enable = "fma")]
+unsafe fn sin_fma_impl(x: f64) -> f64 {
+    use crate::sincospi::FmaSinCosPiBackend;
+    sin_gen_impl(x, FmaSinCosPiBackend {})
+}
+
+/// Sine for double precision
+///
+/// ULP 0.5
+pub fn f_sin(x: f64) -> f64 {
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        sin_gen_impl(x, GenSinCosPiBackend {})
+    }
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        use std::sync::OnceLock;
+        static EXECUTOR: OnceLock<unsafe fn(f64) -> f64> = OnceLock::new();
+        let q = EXECUTOR.get_or_init(|| {
+            if std::arch::is_x86_feature_detected!("avx")
+                && std::arch::is_x86_feature_detected!("fma")
+            {
+                sin_fma_impl
+            } else {
+                fn def_sin(x: f64) -> f64 {
+                    sin_gen_impl(x, GenSinCosPiBackend {})
+                }
+                def_sin
+            }
+        });
+        unsafe { q(x) }
+    }
 }
 
 #[cold]
@@ -380,22 +430,12 @@ pub(crate) fn cos_accurate_near_zero(x: f64) -> f64 {
         (0x3b307fd5e1b021b3, 0xbe927e0d57d894f8),
     ];
     let x2 = DoubleDouble::from_exact_mult(x, x);
-    let mut p = DoubleDouble::quick_mul_add(
-        x2,
-        DoubleDouble::from_bit_pair(C[5]),
-        DoubleDouble::from_bit_pair(C[4]),
-    );
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(C[3]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(C[2]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(C[1]));
-    p = DoubleDouble::quick_mul_add(x2, p, DoubleDouble::from_bit_pair(C[0]));
+    let [p] = DoubleDouble::horner_pairs_quick(x2, [&C]);
     p.to_f64()
 }
 
-/// Cosine for double precision
-///
-/// ULP 0.5
-pub fn f_cos(x: f64) -> f64 {
+#[inline(always)]
+fn cos_gen_impl<B: SinCosPiBackend>(x: f64, backend: B) -> f64 {
     let x_e = (x.to_bits() >> 52) & 0x7ff;
     const E_BIAS: u64 = (1u64 << (11 - 1u64)) - 1u64;
 
@@ -403,9 +443,16 @@ pub fn f_cos(x: f64) -> f64 {
     let k;
 
     let mut argument_reduction = LargeArgumentReduction::default();
+    static OPQ_K: crate::common::Opq<[f64; 3]> = crate::common::Opq([
+        f64::from_bits(0x3fa55555555554a4),
+        f64::from_bits(0x3efa013d3d01cf7f),
+        f64::from_bits(0xbf56c16c1619b84a),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     if x_e < E_BIAS + 16 {
-        // |x| < 2^32 (with FMA) or |x| < 2^23 (w/o FMA)
+        // |x| < 2^16
         let ax = x.to_bits() & 0x7fff_ffff_ffff_ffff;
         if ax <= 0x3fa921fbd34a9550 {
             // |x| <= 0.0490874
@@ -427,22 +474,15 @@ pub fn f_cos(x: f64) -> f64 {
 
             let x2 = x * x;
             let x4 = x2 * x2;
-            const C: [u64; 4] = [
-                0xbfe0000000000000,
-                0x3fa55555555554a4,
-                0xbf56c16c1619b84a,
-                0x3efa013d3d01cf7f,
-            ];
-            let p01 = f_fmla(x2, f64::from_bits(C[1]), f64::from_bits(C[0]));
-            let p23 = f_fmla(x2, f64::from_bits(C[3]), f64::from_bits(C[2]));
-            let w0 = f_fmla(x4, p23, p01);
+            let p01 = backend.fma(x2, opq_k[0], -0.5);
+            let p23 = backend.fma(x2, opq_k[1], opq_k[2]);
+            let w0 = backend.fma(x4, p23, p01);
             let w1 = x2 * w0;
             let r = DoubleDouble::from_exact_add(1., w1);
-            let err = f_fmla(
-                x2,
-                f64::from_bits(0x3cb0000000000000), // 2^-52
-                f64::from_bits(0x3be0000000000000), // 2^-65
-            );
+            // The polynomial approximation error is < x^2 2^-62.14 (Sollya), the
+            // rounding errors of w1 < x^2 2^-52.42 (|w0| > 0.4998 has an error
+            // < 2^-54, plus two roundings in x2 * w0): x^2 2^-52 bounds both.
+            let err = x2 * f64::from_bits(0x3cb0000000000000); // 2^-52
 
             let ub = r.hi + (r.lo + err);
             let lb = r.hi + (r.lo - err);
@@ -452,7 +492,7 @@ pub fn f_cos(x: f64) -> f64 {
             return cos_accurate_near_zero(x);
         } else {
             // // Small range reduction.
-            (y, k) = range_reduction_small(x);
+            (y, k) = range_reduction_small_b(x, &backend);
         }
     } else {
         // Inf or NaN
@@ -464,19 +504,19 @@ pub fn f_cos(x: f64) -> f64 {
         // Large range reduction.
         (k, y) = argument_reduction.reduce(x);
     }
-    let r_sincos = sincos_eval(y);
+    let r_sincos = sincos_eval_b(y, &backend);
 
     // After range reduction, k = round(x * 128 / pi) and y = x - k * (pi / 128).
     // So k is an integer and -pi / 256 <= y <= pi / 256.
     // Then cos(x) = cos((k * pi/128 + y)
     //             = cos(y) * cos(k*pi/128) - sin(y) * sin(k*pi/128)
-    let sk = SIN_K_PI_OVER_128[(k.wrapping_add(128) & 255) as usize];
-    let ck = SIN_K_PI_OVER_128[((k.wrapping_add(64)) & 255) as usize];
+    let sk = SIN_K_PI_OVER_128.0[(k.wrapping_add(128) & 255) as usize];
+    let ck = SIN_K_PI_OVER_128.0[((k.wrapping_add(64)) & 255) as usize];
     let msin_k = DoubleDouble::from_bit_pair(sk);
     let cos_k = DoubleDouble::from_bit_pair(ck);
 
-    let cos_k_cos_y = DoubleDouble::quick_mult(r_sincos.v_cos, cos_k);
-    let cos_k_msin_y = DoubleDouble::quick_mult(r_sincos.v_sin, msin_k);
+    let cos_k_cos_y = backend.quick_mult(r_sincos.v_cos, cos_k);
+    let cos_k_msin_y = backend.quick_mult(r_sincos.v_sin, msin_k);
 
     // cos_k_cos_y is always >> cos_k_msin_y
     let mut rr = DoubleDouble::from_exact_add(cos_k_cos_y.hi, cos_k_msin_y.hi);
@@ -492,6 +532,41 @@ pub fn f_cos(x: f64) -> f64 {
         return rr.to_f64();
     }
     cos_accurate(y, msin_k, cos_k)
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx", enable = "fma")]
+unsafe fn cos_fma_impl(x: f64) -> f64 {
+    use crate::sincospi::FmaSinCosPiBackend;
+    cos_gen_impl(x, FmaSinCosPiBackend {})
+}
+
+/// Cosine for double precision
+///
+/// ULP 0.5
+pub fn f_cos(x: f64) -> f64 {
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        cos_gen_impl(x, GenSinCosPiBackend {})
+    }
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        use std::sync::OnceLock;
+        static EXECUTOR: OnceLock<unsafe fn(f64) -> f64> = OnceLock::new();
+        let q = EXECUTOR.get_or_init(|| {
+            if std::arch::is_x86_feature_detected!("avx")
+                && std::arch::is_x86_feature_detected!("fma")
+            {
+                cos_fma_impl
+            } else {
+                fn def_cos(x: f64) -> f64 {
+                    cos_gen_impl(x, GenSinCosPiBackend {})
+                }
+                def_cos
+            }
+        });
+        unsafe { q(x) }
+    }
 }
 
 #[cfg(test)]

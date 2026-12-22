@@ -26,7 +26,7 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::common::{dyad_fmla, f_fmla};
+use crate::common::{dd_fmla, dyad_fmla, f_fmla};
 use crate::double_double::DoubleDouble;
 use std::hint::black_box;
 
@@ -186,10 +186,10 @@ fn hypot_hard(x: f64, y: f64) -> f64 {
     f64::from_bits(xi)
 }
 
-/// Computes hypot
-///
-/// Max ULP 0.5
-pub fn f_hypot(x: f64, y: f64) -> f64 {
+/// hypot for all inputs: special values, subnormals, scaling, and
+/// y/x < 2^-27.
+#[inline(never)]
+fn hypot_general(x: f64, y: f64) -> f64 {
     let xi = x.to_bits();
     let yi = y.to_bits();
     let emsk = 0x7ffu64 << 52;
@@ -254,9 +254,10 @@ pub fn f_hypot(x: f64, y: f64) -> f64 {
     let ir2 = 0.5 / r2;
     let dr2 = ((x2.hi - r2) + y2.hi) + (x2.lo + y2.lo);
     let mut th = r2.sqrt();
-    let rsqrt = DoubleDouble::from_exact_mult(th, ir2);
-    let dz = dr2 - rsqrt.lo;
-    let mut tl = rsqrt.hi * dz;
+    let rsqrt = th * ir2;
+    // Residual of the square root: th^2 - r2, computed exactly.
+    let dz = dr2 - dd_fmla(th, th, -r2);
+    let mut tl = rsqrt * dz;
     let p = DoubleDouble::from_exact_add(th, tl);
     th = p.hi;
     tl = p.lo;
@@ -277,6 +278,95 @@ pub fn f_hypot(x: f64, y: f64) -> f64 {
     f64::from_bits(thd)
 }
 
+/// Fast path: 2^-400 <= max(|x|,|y|) < 2^510 and min >= 2^-27 max, where
+/// nothing needs scaling. `exact_mult` returns a * b exactly, `dd_fma` is an
+/// exact fused multiply-add.
+#[inline(always)]
+fn hypot_gen_impl<M: Fn(f64, f64) -> DoubleDouble, F: Fn(f64, f64, f64) -> f64>(
+    x: f64,
+    y: f64,
+    exact_mult: M,
+    dd_fma: F,
+) -> f64 {
+    let ax = x.to_bits() & 0x7fff_ffff_ffff_ffff;
+    let ay = y.to_bits() & 0x7fff_ffff_ffff_ffff;
+    // On x86 a branch here is mispredicted for random operand order: integer
+    // max/min (cmov) and moves to the FP registers are cheaper.
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    let (ux, vx, u, v) = {
+        let (ux, vx) = (ax.max(ay), ax.min(ay));
+        (ux, vx, f64::from_bits(ux), f64::from_bits(vx))
+    };
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    let (ux, vx, u, v) = if ax >= ay {
+        (ax, ay, x.abs(), y.abs())
+    } else {
+        (ay, ax, y.abs(), x.abs())
+    };
+    const LO: u64 = (1023 - 400) << 52; // 2^-400
+    const HI: u64 = (1023 + 510) << 52; // 2^510
+    // This also excludes Inf, NaN, zeros and subnormals: v >= 2^-427, so
+    // v^2 and its low part are normal, u^2 + v^2 < 2^1021 and 0.5/r2 is normal.
+    if ux.wrapping_sub(LO) < HI - LO && ux - vx <= (27u64 << 52) {
+        let x2 = exact_mult(u, u);
+        let y2 = exact_mult(v, v);
+        let r2 = x2.hi + y2.hi;
+        let ir2 = 0.5 / r2;
+        // x2.hi >= y2.hi: (x2.hi - r2) + y2.hi is the exact error of r2
+        let dr2 = ((x2.hi - r2) + y2.hi) + (x2.lo + y2.lo);
+        let th = r2.sqrt();
+        let rsqrt = th * ir2;
+        // th^2 - r2 is exact: the residual of a correctly rounded square root
+        let dz = dr2 - dd_fma(th, th, -r2);
+        let tl = rsqrt * dz;
+        // Error bound of th + tl, relative to th: r2 + dr2 = u^2 + v^2 up to
+        // 2^-104, so sqrt up to 2^-105; dz rounding 2^-105; tl = dz / (2 th)
+        // with three roundings and |tl| < 1.5 ulp(th), 2^-102.2; the Newton
+        // step drops (dz / th)^2 / 8 < 2^-105. In all < 2^-101.6 th.
+        let err = th * f64::from_bits(0x39b0000000000000); // 2^-100
+        let ub = th + (tl + err);
+        let lb = th + (tl - err);
+        if ub == lb {
+            return ub;
+        }
+    }
+    hypot_general(x, y)
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx", enable = "fma")]
+unsafe fn hypot_fma_impl(x: f64, y: f64) -> f64 {
+    hypot_gen_impl(x, y, DoubleDouble::from_exact_mult_fma, f64::mul_add)
+}
+
+/// Computes hypot
+///
+/// Max ULP 0.5
+pub fn f_hypot(x: f64, y: f64) -> f64 {
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        hypot_gen_impl(x, y, DoubleDouble::from_exact_mult, dd_fmla)
+    }
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        use std::sync::OnceLock;
+        static EXECUTOR: OnceLock<unsafe fn(f64, f64) -> f64> = OnceLock::new();
+        let q = EXECUTOR.get_or_init(|| {
+            if std::arch::is_x86_feature_detected!("avx")
+                && std::arch::is_x86_feature_detected!("fma")
+            {
+                hypot_fma_impl
+            } else {
+                fn def_hypot(x: f64, y: f64) -> f64 {
+                    hypot_gen_impl(x, y, DoubleDouble::from_exact_mult, dd_fmla)
+                }
+                def_hypot
+            }
+        });
+        unsafe { q(x, y) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,5 +381,55 @@ mod tests {
             3.560118173611524e-307
         );
         assert_eq!(f_hypot(2., 4.), 4.47213595499958);
+    }
+
+    #[test]
+    fn test_hypot_rounding() {
+        for (x, y, expected) in [
+            (
+                0x400b_2077_5953_80a2u64,
+                0x401f_4a4c_c51c_d53du64,
+                0x4021_0d3d_a140_f12du64,
+            ),
+            (
+                0x4010_fc6a_431b_0f82,
+                0x400b_3640_0fde_2efc,
+                0x4015_c36f_0c41_0094,
+            ),
+            (
+                0x401f_9b00_db1f_7fc0,
+                0x4022_e17f_9001_d1a5,
+                0x4028_9f13_e96b_bad4,
+            ),
+            (
+                0x401a_7078_7150_06a8,
+                0x4021_f7fa_8548_c8e6,
+                0x4026_4ec4_296b_9277,
+            ),
+            (
+                0x4012_c948_b6dc_b96b,
+                0x4014_19d6_3c9b_2250,
+                0x401b_835a_e2d9_0359,
+            ),
+            (
+                0x4022_478a_00c8_b48a,
+                0x401a_be16_96e1_3aec,
+                0x4026_a5df_2bf3_0a8c,
+            ),
+            (
+                0xc0dc_6b84_d65d_363c,
+                0x3fe2_281a_9fa6_34ee,
+                0x40dc_6b84_d674_694b,
+            ),
+            (
+                0xc0c9_72cb_6aa8_1d1d,
+                0xbf6c_d9b8_7337_3e40,
+                0x40c9_72cb_6aa8_1e23,
+            ),
+        ] {
+            let (x, y) = (f64::from_bits(x), f64::from_bits(y));
+            assert_eq!(f_hypot(x, y).to_bits(), expected);
+            assert_eq!(f_hypot(y, x).to_bits(), expected);
+        }
     }
 }

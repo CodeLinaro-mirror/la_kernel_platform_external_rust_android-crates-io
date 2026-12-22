@@ -38,6 +38,8 @@ jobs:
       - run: RUSTFLAGS="-C target-feature=+avx2" cargo build --target x86_64-unknown-linux-gnu --no-default-features --features sse
       - run: RUSTFLAGS="-C target-feature=+avx2" cargo +nightly build --target x86_64-unknown-linux-gnu --no-default-features --features avx,avx512
       - run: RUSTFLAGS="-C target-feature=+simd128" cargo build --target wasm32-unknown-unknown
+      - run: rustup toolchain install nightly --profile minimal --component rust-src
+      - run: RUSTFLAGS="-C target-feature=+simd128" cargo +nightly build -Zbuild-std=std,panic_abort --target wasm64-unknown-unknown
       - run: cargo build --target x86_64-unknown-linux-gnu --no-default-features --features avx_shaper_paths
       - run: cargo build --target x86_64-unknown-linux-gnu --no-default-features --features avx_shaper_optimized_paths
       - run: cargo build --target x86_64-unknown-linux-gnu --no-default-features --features avx_shaper_fixed_point_paths
@@ -128,6 +130,7 @@ jobs:
       - run: cargo test --features neon_luts
       - run: cargo test --features neon_shaper_fixed_point_paths,in_place
       - run: cargo test --features sve
+      - run: cargo test --features any_to_any,options
 
   tests_x86:
     name: Tests
@@ -147,6 +150,7 @@ jobs:
       - run: cargo test --features sse_luts
       - run: cargo test --features sse_shaper_fixed_point_paths,in_place
       - run: cargo test --features extended_range
+      - run: cargo test --features any_to_any,options
 
   clippy_x86:
     name: Clippy x86 Stable
