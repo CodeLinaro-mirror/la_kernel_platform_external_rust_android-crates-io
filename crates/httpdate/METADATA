@@ -1,17 +1,17 @@
 name: "httpdate"
 description: "HTTP date parsing and formatting"
 third_party {
-  version: "1.0.3"
+  version: "1.0.4"
   license_type: NOTICE
   last_upgrade_date {
-    year: 2024
-    month: 5
-    day: 27
+    year: 2026
+    month: 12
+    day: 14
   }
   homepage: "https://crates.io/crates/httpdate"
   identifier {
     type: "crates.io"
     value: "httpdate"
-    version: "1.0.3"
+    version: "1.0.4"
   }
 }
