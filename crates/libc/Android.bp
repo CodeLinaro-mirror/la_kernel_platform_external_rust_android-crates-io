@@ -18,7 +18,7 @@ rust_test {
     host_supported: true,
     crate_name: "libc",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.2.189",
+    cargo_pkg_version: "0.2.191",
     crate_root: "src/lib.rs",
     test_suites: ["general-tests"],
     auto_gen_config: true,
@@ -31,7 +31,6 @@ rust_test {
         "extra_traits",
         "std",
     ],
-    cfgs: ["freebsd12"],
     target: {
         windows: {
             enabled: true,
@@ -45,7 +44,7 @@ rust_library {
     host_supported: true,
     crate_name: "libc",
     cargo_env_compat: true,
-    cargo_pkg_version: "0.2.189",
+    cargo_pkg_version: "0.2.191",
     crate_root: "src/lib.rs",
     edition: "2021",
     features: [
@@ -53,7 +52,6 @@ rust_library {
         "extra_traits",
         "std",
     ],
-    cfgs: ["freebsd12"],
     target: {
         windows: {
             enabled: true,
