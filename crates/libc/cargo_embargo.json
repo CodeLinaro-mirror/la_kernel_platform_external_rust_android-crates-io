@@ -1,4 +1,7 @@
 {
+  "cfg_blocklist": [
+    "linux_time_bits64"
+  ],
   "features": [
     "default",
     "extra_traits",
