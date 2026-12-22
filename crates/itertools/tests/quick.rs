@@ -837,6 +837,14 @@ quickcheck! {
 }
 
 quickcheck! {
+    fn equal_dedup_by_key(a: Vec<(i32, i32)>) -> bool {
+        let mut b = a.clone();
+        b.dedup_by_key(|x| x.0);
+        itertools::equal(&b, a.iter().dedup_by_key(|x| x.0))
+    }
+}
+
+quickcheck! {
     fn size_dedup(a: Vec<i32>) -> bool {
         correct_size_hint(a.iter().dedup())
     }
@@ -845,6 +853,12 @@ quickcheck! {
 quickcheck! {
     fn size_dedup_by(a: Vec<(i32, i32)>) -> bool {
         correct_size_hint(a.iter().dedup_by(|x, y| x.0==y.0))
+    }
+}
+
+quickcheck! {
+    fn size_dedup_by_key(a: Vec<(i32, i32)>) -> bool {
+        correct_size_hint(a.iter().dedup_by_key(|x| x.0))
     }
 }
 
@@ -962,11 +976,7 @@ quickcheck! {
 }
 
 fn binomial(n: usize, k: usize) -> usize {
-    if k > n {
-        0
-    } else {
-        (n - k + 1..=n).product::<usize>() / (1..=k).product::<usize>()
-    }
+    itertools::checked_binomial(n, k).unwrap()
 }
 
 quickcheck! {
@@ -1335,6 +1345,31 @@ quickcheck! {
         let y = a.iter().array_windows::<3>();
         itertools::assert_equal(x,y);
         true
+    }
+
+    fn array_windows_size_hint_inexact(a: Iter<u8>) -> () {
+        assert!(correct_size_hint(a.clone().array_windows::<0>()));
+        assert!(correct_size_hint(a.clone().array_windows::<1>()));
+        assert!(correct_size_hint(a.clone().array_windows::<2>()));
+        assert!(correct_size_hint(a.clone().array_windows::<3>()));
+        assert!(correct_size_hint(a.array_windows::<13>()));
+    }
+
+    fn array_windows_size_hint_exact(a: Iter<u8, Exact>) -> () {
+        assert!(exact_size_for_this(a.clone().array_windows::<0>()));
+        assert!(exact_size(a.clone().array_windows::<1>()));
+        assert!(exact_size(a.clone().array_windows::<2>()));
+        assert!(exact_size(a.clone().array_windows::<3>()));
+        assert!(exact_size(a.clone().array_windows::<4>()));
+        assert!(exact_size(a.clone().array_windows::<5>()));
+        assert!(exact_size(a.clone().array_windows::<6>()));
+        assert!(exact_size(a.clone().array_windows::<7>()));
+        assert!(exact_size(a.clone().array_windows::<8>()));
+        assert!(exact_size(a.clone().array_windows::<9>()));
+        assert!(exact_size(a.clone().array_windows::<10>()));
+        assert!(exact_size(a.clone().array_windows::<11>()));
+        assert!(exact_size(a.clone().array_windows::<12>()));
+        assert!(exact_size_for_this(a.array_windows::<13>()));
     }
 
     fn equal_circular_array_windows_0(a: Vec<u8>) -> bool {
@@ -1984,6 +2019,12 @@ quickcheck! {
     {
         !is_fused(a.clone().interleave_shortest(b.clone())) &&
         is_fused(a.fuse().interleave_shortest(b.fuse()))
+    }
+
+    fn fused_take_while_inclusive(a: Iter<i16>) -> bool
+    {
+        !is_fused(a.clone().take_while_inclusive(|_| true)) &&
+        is_fused(a.fuse().take_while_inclusive(|_| true))
     }
 
     fn fused_product(a: Iter<i16>, b: Iter<i16>) -> bool
