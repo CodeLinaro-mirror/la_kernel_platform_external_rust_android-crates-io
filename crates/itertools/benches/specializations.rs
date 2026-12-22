@@ -286,6 +286,12 @@ bench_specializations! {
         }
         v.iter().dedup_by(PartialOrd::ge)
     }
+    dedup_by_key {
+        {
+            let v = black_box((0..32).flat_map(|x| [x; 32]).collect_vec());
+        }
+        v.iter().dedup_by_key(|x| *x / 2)
+    }
     dedup_with_count {
         {
             let v = black_box((0..32).flat_map(|x| [x; 32]).collect_vec());
@@ -494,13 +500,6 @@ bench_specializations! {
             let v = black_box(vec![0; 10]);
         }
         v.iter().powerset()
-    }
-    while_some {
-        {}
-        (0..)
-            .map(black_box)
-            .map(|i| char::from_digit(i, 16))
-            .while_some()
     }
     with_position {
         ExactSizeIterator

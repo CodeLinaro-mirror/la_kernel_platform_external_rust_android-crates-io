@@ -42,6 +42,7 @@ where
 {
     type Item = (I::Item, J::Item);
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         match (self.a.next(), self.b.next()) {
             (None, None) => None,
@@ -54,6 +55,22 @@ where
 
     fn size_hint(&self) -> (usize, Option<usize>) {
         size_hint::min(self.a.size_hint(), self.b.size_hint())
+    }
+}
+
+impl<I, J> DoubleEndedIterator for ZipEq<I, J>
+where
+    I: DoubleEndedIterator,
+    J: DoubleEndedIterator,
+{
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match (self.a.next_back(), self.b.next_back()) {
+            (None, None) => None,
+            (Some(a), Some(b)) => Some((a, b)),
+            (None, Some(_)) | (Some(_), None) => {
+                panic!("itertools: .zip_eq() reached end of one iterator before the other")
+            }
+        }
     }
 }
 

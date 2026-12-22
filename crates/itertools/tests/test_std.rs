@@ -87,6 +87,16 @@ fn interleave_shortest() {
 }
 
 #[test]
+fn interleave_shortest_size_hint_does_not_overflow() {
+    // The combined lower bound can exceed `usize::MAX`, which used to overflow
+    // when computing `size_hint`. It should saturate instead of panicking.
+    let i = ::std::iter::repeat(0u8).take(usize::MAX);
+    let j = ::std::iter::repeat(0u8).take(usize::MAX - 1);
+    let it = i.interleave_shortest(j);
+    assert_eq!(it.size_hint(), (usize::MAX, None));
+}
+
+#[test]
 fn duplicates_by() {
     let xs = ["aaa", "bbbbb", "aa", "ccc", "bbbb", "aaaaa", "cccc"];
     let ys = ["aa", "bbbb", "cccc"];
@@ -254,6 +264,42 @@ fn dedup_by() {
     let mut xs_d = Vec::new();
     xs.iter()
         .dedup_by(|x, y| x.1 == y.1)
+        .fold((), |(), &elt| xs_d.push(elt));
+    assert_eq!(&xs_d, &ys);
+}
+
+#[test]
+fn dedup_by_key() {
+    let xs = [
+        (0, 0),
+        (0, 1),
+        (1, 1),
+        (2, 1),
+        (0, 2),
+        (3, 1),
+        (0, 3),
+        (1, 3),
+    ];
+    let ys = [(0, 0), (0, 1), (0, 2), (3, 1), (0, 3)];
+    it::assert_equal(ys.iter(), xs.iter().dedup_by_key(|x| x.1));
+    let xs = [(0, 1), (0, 2), (0, 3), (0, 4), (0, 5)];
+    let ys = [(0, 1)];
+    it::assert_equal(ys.iter(), xs.iter().dedup_by_key(|x| x.0));
+
+    let xs = [
+        (0, 0),
+        (0, 1),
+        (1, 1),
+        (2, 1),
+        (0, 2),
+        (3, 1),
+        (0, 3),
+        (1, 3),
+    ];
+    let ys = [(0, 0), (0, 1), (0, 2), (3, 1), (0, 3)];
+    let mut xs_d = Vec::new();
+    xs.iter()
+        .dedup_by_key(|x| x.1)
         .fold((), |(), &elt| xs_d.push(elt));
     assert_eq!(&xs_d, &ys);
 }
@@ -1138,11 +1184,19 @@ fn combinations_zero() {
 }
 
 fn binomial(n: usize, k: usize) -> usize {
-    if k > n {
-        0
-    } else {
-        (n - k + 1..=n).product::<usize>() / (1..=k).product::<usize>()
-    }
+    it::checked_binomial(n, k).unwrap()
+}
+
+#[test]
+fn binomial_avoids_intermediate_overflow() {
+    // The naive "product then divide" formula overflows `usize` even when the
+    // binomial coefficient itself fits. C(21, 19) == C(21, 2) == 210, but
+    // (3..=21).product::<usize>() overflows on 64-bit. The same class of bug
+    // panics `combinations_inexact_size_hints` on 32-bit (#995): that test
+    // evaluates C(27, 7) because `Filter`'s size-hint upper bound is 18 and
+    // the lazy buffer has already loaded 9 items.
+    assert_eq!(binomial(21, 19), 210);
+    assert_eq!(binomial(27, 7), 888030);
 }
 
 #[test]
@@ -1522,6 +1576,7 @@ fn format() {
     assert_eq!(t3, "1.10e0, 5.72e0, -2.20e1");
 }
 
+#[allow(deprecated)]
 #[test]
 fn while_some() {
     let ns = (1..10)
@@ -1530,6 +1585,7 @@ fn while_some() {
     it::assert_equal(ns, vec![1, 2, 3, 4]);
 }
 
+#[allow(deprecated)]
 #[test]
 fn fold_while() {
     let mut iterations = 0;
