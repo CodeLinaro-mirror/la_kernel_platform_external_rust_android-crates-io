@@ -15,6 +15,7 @@ license {
 
 rust_library {
     name: "libopen_enum",
+    defaults: ["rust_baremetal_nostd_defaults"],
     host_supported: true,
     crate_name: "open_enum",
     cargo_env_compat: true,
@@ -30,6 +31,10 @@ rust_library {
     product_available: true,
     vendor_available: true,
     min_sdk_version: "29",
+    no_std: {
+        features: [],
+        enabled: true,
+    },
 }
 
 dirgroup {
