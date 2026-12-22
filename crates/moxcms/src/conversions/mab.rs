@@ -42,7 +42,6 @@ struct ACurves3<'a> {
     clut: &'a [f32],
     grid_size: [u8; 3],
     interpolation_method: InterpolationMethod,
-    pcs: DataColorSpace,
     depth: usize,
 }
 
@@ -51,7 +50,6 @@ struct ACurves3Optimized<'a> {
     clut: &'a [f32],
     grid_size: [u8; 3],
     interpolation_method: InterpolationMethod,
-    pcs: DataColorSpace,
 }
 
 #[allow(unused)]
@@ -103,11 +101,6 @@ impl InPlaceStage for ACurves3<'_> {
     fn transform(&self, dst: &mut [f32]) -> Result<(), CmsError> {
         let lut = Cube::new_cube(self.clut, self.grid_size, 3)?;
 
-        // If PCS is LAB then linear interpolation should be used
-        if self.pcs == DataColorSpace::Lab || self.pcs == DataColorSpace::Xyz {
-            return self.transform_impl(dst, |x, y, z| lut.trilinear_vec3(x, y, z));
-        }
-
         match self.interpolation_method {
             #[cfg(feature = "options")]
             InterpolationMethod::Tetrahedral => {
@@ -132,11 +125,6 @@ impl InPlaceStage for ACurves3<'_> {
 impl InPlaceStage for ACurves3Optimized<'_> {
     fn transform(&self, dst: &mut [f32]) -> Result<(), CmsError> {
         let lut = Cube::new_cube(self.clut, self.grid_size, 3)?;
-
-        // If PCS is LAB then linear interpolation should be used
-        if self.pcs == DataColorSpace::Lab {
-            return self.transform_impl(dst, |x, y, z| lut.trilinear_vec3(x, y, z));
-        }
 
         match self.interpolation_method {
             #[cfg(feature = "options")]
@@ -312,7 +300,6 @@ pub(crate) fn prepare_mab_3x3(
     mab: &LutMultidimensionalType,
     lut: &mut [f32],
     options: TransformOptions,
-    pcs: DataColorSpace,
 ) -> Result<(), CmsError> {
     const LERP_DEPTH: usize = 65536;
     const BP: usize = 13;
@@ -342,7 +329,6 @@ pub(crate) fn prepare_mab_3x3(
                 clut,
                 grid_size,
                 interpolation_method: options.interpolation_method,
-                pcs,
             };
             l.transform(lut)?;
         } else {
@@ -364,7 +350,6 @@ pub(crate) fn prepare_mab_3x3(
                 clut,
                 grid_size,
                 interpolation_method: options.interpolation_method,
-                pcs,
                 depth: DEPTH,
             };
             l.transform(lut)?;
@@ -526,8 +511,11 @@ pub(crate) fn prepare_mba_3x3(
             let l = ACurves3Optimized {
                 clut,
                 grid_size,
-                interpolation_method: options.interpolation_method,
-                pcs,
+                interpolation_method: if pcs == DataColorSpace::Lab {
+                    InterpolationMethod::Linear
+                } else {
+                    options.interpolation_method
+                },
             };
             l.transform(lut)?;
         } else {
@@ -557,4 +545,82 @@ pub(crate) fn prepare_mba_3x3(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ColorProfile, DataColorSpace, Layout, LutWarehouse, ProfileClass, ProfileVersion,
+        RenderingIntent, ToneReprCurve,
+    };
+
+    // Regression for awxkee/moxcms#225: an mAB RGB -> Lab profile with identity
+    // B curves skips BCurves3, so the matrix output reaches Lab -> XYZ unclamped.
+    #[test]
+    fn mab_lab_pcs_clamps_out_of_range_matrix_output() {
+        let identity = || {
+            vec![
+                ToneReprCurve::Lut(vec![0, 65535]),
+                ToneReprCurve::Lut(vec![0, 65535]),
+                ToneReprCurve::Lut(vec![0, 65535]),
+            ]
+        };
+        let mab = LutMultidimensionalType {
+            num_input_channels: 3,
+            num_output_channels: 3,
+            grid_points: [0; 16],
+            clut: None,
+            a_curves: vec![],
+            m_curves: identity(),
+            b_curves: identity(),
+            // Maps (0.542, 0.013, 0.791) -> (0.013, 1.396, -0.024).
+            matrix: Matrix3d {
+                v: [
+                    [0.0, 1.0, 0.0],
+                    [1.690308, -1.690308, 0.0],
+                    [0.0, 0.676102, -0.676102],
+                ],
+            },
+            bias: Vector3d {
+                v: [0.0, 0.501999, 0.501999],
+            },
+        };
+
+        let mut src = ColorProfile::new_srgb();
+        src.version_internal = ProfileVersion::V4_3;
+        src.profile_class = ProfileClass::InputDevice;
+        src.color_space = DataColorSpace::Rgb;
+        src.pcs = DataColorSpace::Lab;
+        src.lut_a_to_b_perceptual = Some(LutWarehouse::Multidimensional(mab));
+        src.red_colorant = Default::default();
+        src.green_colorant = Default::default();
+        src.blue_colorant = Default::default();
+        src.red_trc = None;
+        src.green_trc = None;
+        src.blue_trc = None;
+
+        let dst = ColorProfile::new_srgb();
+        let xform = src
+            .create_transform_8bit(
+                Layout::Rgb,
+                &dst,
+                Layout::Rgb,
+                TransformOptions {
+                    rendering_intent: RenderingIntent::Perceptual,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        let mut output = [0u8; 3];
+        xform.transform(&[138u8, 3, 202], &mut output).unwrap();
+        // Clamped Lab ≈ (1.3, +128, -128) -> sRGB ≈ [0, 0, 200].
+        // Unclamped Lab ≈ (1.3, +228, -134) gave ≈ [177, 0, 211].
+        assert!(output[0] <= 10, "red should be near zero, got {output:?}");
+        assert!(
+            (185..=215).contains(&output[2]),
+            "blue should be near 200, got {output:?}"
+        );
+    }
 }

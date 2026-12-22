@@ -35,11 +35,19 @@ fn cosf_gen_impl(x: f32) -> f32 {
     let x_abs = x.to_bits() & 0x7fff_ffffu32;
     let x = f32::from_bits(x_abs);
     let xd = x as f64;
+    static OPQ_K: crate::common::Opq<[f64; 3]> = crate::common::Opq([
+        f64::from_bits(0x3fa55555553d611a),
+        f64::from_bits(0xbf56c16b2e26561a),
+        f64::from_bits(0x3ef9faa67b9da80b),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     // |x| <= pi/16
     if x_abs <= 0x3e49_0fdbu32 {
         // |x| < 0.000244141
         if x_abs < 0x3980_0000u32 {
+            crate::common::cold_path();
             #[cfg(any(
                 all(
                     any(target_arch = "x86", target_arch = "x86_64"),
@@ -75,14 +83,15 @@ fn cosf_gen_impl(x: f32) -> f32 {
             x2,
             f64::from_bits(0x3ff0000000000000),
             f64::from_bits(0xbfdffffffffffcea),
-            f64::from_bits(0x3fa55555553d611a),
-            f64::from_bits(0xbf56c16b2e26561a),
-            f64::from_bits(0x3ef9faa67b9da80b),
+            opq_k[0],
+            opq_k[1],
+            opq_k[2],
         );
         return p as f32;
     }
 
     if x_abs >= 0x7f80_0000u32 {
+        crate::common::cold_path();
         return x + f32::NAN;
     }
 
@@ -100,7 +109,13 @@ fn cosf_gen_impl(x: f32) -> f32 {
     //          = (cosm1_y * cos_k + cos_k) + sin_y * sin_k
 
     let rs = sincosf_eval(xd, x_abs);
-    f_fmla(rs.sin_y, -rs.sin_k, f_fmla(rs.cosm1_y, rs.cos_k, rs.cos_k)) as f32
+    // sin_y * sin_k is evaluated as (y * sin_k) * sin_p: y is known long before
+    // the polynomial sin_p, so this takes one multiplication off the critical path.
+    f_fmla(
+        rs.y * rs.sin_k,
+        -rs.sin_p,
+        f_fmla(rs.cosm1_y, rs.cos_k, rs.cos_k),
+    ) as f32
 }
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -109,11 +124,19 @@ unsafe fn cosf_fma_impl(x: f32) -> f32 {
     let x_abs = x.to_bits() & 0x7fff_ffffu32;
     let x = f32::from_bits(x_abs);
     let xd = x as f64;
+    static OPQ_K: crate::common::Opq<[f64; 3]> = crate::common::Opq([
+        f64::from_bits(0x3fa55555553d611a),
+        f64::from_bits(0xbf56c16b2e26561a),
+        f64::from_bits(0x3ef9faa67b9da80b),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     // |x| <= pi/16
     if x_abs <= 0x3e49_0fdbu32 {
         // |x| < 0.000244141
         if x_abs < 0x3980_0000u32 {
+            crate::common::cold_path();
             return f32::mul_add(x, f32::from_bits(0xb3000000), 1.);
         }
 
@@ -130,14 +153,15 @@ unsafe fn cosf_fma_impl(x: f32) -> f32 {
             x2,
             f64::from_bits(0x3ff0000000000000),
             f64::from_bits(0xbfdffffffffffcea),
-            f64::from_bits(0x3fa55555553d611a),
-            f64::from_bits(0xbf56c16b2e26561a),
-            f64::from_bits(0x3ef9faa67b9da80b),
+            opq_k[0],
+            opq_k[1],
+            opq_k[2],
         );
         return p as f32;
     }
 
     if x_abs >= 0x7f80_0000u32 {
+        crate::common::cold_path();
         return x + f32::NAN;
     }
 
@@ -155,9 +179,11 @@ unsafe fn cosf_fma_impl(x: f32) -> f32 {
     //          = (cosm1_y * cos_k + cos_k) + sin_y * sin_k
     use crate::sin_cosf::sincosf_eval::sincosf_eval_fma;
     let rs = sincosf_eval_fma(xd, x_abs);
+    // sin_y * sin_k is evaluated as (y * sin_k) * sin_p: y is known long before
+    // the polynomial sin_p, so this takes one multiplication off the critical path.
     f64::mul_add(
-        rs.sin_y,
-        -rs.sin_k,
+        rs.y * rs.sin_k,
+        -rs.sin_p,
         f64::mul_add(rs.cosm1_y, rs.cos_k, rs.cos_k),
     ) as f32
 }

@@ -26,6 +26,7 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::exponents::exp2f::EXP2_128;
 use crate::exponents::expf::{ExpfBackend, GenericExpfBackend};
 
 pub(crate) struct ExpBReduc {
@@ -143,21 +144,29 @@ fn exp10f_gen<B: ExpfBackend>(x: f32, backend: B) -> f32 {
             return x + f32::INFINITY;
         }
     }
+    static OPQ_K: crate::common::Opq<[f64; 14]> = crate::common::Opq([
+        f64::from_bits(0x40026bb1bbb55516),
+        f64::from_bits(0x40053524c73cfbf6),
+        f64::from_bits(0x4000470591de0b07),
+        f64::from_bits(0x3ff2bd760599f3a5),
+        f64::from_bits(0x3fe142a001511a6f),
+        f64::from_bits(0x3fca7feffa781d53),
+        f64::from_bits(0x3fb16e53492c0f0e),
+        f64::from_bits(0x407a934f0979a371),
+        f64::from_bits(0x3d0e7fbcc47c4acd),
+        f64::from_bits(0x3f634413509f0000),
+        f64::from_bits(0x40026bb1bbb55240),
+        f64::from_bits(0x400047060efca049),
+        f64::from_bits(0x40053524c73cedad),
+        f64::from_bits(0x3ff2bd75f6ae76b7),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     if x_abs <= 0x3d000000u32 {
-        // |x| < 1/32
-        if x_abs <= 0x3b9a209bu32 {
-            if x_u == 0xb25e5bd9u32 {
-                // x = -1.2943e-08
-                return 1.;
-            }
-            // |x| < 2^-25
-            // 10^x ~ 1 + log(10) * x
-            if x_abs <= 0x32800000u32 {
-                return backend.fmaf(x, f32::from_bits(0x40135da2), 1.0);
-            }
-        }
-
+        // |x| < 1/32: no reduction, cheaper than the table on most machines.
+        // No shortcut for tiny |x| either: 1 + x log(10) in single precision
+        // misrounds near the midpoint 1 - 2^-25 (x ~ -1.2943e-8).
         let xd = x as f64;
 
         // Special polynomial for small x.
@@ -168,47 +177,31 @@ fn exp10f_gen<B: ExpfBackend>(x: f32, backend: B) -> f32 {
 
         // See ./notes/exp10f_small.sollya
         let p = backend.polyeval7(
-            xd,
-            f64::from_bits(0x40026bb1bbb55516),
-            f64::from_bits(0x40053524c73cfbf6),
-            f64::from_bits(0x4000470591de0b07),
-            f64::from_bits(0x3ff2bd760599f3a5),
-            f64::from_bits(0x3fe142a001511a6f),
-            f64::from_bits(0x3fca7feffa781d53),
-            f64::from_bits(0x3fb16e53492c0f0e),
+            xd, opq_k[0], opq_k[1], opq_k[2], opq_k[3], opq_k[4], opq_k[5], opq_k[6],
         );
         return backend.fma(p, xd, 1.) as f32;
     }
 
-    // Range reduction: 10^x = 2^(mid + hi) * 10^lo
-    //   rr = (2^(mid + hi), lo)
-    let rr = exp_b_range_reduc(x, &backend);
-
-    // The low part is approximated by a degree-5 minimax polynomial.
-    // 10^lo ~ 1 + COEFFS[0] * lo + ... + COEFFS[4] * lo^5
-    let lo2 = rr.lo * rr.lo;
-    // c0 = 1 + COEFFS[0] * lo
-    let c0 = backend.fma(rr.lo, f64::from_bits(EXP10F_COEFFS[0]), 1.0);
-    // c1 = COEFFS[1] + COEFFS[2] * lo
-    let c1 = backend.fma(
-        rr.lo,
-        f64::from_bits(EXP10F_COEFFS[2]),
-        f64::from_bits(EXP10F_COEFFS[1]),
-    );
-    // c2 = COEFFS[3] + COEFFS[4] * lo
-    let c2 = backend.fma(
-        rr.lo,
-        f64::from_bits(EXP10F_COEFFS[4]),
-        f64::from_bits(EXP10F_COEFFS[3]),
-    );
-    // p = c1 + c2 * lo^2
-    //   = COEFFS[1] + COEFFS[2] * lo + COEFFS[3] * lo^2 + COEFFS[4] * lo^3
-    let p = backend.fma(lo2, c2, c1);
-    // 10^lo ~ c0 + p * lo^2
-    // 10^x = 2^(mid + hi) * 10^lo
-    //      ~ mh * (c0 + p * lo^2)
-    //      = (mh * c0) + p * (mh * lo^2)
-    backend.fma(p, lo2 * rr.hi, c0 * rr.hi) as f32
+    // 10^x = 2^(k/128) 10^dx with k = round(128 log2(10) x) and
+    // dx = x - k log10(2)/128, |dx| <= log10(2)/256 (1 + 2^-38).
+    let xd = x as f64;
+    let kd = backend.round(opq_k[7] * xd); // 128 log2(10)
+    let k = unsafe { kd.to_int_unchecked::<i32>() }; // it's already not indeterminate.
+    // 2^(k/128) from 2^((k mod 128)/128) by adding k >> 7 to the exponent
+    let mh_bits = EXP2_128[(k & 127) as usize].wrapping_add(((k >> 7) as i64 as u64) << 52);
+    let mh = f64::from_bits(mh_bits);
+    // log10(2)/128 = LH + LL + 2^-100, LH with 38 bits: k LH is exact as
+    // |k| < 2^14.3, and so is xd - k LH, even without fma. dx is within
+    // 2^-53 |dx| + 2^-85.
+    let dx = backend.fma(kd, -opq_k[8], backend.fma(kd, -opq_k[9], xd));
+    // Degree-4 polynomial with relative error below 2^-53.5:
+    // > fpminimax(10^x, [|0,1,2,3,4|], [|1,D...|], [-log10(2)/256;log10(2)/256], relative)
+    let dx2 = dx * dx;
+    let p0 = backend.fma(dx, opq_k[10], 1.0);
+    let p1 = backend.fma(dx, opq_k[11], opq_k[12]);
+    let p1 = backend.fma(dx2, opq_k[13], p1);
+    let p = backend.fma(dx2, p1, p0);
+    (p * mh) as f32
 }
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -262,5 +255,15 @@ mod tests {
         assert_eq!(f_exp10f(f32::INFINITY), f32::INFINITY);
         assert_eq!(f_exp10f(f32::NEG_INFINITY), 0.);
         assert!(f_exp10f(f32::NAN).is_nan());
+        // around the midpoint 1 - 2^-25, misrounded before
+        for b in [0xb25e5bbbu32, 0xb25e5bc8, 0xb25e5bd8] {
+            assert_eq!(f_exp10f(f32::from_bits(b)), 1.0);
+        }
+        // the old special case for this one was wrong
+        assert_eq!(
+            f_exp10f(f32::from_bits(0xb25e5bd9)),
+            1.0 - f32::EPSILON / 2.0
+        );
+        assert_eq!(f_exp10f(10.0), 1e10);
     }
 }

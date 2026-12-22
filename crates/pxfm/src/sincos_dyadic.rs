@@ -42,7 +42,7 @@ pub(crate) fn range_reduction_small_f128(x: f64) -> DyadicFloat128 {
 
     let mk_f128 = DyadicFloat128::new_from_f64(-kd);
     let x_f128 = DyadicFloat128::new_from_f64(x);
-    let over_pi3 = ONE_TWENTY_EIGHT_OVER_PI[3];
+    let over_pi3 = ONE_TWENTY_EIGHT_OVER_PI.0[3];
     let p_hi = x_f128.quick_mul(&DyadicFloat128::new_from_f64(f64::from_bits(over_pi3.0)));
     let p_mid = x_f128.quick_mul(&DyadicFloat128::new_from_f64(f64::from_bits(over_pi3.1)));
     let p_lo = x_f128.quick_mul(&DyadicFloat128::new_from_f64(f64::from_bits(over_pi3.2)));
@@ -63,7 +63,7 @@ pub(crate) fn range_reduction_small_f128_f128(x: DyadicFloat128) -> (DyadicFloat
     let kd = prod_hi.cpu_round();
 
     let mk_f128 = DyadicFloat128::new_from_f64(-kd);
-    let over_pi3 = ONE_TWENTY_EIGHT_OVER_PI[3];
+    let over_pi3 = ONE_TWENTY_EIGHT_OVER_PI.0[3];
     let p_hi = x.quick_mul(&DyadicFloat128::new_from_f64(f64::from_bits(over_pi3.0)));
     let p_mid = x.quick_mul(&DyadicFloat128::new_from_f64(f64::from_bits(over_pi3.1)));
     let p_lo = x.quick_mul(&DyadicFloat128::new_from_f64(f64::from_bits(over_pi3.2)));
@@ -184,16 +184,8 @@ pub(crate) fn sincos_eval_dyadic(u: &DyadicFloat128) -> SinCosDyadic {
         }, // 1/12!
     ];
 
-    let mut sin_u = SIN_COEFFS[6];
-    for i in (0..7).rev() {
-        sin_u = sin_u * u_sq + SIN_COEFFS[i];
-    }
-    sin_u = sin_u * *u;
-
-    let mut cos_u = COS_COEFFS[6];
-    for i in (0..7).rev() {
-        cos_u = cos_u * u_sq + COS_COEFFS[i];
-    }
+    let sin_u = DyadicFloat128::horner(u_sq, &SIN_COEFFS) * *u;
+    let cos_u = DyadicFloat128::horner(u_sq, &COS_COEFFS);
 
     SinCosDyadic {
         v_sin: sin_u,

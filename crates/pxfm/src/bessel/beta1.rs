@@ -77,36 +77,33 @@ See notes/bessel_asympt.ipynb for generation
 **/
 #[inline]
 pub(crate) fn bessel_1_asympt_beta_fast(recip: DoubleDouble) -> DoubleDouble {
-    const C: [u64; 10] = [
-        0x3ff0000000000000,
-        0x3fc8000000000000,
-        0xbfc8c00000000000,
-        0x3fe9c50000000000,
-        0xc01ef5b680000000,
-        0x40609860dd400000,
-        0xc0abae9b7a06e000,
-        0x41008711d41c1428,
-        0xc15ab70164c8be6e,
-        0x41bc1055e24f297f,
-    ];
-
     // Doing (1/x)*(1/x) instead (1/(x*x)) to avoid spurious overflow/underflow
     let x2 = DoubleDouble::quick_mult(recip, recip);
+    static OPQ_K: crate::common::Opq<[f64; 6]> = crate::common::Opq([
+        f64::from_bits(0xc01ef5b680000000),
+        f64::from_bits(0x40609860dd400000),
+        f64::from_bits(0xc0abae9b7a06e000),
+        f64::from_bits(0x41008711d41c1428),
+        f64::from_bits(0xc15ab70164c8be6e),
+        f64::from_bits(0x41bc1055e24f297f),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     let p = f_polyeval9(
         x2.hi,
-        f64::from_bits(C[1]),
-        f64::from_bits(C[2]),
-        f64::from_bits(C[3]),
-        f64::from_bits(C[4]),
-        f64::from_bits(C[5]),
-        f64::from_bits(C[6]),
-        f64::from_bits(C[7]),
-        f64::from_bits(C[8]),
-        f64::from_bits(C[9]),
+        0.1875,
+        f64::from_bits(0xbfc8c00000000000),
+        f64::from_bits(0x3fe9c50000000000),
+        opq_k[0],
+        opq_k[1],
+        opq_k[2],
+        opq_k[3],
+        opq_k[4],
+        opq_k[5],
     );
 
-    DoubleDouble::mul_f64_add_f64(x2, p, f64::from_bits(C[0]))
+    DoubleDouble::mul_f64_add_f64(x2, p, 1.0)
 }
 
 /**
@@ -172,20 +169,7 @@ pub(crate) fn bessel_1_asympt_beta(recip: DoubleDouble) -> DoubleDouble {
     // Doing (1/x)*(1/x) instead (1/(x*x)) to avoid spurious overflow/underflow
     let x2 = DoubleDouble::quick_mult(recip, recip);
 
-    let mut p = DoubleDouble::mul_add(
-        x2,
-        DoubleDouble::from_bit_pair(C[9]),
-        DoubleDouble::from_bit_pair(C[8]),
-    );
-
-    p = DoubleDouble::mul_add_f64(x2, p, f64::from_bits(C[7].1)); // 8
-    p = DoubleDouble::mul_add_f64(x2, p, f64::from_bits(C[6].1)); // 7
-    p = DoubleDouble::mul_add_f64(x2, p, f64::from_bits(C[5].1)); // 6
-    p = DoubleDouble::mul_add_f64(x2, p, f64::from_bits(C[4].1)); // 5
-    p = DoubleDouble::mul_add_f64(x2, p, f64::from_bits(C[3].1)); // 4
-    p = DoubleDouble::mul_add_f64(x2, p, f64::from_bits(C[2].1)); // 3
-    p = DoubleDouble::mul_add_f64(x2, p, f64::from_bits(C[1].1)); // 2
-    p = DoubleDouble::mul_add_f64(x2, p, f64::from_bits(C[0].1)); // 1
+    let [p] = DoubleDouble::horner_pairs(x2, [&C]); // 1
     p
 }
 
@@ -256,9 +240,5 @@ pub(crate) fn bessel_1_asympt_beta_hard(recip: DyadicFloat128) -> DyadicFloat128
 
     let x2 = recip * recip;
 
-    let mut p = C[11];
-    for i in (0..11).rev() {
-        p = x2 * p + C[i];
-    }
-    p
+    DyadicFloat128::horner(x2, &C[..12])
 }

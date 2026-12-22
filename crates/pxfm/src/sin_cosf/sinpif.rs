@@ -28,29 +28,41 @@
  */
 use crate::common::{f_fmla, is_integerf};
 use crate::polyeval::f_polyeval5;
+#[cfg(feature = "gamma")]
 use crate::sin_cosf::argument_reduction_pi::ArgumentReducerPi;
-use crate::sin_cosf::sincosf_eval::{cospif_eval, sinpif_eval, sinpif_eval2};
+use crate::sin_cosf::sincosf_eval::sincospif_eval;
+#[cfg(feature = "gamma")]
+use crate::sin_cosf::sincosf_eval::{cospif_eval, sinpif_eval2};
 
 #[inline(always)]
 fn sinpif_gen_impl(x: f32) -> f32 {
     let x_abs = x.to_bits() & 0x7fff_ffffu32;
     let xd = x as f64;
+    static OPQ_K: crate::common::Opq<[f64; 6]> = crate::common::Opq([
+        f64::from_bits(0xc014abbce625be53),
+        f64::from_bits(0x400921fb54442d18),
+        f64::from_bits(0xc014abbce625bbf2),
+        f64::from_bits(0x400466bc675e116a),
+        f64::from_bits(0xbfe32d2c0b62d41c),
+        f64::from_bits(0x3fb501ec4497cb7d),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     // |x| <= 1/16
     if x_abs <= 0x3d80_0000u32 {
         // |x| < 0.0000009546391
         if x_abs < 0x3580_2126u32 {
+            crate::common::cold_path();
             if x_abs == 0u32 {
                 // For signed zeros.
                 return x;
             }
-            const PI: f64 = f64::from_bits(0x400921fb54442d18);
-            const MPI_E3_OVER_6: f64 = f64::from_bits(0xc014abbce625be53);
 
             // Small values approximated with Taylor poly
             // x = pi * x - pi^3*x^3/6
             let x2 = xd * xd;
-            let p = f_fmla(x2, MPI_E3_OVER_6, PI);
+            let p = f_fmla(x2, opq_k[0], opq_k[1]);
             return (xd * p) as f32;
         }
 
@@ -64,37 +76,33 @@ fn sinpif_gen_impl(x: f32) -> f32 {
 
         See ./notes/sinpif.sollya
          */
-        let p = f_polyeval5(
-            xsqr,
-            f64::from_bits(0x400921fb54442d18),
-            f64::from_bits(0xc014abbce625bbf2),
-            f64::from_bits(0x400466bc675e116a),
-            f64::from_bits(0xbfe32d2c0b62d41c),
-            f64::from_bits(0x3fb501ec4497cb7d),
-        );
+        let p = f_polyeval5(xsqr, opq_k[1], opq_k[2], opq_k[3], opq_k[4], opq_k[5]);
         return (xd * p) as f32;
     }
 
     // Numbers greater or equal to 2^23 are always integers or NaN
     if x_abs >= 0x4b00_0000u32 || is_integerf(x) {
+        crate::common::cold_path();
         if x_abs >= 0x7f80_0000u32 {
             return x + f32::NAN;
         }
         return if x.is_sign_negative() { -0. } else { 0. };
     }
 
-    // We're computing sin(y) after argument reduction then return valid value
-    // based on quadrant
-
-    let reducer = ArgumentReducerPi { x: x as f64 };
-    let (y, k) = reducer.reduce_0p25();
-    // Decide based on quadrant what kernel function to use
-    (match k & 3 {
-        0 => sinpif_eval(y),
-        1 => cospif_eval(y),
-        2 => sinpif_eval(-y),
-        _ => -cospif_eval(y),
-    }) as f32
+    // Formula:
+    //   sin(x*pi) = sin((k + y)*pi/32)
+    //             = sin(y*pi/32) * cos(k*pi/32) + cos(y*pi/32) * sin(k*pi/32)
+    // where k = round(32 * x), y = 32 * x - k, both computed exactly.
+    // The same branchless kernel is used in `f_sincospif`: there is no data
+    // dependent branch on the quadrant.
+    let rs = sincospif_eval(xd);
+    // sin_y * cos_k is evaluated as (y * cos_k) * sin_p: y is known long before
+    // the polynomial sin_p, so this takes one multiplication off the critical path.
+    f_fmla(
+        rs.y * rs.cos_k,
+        rs.sin_p,
+        f_fmla(rs.cosm1_y, rs.sin_k, rs.sin_k),
+    ) as f32
 }
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -102,22 +110,31 @@ fn sinpif_gen_impl(x: f32) -> f32 {
 unsafe fn sinpif_fma_impl(x: f32) -> f32 {
     let x_abs = x.to_bits() & 0x7fff_ffffu32;
     let xd = x as f64;
+    static OPQ_K: crate::common::Opq<[f64; 6]> = crate::common::Opq([
+        f64::from_bits(0xc014abbce625be53),
+        f64::from_bits(0x400921fb54442d18),
+        f64::from_bits(0xc014abbce625bbf2),
+        f64::from_bits(0x400466bc675e116a),
+        f64::from_bits(0xbfe32d2c0b62d41c),
+        f64::from_bits(0x3fb501ec4497cb7d),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     // |x| <= 1/16
     if x_abs <= 0x3d80_0000u32 {
         // |x| < 0.0000009546391
         if x_abs < 0x3580_2126u32 {
+            crate::common::cold_path();
             if x_abs == 0u32 {
                 // For signed zeros.
                 return x;
             }
-            const PI: f64 = f64::from_bits(0x400921fb54442d18);
-            const MPI_E3_OVER_6: f64 = f64::from_bits(0xc014abbce625be53);
 
             // Small values approximated with Taylor poly
             // x = pi * x - pi^3*x^3/6
             let x2 = xd * xd;
-            let p = f64::mul_add(x2, MPI_E3_OVER_6, PI);
+            let p = f64::mul_add(x2, opq_k[0], opq_k[1]);
             return (xd * p) as f32;
         }
 
@@ -132,38 +149,32 @@ unsafe fn sinpif_fma_impl(x: f32) -> f32 {
         See ./notes/sinpif.sollya
          */
         use crate::polyeval::d_polyeval5;
-        let p = d_polyeval5(
-            xsqr,
-            f64::from_bits(0x400921fb54442d18),
-            f64::from_bits(0xc014abbce625bbf2),
-            f64::from_bits(0x400466bc675e116a),
-            f64::from_bits(0xbfe32d2c0b62d41c),
-            f64::from_bits(0x3fb501ec4497cb7d),
-        );
+        let p = d_polyeval5(xsqr, opq_k[1], opq_k[2], opq_k[3], opq_k[4], opq_k[5]);
         return (xd * p) as f32;
     }
 
     // Numbers greater or equal to 2^23 are always integers or NaN
     if x_abs >= 0x4b00_0000u32 || x.round_ties_even() == x {
+        crate::common::cold_path();
         if x_abs >= 0x7f80_0000u32 {
             return x + f32::NAN;
         }
         return if x.is_sign_negative() { -0. } else { 0. };
     }
 
-    // We're computing sin(y) after argument reduction then return valid value
-    // based on quadrant
-
-    let reducer = ArgumentReducerPi { x: x as f64 };
-    let (y, k) = reducer.reduce_0p25_fma();
-    // Decide based on quadrant what kernel function to use
-    use crate::sin_cosf::sincosf_eval::{cospif_eval_fma, sinpif_eval_fma};
-    (match k & 3 {
-        0 => sinpif_eval_fma(y),
-        1 => cospif_eval_fma(y),
-        2 => sinpif_eval_fma(-y),
-        _ => -cospif_eval_fma(y),
-    }) as f32
+    // Formula:
+    //   sin(x*pi) = sin((k + y)*pi/32)
+    //             = sin(y*pi/32) * cos(k*pi/32) + cos(y*pi/32) * sin(k*pi/32)
+    // where k = round(32 * x), y = 32 * x - k, both computed exactly.
+    use crate::sin_cosf::sincosf_eval::sincospif_eval_fma;
+    let rs = sincospif_eval_fma(xd);
+    // sin_y * cos_k is evaluated as (y * cos_k) * sin_p: y is known long before
+    // the polynomial sin_p, so this takes one multiplication off the critical path.
+    f64::mul_add(
+        rs.y * rs.cos_k,
+        rs.sin_p,
+        f64::mul_add(rs.cosm1_y, rs.sin_k, rs.sin_k),
+    ) as f32
 }
 
 /// Computes sin(PI*x)
@@ -192,9 +203,20 @@ pub fn f_sinpif(x: f32) -> f32 {
     }
 }
 
+#[cfg(feature = "gamma")]
 pub(crate) fn fast_sinpif(x: f32) -> f64 {
     let x_abs = x.to_bits() & 0x7fff_ffffu32;
     let xd = x as f64;
+    static OPQ_K: crate::common::Opq<[f64; 6]> = crate::common::Opq([
+        f64::from_bits(0xc014abbce625be53),
+        f64::from_bits(0x400921fb54442d18),
+        f64::from_bits(0xc014abbce625bbf2),
+        f64::from_bits(0x400466bc675e116a),
+        f64::from_bits(0xbfe32d2c0b62d41c),
+        f64::from_bits(0x3fb501ec4497cb7d),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     // |x| <= 1/16
     if x_abs <= 0x3d80_0000u32 {
@@ -204,13 +226,11 @@ pub(crate) fn fast_sinpif(x: f32) -> f64 {
                 // For signed zeros.
                 return x as f64;
             }
-            const PI: f64 = f64::from_bits(0x400921fb54442d18);
-            const MPI_E3_OVER_6: f64 = f64::from_bits(0xc014abbce625be53);
 
             // Small values approximated with Taylor poly
             // x = pi * x - pi^3*x^3/6
             let x2 = xd * xd;
-            let p = f_fmla(x2, MPI_E3_OVER_6, PI);
+            let p = f_fmla(x2, opq_k[0], opq_k[1]);
             return xd * p;
         }
 
@@ -224,14 +244,7 @@ pub(crate) fn fast_sinpif(x: f32) -> f64 {
 
         See ./notes/sinpif.sollya
          */
-        let p = f_polyeval5(
-            xsqr,
-            f64::from_bits(0x400921fb54442d18),
-            f64::from_bits(0xc014abbce625bbf2),
-            f64::from_bits(0x400466bc675e116a),
-            f64::from_bits(0xbfe32d2c0b62d41c),
-            f64::from_bits(0x3fb501ec4497cb7d),
-        );
+        let p = f_polyeval5(xsqr, opq_k[1], opq_k[2], opq_k[3], opq_k[4], opq_k[5]);
         return xd * p;
     }
 
@@ -253,6 +266,18 @@ mod tests {
     #[test]
     fn test_f_sinpif() {
         assert_eq!(f_sinpif(3.), 0.);
+        // hard-to-round case, 2^-24 ULP away from a rounding boundary
+        assert_eq!(
+            f_sinpif(f32::from_bits(0x3d97dfea)).to_bits(),
+            0x3e6c6975u32
+        );
+        assert_eq!(
+            f_sinpif(f32::from_bits(0xbd97dfea)).to_bits(),
+            0xbe6c6975u32
+        );
+        assert_eq!(f_sinpif(-3.).to_bits(), (-0f32).to_bits());
+        assert_eq!(f_sinpif(0.5), 1.);
+        assert_eq!(f_sinpif(-1.5), 1.);
         assert_eq!(f_sinpif(1.12199515e-7), 3.524852e-7);
         assert_eq!(f_sinpif(-0.31706), -0.83934295);
         assert_eq!(f_sinpif(0.30706), 0.8218538);

@@ -28,41 +28,46 @@
  */
 #![deny(unreachable_pub)]
 mod auxiliary;
-mod exp;
-mod exp10;
+mod bessel_exp;
+pub(crate) mod exp;
+pub(crate) mod exp10;
 mod exp10f;
 mod exp10m1;
 mod exp10m1f;
-mod exp2;
+pub(crate) mod exp2;
 mod exp2f;
-mod exp2m1;
+pub(crate) mod exp2m1;
 mod exp2m1f;
 mod exp_f128;
 mod expf;
-mod expm1;
+pub(crate) mod expm1;
 mod expm1f;
 mod logistic;
 mod logisticf;
 
 pub(crate) use auxiliary::{fast_ldexp, ldexp};
-pub(crate) use exp::{EXP_REDUCE_T0, EXP_REDUCE_T1};
+pub(crate) use bessel_exp::{i0_exp, i0_exp_accurate, i0_exp_mid};
+pub(crate) use exp::{
+    EXP_REDUCE_T0, EXP_REDUCE_T1, EXP_SHIFT, EXP2_DIV128, EXP2_DIV16384, exp_table, exp2_table,
+};
 pub use exp::{exp, f_exp};
-pub(crate) use exp_f128::rational128_exp;
+pub(crate) use exp_f128::{rational128_exp, rational128_exp2, rational128_exp10};
 pub use exp2::f_exp2;
 pub(crate) use exp2f::dirty_exp2f;
 pub use exp2f::f_exp2f;
-pub(crate) use exp2m1::exp2m1_accurate_tiny;
 pub use exp2m1::f_exp2m1;
+pub(crate) use exp2m1::{LN2_F128, dyadic_div_small, unlikely};
 pub use exp2m1f::f_exp2m1f;
 pub use exp10::f_exp10;
 pub use exp10f::f_exp10f;
 pub use exp10m1::f_exp10m1;
 pub use exp10m1f::f_exp10m1f;
-pub(crate) use expf::GenericExpfBackend;
-pub(crate) use expf::{core_expdf, core_expf};
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) use expf::FmaBackend;
+pub(crate) use expf::{ExpfBackend, GenericExpfBackend};
+pub(crate) use expf::{core_expdf, core_expf, core_expf_gen};
 pub use expf::{expf, f_expf};
 pub use expm1::f_expm1;
-pub(crate) use expm1::{EXPM1_T0, EXPM1_T1};
 pub use expm1f::f_expm1f;
 pub use logistic::f_logistic;
 pub use logisticf::f_logisticf;
