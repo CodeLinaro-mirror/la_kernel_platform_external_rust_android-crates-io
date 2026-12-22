@@ -28,6 +28,8 @@
  */
 mod atan;
 mod atan2;
+mod atan2_core;
+mod atan2_mp;
 mod atan2f;
 mod atan2pi;
 mod atan2pif;
@@ -55,8 +57,8 @@ pub use atanpi::f_atanpi;
 pub use atanpif::f_atanpif;
 pub use cot::f_cot;
 pub use cotf::f_cotf;
-pub(crate) use cotpi::cotpi_core;
 pub use cotpi::f_cotpi;
+#[cfg(feature = "gamma")]
 pub(crate) use cotpif::cotpif_core;
 pub use cotpif::f_cotpif;
 pub use tan::f_tan;

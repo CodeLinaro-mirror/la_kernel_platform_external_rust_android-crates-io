@@ -26,19 +26,16 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::common::f_fmla;
+use crate::hyperbolic::HypBackend;
 use crate::hyperbolic::asinhf::log_eval;
-use crate::polyeval::f_polyeval6;
 
-/// Hyperbolic atan
-///
-/// Max ULP 0.5
-#[inline]
-pub fn f_atanhf(x: f32) -> f32 {
+#[inline(always)]
+fn atanhf_gen<B: HypBackend>(x: f32, bk: &B) -> f32 {
     let x_abs = x.to_bits() & 0x7fff_ffff;
 
     // |x| >= 1.0
     if x_abs >= 0x3F80_0000u32 {
+        crate::common::cold_path();
         if x.is_nan() {
             return x;
         }
@@ -53,35 +50,79 @@ pub fn f_atanhf(x: f32) -> f32 {
             f32::NAN
         };
     }
+    static OPQ_K: crate::common::Opq<[f64; 5]> = crate::common::Opq([
+        f64::from_bits(0x3fd5555555555555),
+        f64::from_bits(0x3fc999999999999a),
+        f64::from_bits(0x3fc2492492492492),
+        f64::from_bits(0x3fbc71c71c71c71c),
+        f64::from_bits(0x3fb745d1745d1746),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
 
     // |x| < ~0.10
     if x_abs <= 0x3dcc_0000u32 {
         // |x| <= 2^-26
         if x_abs <= 0x3280_0000u32 {
+            crate::common::cold_path();
             return if x_abs == 0 {
                 x
             } else {
-                (x as f64 + f64::from_bits(0x3fd5555555555555) * x as f64 * x as f64 * x as f64)
-                    as f32
+                (x as f64 + opq_k[0] * x as f64 * x as f64 * x as f64) as f32
             };
         }
 
         let xdbl = x as f64;
         let x2 = xdbl * xdbl;
         // Pure Taylor series.
-        let pe = f_polyeval6(
-            x2,
-            0.0,
-            f64::from_bits(0x3fd5555555555555),
-            f64::from_bits(0x3fc999999999999a),
-            f64::from_bits(0x3fc2492492492492),
-            f64::from_bits(0x3fbc71c71c71c71c),
-            f64::from_bits(0x3fb745d1745d1746),
-        );
-        return f_fmla(xdbl, pe, xdbl) as f32;
+        let pe = bk.polyeval6(x2, 0.0, opq_k[0], opq_k[1], opq_k[2], opq_k[3], opq_k[4]);
+        return bk.fma(xdbl, pe, xdbl) as f32;
     }
     let xdbl = x as f64;
-    (0.5 * log_eval((xdbl + 1.0) / (xdbl - 1.0))) as f32
+    (0.5 * log_eval((xdbl + 1.0) / (xdbl - 1.0), bk)) as f32
+}
+
+#[cfg(all(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    not(target_feature = "fma")
+))]
+#[target_feature(enable = "avx", enable = "fma")]
+unsafe fn atanhf_fma_impl(x: f32) -> f32 {
+    atanhf_gen(x, &crate::hyperbolic::FmaHypBackend {})
+}
+
+/// Hyperbolic atan
+///
+/// Max ULP 0.5
+pub fn f_atanhf(x: f32) -> f32 {
+    #[cfg(not(all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        not(target_feature = "fma")
+    )))]
+    {
+        atanhf_gen(x, &crate::hyperbolic::GenHypBackend {})
+    }
+    #[cfg(all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        not(target_feature = "fma")
+    ))]
+    {
+        use std::sync::OnceLock;
+        static EXECUTOR: OnceLock<unsafe fn(f32) -> f32> = OnceLock::new();
+        let q = EXECUTOR.get_or_init(|| {
+            if std::arch::is_x86_feature_detected!("avx")
+                && std::arch::is_x86_feature_detected!("fma")
+            {
+                atanhf_fma_impl
+            } else {
+                fn def_atanhf(x: f32) -> f32 {
+                    atanhf_gen(x, &crate::hyperbolic::GenHypBackend {})
+                }
+                def_atanhf
+            }
+        });
+        unsafe { q(x) }
+    }
 }
 
 #[cfg(test)]

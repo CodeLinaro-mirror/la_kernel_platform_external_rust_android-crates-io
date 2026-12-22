@@ -53,15 +53,6 @@ impl DyadicSign {
             DyadicSign::Neg => 1,
         }
     }
-
-    #[inline]
-    pub(crate) const fn mult(self, rhs: Self) -> Self {
-        if (self as u8) ^ (rhs as u8) != 0 {
-            DyadicSign::Neg
-        } else {
-            DyadicSign::Pos
-        }
-    }
 }
 
 const BITS: u32 = 128;
@@ -287,54 +278,51 @@ impl DyadicFloat128 {
 
         let exp_diff = a.exponent.wrapping_sub(b.exponent);
 
-        // If exponent difference is too large, b is negligible
-        if exp_diff.abs() >= BITS as i16 {
-            return if a.sign == b.sign {
-                // Adding very small number to large: return a
-                return if a.exponent > b.exponent { a } else { b };
-            } else if a.exponent > b.exponent {
-                a
-            } else {
-                b
+        // If the exponent difference is too large, the smaller operand is negligible.
+        if exp_diff.unsigned_abs() >= BITS as u16 {
+            return if a.exponent > b.exponent { a } else { b };
+        }
+
+        // Align exponents; the shift is below 128 here.
+        if exp_diff > 0 {
+            b.exponent = a.exponent;
+            b.mantissa >>= exp_diff as u32;
+        } else if exp_diff < 0 {
+            a.exponent = b.exponent;
+            a.mantissa >>= exp_diff.unsigned_abs() as u32;
+        }
+
+        if a.sign == b.sign {
+            let (sum, carry) = a.mantissa.overflowing_add(b.mantissa);
+            if carry {
+                return DyadicFloat128 {
+                    sign: a.sign,
+                    exponent: a.exponent + 1,
+                    mantissa: (sum >> 1) | (1u128 << 127),
+                };
+            }
+            // Already normalized.
+            return DyadicFloat128 {
+                sign: a.sign,
+                exponent: a.exponent,
+                mantissa: sum,
             };
         }
 
-        // Align exponents
-        if a.exponent > b.exponent {
-            b.shift_right((a.exponent - b.exponent) as u32);
-        } else if b.exponent > a.exponent {
-            a.shift_right((b.exponent - a.exponent) as u32);
-        }
-
-        let mut result = DyadicFloat128::zero();
-
-        if a.sign == b.sign {
-            // Addition
-            result.sign = a.sign;
-            result.exponent = a.exponent;
-            result.mantissa = a.mantissa;
-            let (sum, is_overflow) = result.mantissa.overflowing_add(b.mantissa);
-            result.mantissa = sum;
-            if is_overflow {
-                // Mantissa addition overflow.
-                result.shift_right(1);
-                result.mantissa |= 1u128 << 127;
-            }
-            // Result is already normalized.
-            return result;
-        }
-
         // Subtraction
-        if a.mantissa >= b.mantissa {
-            result.sign = a.sign;
-            result.exponent = a.exponent;
-            result.mantissa = a.mantissa.wrapping_sub(b.mantissa);
+        let mut result = if a.mantissa >= b.mantissa {
+            DyadicFloat128 {
+                sign: a.sign,
+                exponent: a.exponent,
+                mantissa: a.mantissa - b.mantissa,
+            }
         } else {
-            result.sign = b.sign;
-            result.exponent = b.exponent;
-            result.mantissa = b.mantissa.wrapping_sub(a.mantissa);
-        }
-
+            DyadicFloat128 {
+                sign: b.sign,
+                exponent: b.exponent,
+                mantissa: b.mantissa - a.mantissa,
+            }
+        };
         result.normalize();
         result
     }
@@ -384,6 +372,18 @@ impl DyadicFloat128 {
         const EXP_BIAS: u64 = (1u64 << (11 - 1u64)) - 1u64;
 
         let mut exp_hi = self.exponent as i32 + ((BITS - 1) as i32 + EXP_BIAS as i32);
+
+        if ((exp_hi - 1) as u32) < 2 * EXP_BIAS as u32 {
+            // Normal result: round the top 53 bits to nearest, ties to even, in integer
+            // arithmetic. A carry out of the significand moves into the exponent field,
+            // and out of the largest exponent into infinity, as rounding should.
+            let m_hi = (self.mantissa >> (BITS - PRECISION)) as u64;
+            let round = (self.mantissa >> (BITS - PRECISION - 1)) as u64 & 1;
+            let sticky = (self.mantissa << (PRECISION + 1)) != 0;
+            let inc = round & (sticky as u64 | (m_hi & 1));
+            let bits = (((exp_hi - 1) as u64) << 52) + m_hi + inc;
+            return f64::from_bits(bits | ((self.sign.to_bit() as u64) << 63));
+        }
 
         if exp_hi > 2 * EXP_BIAS as i32 {
             // Results overflow.
@@ -576,64 +576,25 @@ impl DyadicFloat128 {
 
         if self.sign == DyadicSign::Neg { -r } else { r }
     }
+}
 
-    #[inline]
-    pub(crate) fn round_to_nearest(&self) -> DyadicFloat128 {
-        if self.exponent == -(BITS as i16) {
-            // Absolute value of x is greater than equal to 0.5 but less than 1.
-            return DyadicFloat128 {
-                sign: self.sign,
-                exponent: -(BITS as i16 - 1),
-                mantissa: 0x80000000_00000000_00000000_00000000_u128,
-            };
+impl DyadicFloat128 {
+    /// Evaluates `c[0] + c[1] x + ... + c[n-1] x^(n-1)` by Horner's scheme,
+    /// exactly as the loop `p = c[n-1]; for i in (0..n-1).rev() { p = p * x + c[i] }`.
+    ///
+    /// Kept out of line on purpose: the 128-bit multiply and add are large, and
+    /// every caller is a slow fallback path, so one shared copy beats inlining
+    /// the loop at each call site.
+    #[inline(never)]
+    pub(crate) fn horner(x: DyadicFloat128, c: &[DyadicFloat128]) -> DyadicFloat128 {
+        let Some((last, rest)) = c.split_last() else {
+            return DyadicFloat128::zero();
+        };
+        let mut p = *last;
+        for ci in rest.iter().rev() {
+            p = p.quick_mul(&x).quick_add(ci);
         }
-        if self.exponent <= -((BITS + 1) as i16) {
-            // Absolute value of x is greater than equal to 0.5 but less than 1.
-            return DyadicFloat128 {
-                sign: self.sign,
-                exponent: 0,
-                mantissa: 0u128,
-            };
-        }
-        const FRACTION_LENGTH: u32 = BITS - 1;
-        let trim_size =
-            (FRACTION_LENGTH as i64).wrapping_sub(self.exponent as i64 + (BITS - 1) as i64) as u128;
-        let half_bit_set =
-            self.mantissa & (1u128.wrapping_shl(trim_size.wrapping_sub(1) as u32)) != 0;
-        let trunc_u: u128 = self
-            .mantissa
-            .wrapping_shr(trim_size as u32)
-            .wrapping_shl(trim_size as u32);
-        if trunc_u == self.mantissa {
-            return *self;
-        }
-
-        let truncated = DyadicFloat128::new(self.sign, self.exponent, trunc_u);
-
-        if !half_bit_set {
-            // Franctional part is less than 0.5 so round value is the
-            // same as the trunc value.
-            truncated
-        } else if self.sign == DyadicSign::Neg {
-            let ones = DyadicFloat128 {
-                sign: DyadicSign::Pos,
-                exponent: -(BITS as i16 - 1),
-                mantissa: 0x8000_0000_0000_0000_0000_0000_0000_0000_u128,
-            };
-            truncated - ones
-        } else {
-            let ones = DyadicFloat128 {
-                sign: DyadicSign::Pos,
-                exponent: -(BITS as i16 - 1),
-                mantissa: 0x8000_0000_0000_0000_0000_0000_0000_0000_u128,
-            };
-            truncated + ones
-        }
-    }
-
-    #[inline]
-    pub(crate) fn round_to_nearest_f64(&self) -> f64 {
-        self.round_to_nearest().fast_as_f64()
+        p
     }
 }
 
@@ -822,34 +783,6 @@ mod tests {
         let from_div = DyadicFloat128::new_from_f64(2.5);
         let m1 = from_div.mul_int64(2);
         assert_eq!(m1.fast_as_f64(), 5.0);
-    }
-
-    #[test]
-    fn dyadic_float_round() {
-        let from_div = DyadicFloat128::new_from_f64(2.5);
-        let m1 = from_div.round_to_nearest_f64();
-        assert_eq!(m1, 3.0);
-
-        let from_div = DyadicFloat128::new_from_f64(0.5);
-        let m1 = from_div.round_to_nearest_f64();
-        assert_eq!(m1, 1.0);
-
-        let from_div = DyadicFloat128::new_from_f64(-0.5);
-        let m1 = from_div.round_to_nearest_f64();
-        assert_eq!(m1, -1.0);
-
-        let from_div = DyadicFloat128::new_from_f64(-0.351);
-        let m1 = from_div.round_to_nearest_f64();
-        assert_eq!(m1, (-0.351f64).round());
-
-        let from_div = DyadicFloat128::new_from_f64(0.351);
-        let m1 = from_div.round_to_nearest_f64();
-        assert_eq!(m1, 0.351f64.round());
-
-        let z00 = 25.6;
-        let zvt00 = DyadicFloat128::new_from_f64(z00);
-        let b00 = zvt00.round_to_nearest_f64();
-        assert_eq!(b00, 26.);
     }
 
     #[test]

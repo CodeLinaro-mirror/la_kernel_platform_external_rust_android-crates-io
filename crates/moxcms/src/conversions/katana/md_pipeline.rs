@@ -33,24 +33,28 @@ use crate::profile::LutDataType;
 use crate::safe_math::{SafeMul, SafePowi};
 use crate::trc::lut_interp_linear_float;
 use crate::{
-    CmsError, DataColorSpace, Layout, MalformedSize, PointeeSizeExpressible, TransformOptions,
+    CmsError, DataColorSpace, Layout, MalformedSize, Matrix3d, Matrix3f, PointeeSizeExpressible,
+    TransformOptions, Vector3f,
 };
 use num_traits::AsPrimitive;
 use std::array::from_fn;
 use std::marker::PhantomData;
 
-#[derive(Default)]
 struct KatanaLutNx3<T> {
     linearization: Vec<Vec<f32>>,
     clut: Vec<f32>,
     grid_size: u8,
     input_inks: usize,
+    /// Source layout; may have more channels than `input_inks` (e.g. RGB LUT with `Layout::Rgba`).
+    src_layout: Layout,
     output: [Vec<f32>; 3],
     _phantom: PhantomData<T>,
     bit_depth: usize,
 }
 
 struct KatanaLut3xN<T> {
+    matrix: Matrix3f,
+    has_matrix: bool,
     linearization: [Vec<f32>; 3],
     clut: Vec<f32>,
     grid_size: u8,
@@ -64,7 +68,8 @@ struct KatanaLut3xN<T> {
 
 impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaLutNx3<T> {
     fn to_pcs_impl(&self, input: &[T]) -> Result<Vec<f32>, CmsError> {
-        if !input.len().is_multiple_of(self.input_inks) {
+        let src_channels = self.src_layout.channels();
+        if !input.len().is_multiple_of(src_channels) {
             return Err(CmsError::LaneMultipleOfChannels);
         }
         let norm_value = if T::FINITE {
@@ -87,7 +92,7 @@ impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaLutNx3<T> {
 
         let mut inks = vec![0.; self.input_inks];
 
-        let mut dst = vec![0.; (input.len() / layout.channels()) * 3];
+        let mut dst = vec![0.; (input.len() / src_channels) * 3];
 
         let fetcher = interpolate_out_function(layout);
 
@@ -95,7 +100,7 @@ impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaLutNx3<T> {
             .as_chunks_mut::<3>()
             .0
             .iter_mut()
-            .zip(input.chunks_exact(layout.channels()))
+            .zip(input.chunks_exact(src_channels))
         {
             for ((ink, src_ink), curve) in inks.iter_mut().zip(src).zip(self.linearization.iter()) {
                 *ink = lut_interp_linear_float(src_ink.as_() * norm_value, curve);
@@ -119,10 +124,6 @@ impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaInitialStage<f32
     for KatanaLutNx3<T>
 {
     fn to_pcs(&self, input: &[T]) -> Result<Vec<f32>, CmsError> {
-        if !input.len().is_multiple_of(self.input_inks) {
-            return Err(CmsError::LaneMultipleOfChannels);
-        }
-
         self.to_pcs_impl(input)
     }
 }
@@ -133,10 +134,35 @@ where
     f32: AsPrimitive<T>,
 {
     fn to_output(&self, src: &mut [f32], dst: &mut [T]) -> Result<(), CmsError> {
+        let dst_channels = self.dst_layout.channels();
         if !src.len().is_multiple_of(3) {
             return Err(CmsError::LaneMultipleOfChannels);
         }
+        if !dst.len().is_multiple_of(dst_channels) {
+            return Err(CmsError::LaneMultipleOfChannels);
+        }
+        if src.len() / 3 != dst.len() / dst_channels {
+            return Err(CmsError::LaneSizeMismatch);
+        }
 
+        if self.has_matrix {
+            self.to_output_loop::<true>(src, dst)
+        } else {
+            self.to_output_loop::<false>(src, dst)
+        }
+    }
+}
+
+impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaLut3xN<T>
+where
+    f32: AsPrimitive<T>,
+{
+    #[inline(always)]
+    fn to_output_loop<const HAS_MATRIX: bool>(
+        &self,
+        src: &[f32],
+        dst: &mut [T],
+    ) -> Result<(), CmsError> {
         let grid_sizes: [u8; 16] = from_fn(|i| {
             if i < self.output_inks {
                 self.grid_size
@@ -159,9 +185,22 @@ where
             .chunks_exact_mut(self.dst_layout.channels())
             .zip(src.as_chunks::<3>().0.iter())
         {
-            let x = lut_interp_linear_float(src[0], &self.linearization[0]);
-            let y = lut_interp_linear_float(src[1], &self.linearization[1]);
-            let z = lut_interp_linear_float(src[2], &self.linearization[2]);
+            let (in_x, in_y, in_z) = if HAS_MATRIX {
+                let m = self.matrix.mul_vector(Vector3f {
+                    v: [src[0], src[1], src[2]],
+                });
+                (
+                    m.v[0].clamp(0.0, 1.0),
+                    m.v[1].clamp(0.0, 1.0),
+                    m.v[2].clamp(0.0, 1.0),
+                )
+            } else {
+                (src[0], src[1], src[2])
+            };
+
+            let x = lut_interp_linear_float(in_x, &self.linearization[0]);
+            let y = lut_interp_linear_float(in_y, &self.linearization[1]);
+            let z = lut_interp_linear_float(in_z, &self.linearization[2]);
 
             tetra_3i_to_any_vec(&md_lut, &self.clut, x, y, z, &mut working, self.output_inks);
 
@@ -180,7 +219,7 @@ where
             }
         }
 
-        if self.dst_layout == Layout::Rgba && self.target_color_space == DataColorSpace::Rgb {
+        if self.dst_layout == Layout::Rgba && self.target_color_space.is_three_channels() {
             for dst in dst.chunks_exact_mut(self.dst_layout.channels()) {
                 dst[3] = scale_value.as_();
             }
@@ -191,6 +230,7 @@ where
 }
 
 fn katana_make_lut_nx3<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>>(
+    src_layout: Layout,
     inks: usize,
     lut: &LutDataType,
     _: TransformOptions,
@@ -255,6 +295,7 @@ fn katana_make_lut_nx3<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>>(
         grid_size: lut.num_clut_grid_points,
         output: [gamma_curve0, gamma_curve1, gamma_curve2],
         input_inks: inks,
+        src_layout,
         _phantom: PhantomData,
         bit_depth,
     };
@@ -265,18 +306,19 @@ fn katana_make_lut_3xn<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>>(
     inks: usize,
     dst_layout: Layout,
     lut: &LutDataType,
-    _: TransformOptions,
     target_color_space: DataColorSpace,
+    pcs: DataColorSpace,
+    is_input_pcs: bool,
     bit_depth: usize,
 ) -> Result<KatanaLut3xN<T>, CmsError> {
     if lut.num_input_channels as usize != 3 {
         return Err(CmsError::UnsupportedProfileConnection);
     }
-    if target_color_space == DataColorSpace::Rgb {
-        if lut.num_output_channels != 3 || lut.num_output_channels != 4 {
+    if target_color_space.is_three_channels() {
+        if lut.num_output_channels != 3 {
             return Err(CmsError::InvalidInksCountForProfile);
         }
-        if dst_layout != Layout::Rgb || dst_layout != Layout::Rgba {
+        if dst_layout != Layout::Rgb && dst_layout != Layout::Rgba {
             return Err(CmsError::InvalidInksCountForProfile);
         }
     } else if lut.num_output_channels as usize != dst_layout.channels() {
@@ -328,7 +370,12 @@ fn katana_make_lut_3xn<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>>(
         })
         .collect::<_>();
 
+    let matrix_f = lut.matrix.to_f32();
+    let has_matrix = is_input_pcs && lut.matrix != Matrix3d::IDENTITY && pcs == DataColorSpace::Xyz;
+
     let transform = KatanaLut3xN::<T> {
+        matrix: matrix_f,
+        has_matrix,
         linearization: [linear_curve0, linear_curve1, linear_curve2],
         clut: clut_table,
         grid_size: lut.num_clut_grid_points,
@@ -349,10 +396,11 @@ pub(crate) fn katana_input_make_lut_nx3<
     inks: usize,
     lut: &LutDataType,
     options: TransformOptions,
-    pcs: DataColorSpace,
+    color_space: DataColorSpace,
     bit_depth: usize,
 ) -> Result<Box<dyn KatanaInitialStage<f32, T> + Send + Sync>, CmsError> {
-    if pcs == DataColorSpace::Rgb {
+    // 3-channel colour spaces may come with alpha (`Layout::Rgba`); the LUT reads the first 3.
+    if color_space.is_three_channels() {
         if lut.num_input_channels != 3 {
             return Err(CmsError::InvalidAtoBLut);
         }
@@ -362,7 +410,7 @@ pub(crate) fn katana_input_make_lut_nx3<
     } else if lut.num_input_channels != src_layout.channels() as u8 {
         return Err(CmsError::InvalidInksCountForProfile);
     }
-    let z0 = katana_make_lut_nx3::<T>(inks, lut, options, pcs, bit_depth)?;
+    let z0 = katana_make_lut_nx3::<T>(src_layout, inks, lut, options, color_space, bit_depth)?;
     Ok(Box::new(z0))
 }
 
@@ -371,14 +419,16 @@ pub(crate) fn katana_output_make_lut_3xn<
 >(
     dst_layout: Layout,
     lut: &LutDataType,
-    options: TransformOptions,
+    _options: TransformOptions,
     target_color_space: DataColorSpace,
+    pcs: DataColorSpace,
+    is_input_pcs: bool,
     bit_depth: usize,
 ) -> Result<Box<dyn KatanaFinalStage<f32, T> + Send + Sync>, CmsError>
 where
     f32: AsPrimitive<T>,
 {
-    let real_inks = if target_color_space == DataColorSpace::Rgb {
+    let real_inks = if target_color_space.is_three_channels() {
         3
     } else {
         dst_layout.channels()
@@ -387,8 +437,9 @@ where
         real_inks,
         dst_layout,
         lut,
-        options,
         target_color_space,
+        pcs,
+        is_input_pcs,
         bit_depth,
     )?;
     Ok(Box::new(z0))

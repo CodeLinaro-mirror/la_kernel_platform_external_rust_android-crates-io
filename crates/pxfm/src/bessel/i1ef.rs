@@ -26,6 +26,8 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::bessel::f32_rounding::{f32_exception, round_f32_or};
+use crate::bessel::i1e::f_i1e;
 use crate::bessel::j0f::j1f_rsqrt;
 use crate::common::f_fmla;
 use crate::exponents::core_expf;
@@ -42,7 +44,7 @@ pub fn f_i1ef(x: f32) -> f32 {
         // |x| == 0, |x| == inf, x == NaN
         if ux == 0 {
             // |x| == 0
-            return 0.;
+            return x;
         }
         if x.is_infinite() {
             return if x.is_sign_positive() { 0. } else { -0. };
@@ -61,33 +63,19 @@ pub fn f_i1ef(x: f32) -> f32 {
         let core_expf = core_expf(-f32::from_bits(xb));
         if xb <= 0x34000000u32 {
             // |x| <= f32::EPSILON
-            // taylor series for I1(x)/Exp(x) ~ x/2 - x^2/2 + O(x^3)
-            #[cfg(any(
-                all(
-                    any(target_arch = "x86", target_arch = "x86_64"),
-                    target_feature = "fma"
-                ),
-                target_arch = "aarch64"
-            ))]
-            {
-                use crate::common::f_fmlaf;
-                let half_x = 0.5 * x;
-                return f_fmlaf(x, -half_x, half_x);
+            // taylor series for I1(x)/Exp(|x|) ~ x/2 - x*|x|/2 + O(x^3)
+            let dx = x as f64;
+            if xb < 0x0c800000u32 {
+                // |x| < 2^-102: x/2 is exact in f64 and |I1e(x)| < |x|/2 by a
+                // relative |x|, so only an exact f32 tie (subnormal result) is
+                // affected; the 2^-50 nudge toward zero breaks it correctly.
+                let h = dx * 0.5;
+                return f_fmla(h, -f64::from_bits(0x3cd0000000000000), h) as f32;
             }
-            #[cfg(not(any(
-                all(
-                    any(target_arch = "x86", target_arch = "x86_64"),
-                    target_feature = "fma"
-                ),
-                target_arch = "aarch64"
-            )))]
-            {
-                let dx = x as f64;
-                let half_x = 0.5 * dx;
-                return f_fmla(dx, -half_x, half_x) as f32;
-            }
+            return f_fmla(dx, -dx.abs() * 0.5, dx * 0.5) as f32;
         }
-        return i1ef_small(f32::from_bits(xb), sign_scale, core_expf) as f32;
+        let ax = f32::from_bits(xb);
+        return round_f32_or(i1ef_small(ax, sign_scale, core_expf), x, i1ef_exact);
     }
 
     i1ef_asympt(f32::from_bits(xb), sign_scale)
@@ -119,9 +107,7 @@ fn i1ef_small(x: f32, sign_scale: f64, core_expf: f64) -> f64 {
     let x_over_two = dx * 0.5;
     let x_over_two_sqr = x_over_two * x_over_two;
     let x_over_two_p4 = x_over_two_sqr * x_over_two_sqr;
-
-    let p_num = f_estrin_polyeval7(
-        x_over_two_sqr,
+    static OPQ_K: crate::common::Opq<[f64; 13]> = crate::common::Opq([
         f64::from_bits(0x3fb5555555555555),
         f64::from_bits(0x3f706cdccca396c4),
         f64::from_bits(0x3f23f9e12bdbba92),
@@ -129,16 +115,35 @@ fn i1ef_small(x: f32, sign_scale: f64, core_expf: f64) -> f64 {
         f64::from_bits(0x3e62e53b433c42ff),
         f64::from_bits(0x3def7cb16d10fb46),
         f64::from_bits(0x3d6747cd73d9d783),
-    );
-    let p_den = f_estrin_polyeval7(
-        x_over_two_sqr,
-        f64::from_bits(0x3ff0000000000000),
         f64::from_bits(0xbfa2075f77b54885),
         f64::from_bits(0x3f438c6d797c29f5),
         f64::from_bits(0xbeda57e2a258c6da),
         f64::from_bits(0x3e677e777c569432),
         f64::from_bits(0xbdea9212a96babc1),
         f64::from_bits(0x3d5e183186d5d782),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
+
+    let p_num = f_estrin_polyeval7(
+        x_over_two_sqr,
+        opq_k[0],
+        opq_k[1],
+        opq_k[2],
+        opq_k[3],
+        opq_k[4],
+        opq_k[5],
+        opq_k[6],
+    );
+    let p_den = f_estrin_polyeval7(
+        x_over_two_sqr,
+        f64::from_bits(0x3ff0000000000000),
+        opq_k[7],
+        opq_k[8],
+        opq_k[9],
+        opq_k[10],
+        opq_k[11],
+        opq_k[12],
     );
     let p = p_num / p_den;
 
@@ -174,8 +179,7 @@ TableForm[Table[Row[{"'",NumberForm[coeffs[[i+1]],{50,50},ExponentFunction->(Nul
 fn i1ef_asympt(x: f32, sign_scale: f64) -> f32 {
     let dx = x as f64;
     let recip = 1. / dx;
-    let p_num = f_polyeval10(
-        recip,
+    static OPQ_K: crate::common::Opq<[f64; 18]> = crate::common::Opq([
         f64::from_bits(0x3fd9884533d43652),
         f64::from_bits(0xc030686a3694d13c),
         f64::from_bits(0x407344697f45c2ee),
@@ -186,10 +190,6 @@ fn i1ef_asympt(x: f32, sign_scale: f64) -> f32 {
         f64::from_bits(0xc110821dd0fc12b4),
         f64::from_bits(0x40feb3452c93aada),
         f64::from_bits(0xc0c6d04e8c5d02f3),
-    );
-    let p_den = f_estrin_polyeval9(
-        recip,
-        f64::from_bits(0x3ff0000000000000),
         f64::from_bits(0xc04460707a9ceed4),
         f64::from_bits(0x4087ac89fcf51e9b),
         f64::from_bits(0xc0bf830689f31b42),
@@ -198,10 +198,44 @@ fn i1ef_asympt(x: f32, sign_scale: f64) -> f32 {
         f64::from_bits(0x411d553a9f5673c5),
         f64::from_bits(0xc11f9dbe0665523b),
         f64::from_bits(0x4103b62a329b60d7),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
+    let p_num = f_polyeval10(
+        recip, opq_k[0], opq_k[1], opq_k[2], opq_k[3], opq_k[4], opq_k[5], opq_k[6], opq_k[7],
+        opq_k[8], opq_k[9],
+    );
+    let p_den = f_estrin_polyeval9(
+        recip,
+        f64::from_bits(0x3ff0000000000000),
+        opq_k[10],
+        opq_k[11],
+        opq_k[12],
+        opq_k[13],
+        opq_k[14],
+        opq_k[15],
+        opq_k[16],
+        opq_k[17],
     );
     let z = p_num / p_den;
     let r_sqrt = j1f_rsqrt(dx);
-    (z * r_sqrt * sign_scale) as f32
+    round_f32_or(
+        z * r_sqrt * sign_scale,
+        f32::copysign(x, sign_scale as f32),
+        i1ef_exact,
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn i1ef_exact(x: f32) -> f32 {
+    // I1e(x) lies within 2^-30 ulp of a f32 half-way point
+    const EXCEPTIONS: [(u32, u32); 1] = [(0x36530e01, 0x35d30dd5)];
+    let r = f32_exception(f32::from_bits(x.to_bits() & 0x7fff_ffff), &EXCEPTIONS);
+    match r {
+        Some(r) => f32::copysign(r, x),
+        None => f_i1e(x as f64) as f32,
+    }
 }
 
 #[cfg(test)]

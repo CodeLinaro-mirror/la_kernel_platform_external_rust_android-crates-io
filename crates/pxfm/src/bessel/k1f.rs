@@ -26,6 +26,8 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::bessel::f32_rounding::{round_f32_or, round_f32_or_sub};
+use crate::bessel::k1::f_k1;
 use crate::common::f_fmla;
 use crate::exponents::core_expf;
 use crate::logs::fast_logf;
@@ -63,14 +65,14 @@ pub fn f_k1f(x: f32) -> f32 {
             if xb <= 0x3109705fu32 {
                 // |x| <= 2e-9
                 // taylor series for tiny K1(x) ~ 1/x + O(x)
-                return leading_term as f32;
+                return round_f32_or(leading_term, x, k1f_exact);
             }
             // taylor series for small K1(x) ~ 1/x+1/4 (-1+2 EulerGamma-2 Log[2]+2 Log[x]) x + O(x^3)
             const C: f64 = f64::from_bits(0xbff3b5b6028a83d7); // -1+2 EulerGamma-2 Log[2]
             let log_x = fast_logf(x);
             let r = f_fmla(log_x, 2., C);
             let w0 = f_fmla(dx * 0.25, r, leading_term);
-            return w0 as f32;
+            return round_f32_or(w0, x, k1f_exact);
         }
         return k1f_small(x);
     }
@@ -104,19 +106,23 @@ fn i1f_small(x: f32) -> f64 {
     let x_over_two = dx * 0.5;
     let x_over_two_sqr = x_over_two * x_over_two;
     let x_over_two_p4 = x_over_two_sqr * x_over_two_sqr;
-
-    let p_num = f_polyeval4(
-        x_over_two_sqr,
+    static OPQ_K: crate::common::Opq<[f64; 6]> = crate::common::Opq([
         f64::from_bits(0x3fb5555555555355),
         f64::from_bits(0x3f6ebf07f0dbc49b),
         f64::from_bits(0x3f1fdc02bf28a8d9),
         f64::from_bits(0x3ebb5e7574c700a6),
-    );
+        f64::from_bits(0xbfa39b64b6135b5a),
+        f64::from_bits(0x3f3fa729bbe951f9),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
+
+    let p_num = f_polyeval4(x_over_two_sqr, opq_k[0], opq_k[1], opq_k[2], opq_k[3]);
     let p_den = f_polyeval3(
         x_over_two_sqr,
         f64::from_bits(0x3ff0000000000000),
-        f64::from_bits(0xbfa39b64b6135b5a),
-        f64::from_bits(0x3f3fa729bbe951f9),
+        opq_k[4],
+        opq_k[5],
     );
     let p = p_num / p_den;
 
@@ -149,19 +155,24 @@ fn k1f_small(x: f32) -> f32 {
     let dx = x as f64;
     let rcp = 1. / dx;
     let x2 = dx * dx;
-    let p_num = f_polyeval4(
-        x2,
+    static OPQ_K: crate::common::Opq<[f64; 7]> = crate::common::Opq([
         f64::from_bits(0xbfd3b5b6028a83d6),
         f64::from_bits(0xbfb3fde2c83f7cca),
         f64::from_bits(0xbf662b2e5defbe8c),
         f64::from_bits(0xbefa2a63cc5c4feb),
-    );
-    let p_den = f_polyeval4(
-        x2,
-        f64::from_bits(0x3ff0000000000000),
         f64::from_bits(0xbf9833197207a7c6),
         f64::from_bits(0x3f315663bc7330ef),
         f64::from_bits(0xbeb9211958f6b8c3),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
+    let p_num = f_polyeval4(x2, opq_k[0], opq_k[1], opq_k[2], opq_k[3]);
+    let p_den = f_polyeval4(
+        x2,
+        f64::from_bits(0x3ff0000000000000),
+        opq_k[4],
+        opq_k[5],
+        opq_k[6],
     );
     let p = p_num / p_den;
 
@@ -169,7 +180,7 @@ fn k1f_small(x: f32) -> f32 {
     let v_i = i1f_small(x);
     let z = f_fmla(lg, v_i, rcp);
     let z0 = f_fmla(p, dx, z);
-    z0 as f32
+    round_f32_or(z0, x, k1f_exact)
 }
 
 /**
@@ -194,8 +205,7 @@ fn k1f_asympt(x: f32) -> f32 {
     let recip = 1. / dx;
     let e = core_expf(x);
     let r_sqrt = dx.sqrt();
-    let p_num = f_estrin_polyeval8(
-        recip,
+    static OPQ_K: crate::common::Opq<[f64; 15]> = crate::common::Opq([
         f64::from_bits(0x3ff40d931ff6270d),
         f64::from_bits(0x402d250670ed7a6c),
         f64::from_bits(0x404e517b9b494d38),
@@ -204,10 +214,6 @@ fn k1f_asympt(x: f32) -> f32 {
         f64::from_bits(0x4045c98d4308dbcd),
         f64::from_bits(0x401d115c4ce0540c),
         f64::from_bits(0x3fd4213e72b24b3a),
-    );
-    let p_den = f_estrin_polyeval8(
-        recip,
-        f64::from_bits(0x3ff0000000000000),
         f64::from_bits(0x402681096aa3a87d),
         f64::from_bits(0x404623ab8d72ceea),
         f64::from_bits(0x40530af06ea802b2),
@@ -215,10 +221,32 @@ fn k1f_asympt(x: f32) -> f32 {
         f64::from_bits(0x403281caca389f1b),
         f64::from_bits(0x3ffdb93996948bb4),
         f64::from_bits(0x3f9a009da07eb989),
+    ]);
+    #[allow(unused_variables)]
+    let opq_k = crate::common::opaque_consts(&OPQ_K);
+    let p_num = f_estrin_polyeval8(
+        recip, opq_k[0], opq_k[1], opq_k[2], opq_k[3], opq_k[4], opq_k[5], opq_k[6], opq_k[7],
+    );
+    let p_den = f_estrin_polyeval8(
+        recip,
+        f64::from_bits(0x3ff0000000000000),
+        opq_k[8],
+        opq_k[9],
+        opq_k[10],
+        opq_k[11],
+        opq_k[12],
+        opq_k[13],
+        opq_k[14],
     );
     let v = p_num / p_den;
     let pp = v / (e * r_sqrt);
-    pp as f32
+    round_f32_or_sub(pp, x, k1f_exact)
+}
+
+#[cold]
+#[inline(never)]
+fn k1f_exact(x: f32) -> f32 {
+    f_k1(x as f64) as f32
 }
 
 #[cfg(test)]
