@@ -14,7 +14,8 @@ MODULE_RUSTFLAGS += \
 	--cfg 'feature="alloc"' \
 	--cfg 'feature="derive"' \
 	--cfg 'feature="simd"' \
-	--cfg 'feature="zerocopy-derive"'
+	--cfg 'feature="zerocopy-derive"' \
+	--cfg 'no_zerocopy_allocator_api_1_100_0'
 
 MODULE_LIBRARY_DEPS := \
 	$(call FIND_CRATE,zerocopy-derive) \
